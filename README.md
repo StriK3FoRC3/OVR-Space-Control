@@ -183,12 +183,11 @@ i do not know if other headsets will have issues with 3D Space Drag
 
 # Install and run
 
-1. Install the x64 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
-2. Download `OVR-Space-Control-Portable-win-x64.zip` from **Releases** and extract it to a folder you can write to.
-3. Start SteamVR with your headset and controllers connected.
-4. Open `OVR Space Control.exe`.
+1. Download `OVR-Space-Control-Portable-win-x64.zip` from **Releases** and extract it to a folder you can write to.
+2. Start SteamVR with your headset and controllers connected.
+3. Open `OVR Space Control.exe`.
 
-Settings, custom patterns and the play-space recovery file are stored next to the executable, so they travel with the folder. The optional SteamVR driver (needed for 3D Space Drag) is registered with SteamVR from the **Settings** tab.
+The app is fully portable: .NET is built into the exe, so nothing needs to be installed. Settings, custom patterns and the play-space recovery file are stored next to the executable, so they travel with the folder. The optional SteamVR driver (needed for 3D Space Drag) is registered with SteamVR from the **Settings** tab.
 
 You can also open **OVR Space Control** from the SteamVR dashboard while the app is running. Use **Controller bindings** to change the controls in SteamVR.
 
@@ -208,11 +207,13 @@ You can also open **OVR Space Control** from the SteamVR dashboard while the app
 
 ### Build
 
-Run from the source folder:
+Run from the source folder. This builds the portable release (one exe with .NET built in):
 
 ```powershell
-dotnet publish .\OVRSpaceControl.csproj -c Release --no-self-contained -o .\Build
+dotnet publish .\OVRSpaceControl.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o .\Build
 ```
+
+For a small build that needs the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed, use `dotnet publish .\OVRSpaceControl.csproj -c Release --no-self-contained -o .\Build` instead.
 
 The project builds the native SteamVR driver (`NativeDriver`) with CMake, runs its pose tests and copies `driver_OVRSpaceControl.dll` into `SteamVR\driver\bin\win64`. To build only the app without the C++ toolchain, add `-p:SkipNativeDriver=true` (the app runs, but 3D Space Drag needs the driver).
 
