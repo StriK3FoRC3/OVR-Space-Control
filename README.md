@@ -36,8 +36,8 @@ Offers a wide range of customization options, more than most other apps.
 - Ceiling Height
 - Place Walls (to bounce off)
 - Show Boundaries (displays walls, ceiling, and floor)
-- idle hover bobbing **new**
-- bobbing intensity**new**<br>
+- idle hover bobbing **[new]**
+- bobbing intensity **[new]**<br>
 
 ### 3D Space Drag
 
@@ -56,16 +56,16 @@ This feature requires the optional SteamVR driver, which can be installed from t
 - Ceiling Height
 - Place Walls (to bounce off)
 - Show Boundaries (displays walls, ceiling, and floor)
-- idle hover bobbing **new**
-- bobbing intensity**new**<br>
+- idle hover bobbing **[new]**
+- bobbing intensity **[new]**<br>
 
 
 ### Flight Mode<br>
 Lets you Fly around in two movement types.<br>
 
-- Speed **reworked**
+- Speed **[reworked]**
 - Top speed
-- Added accel. **reworked**
+- Added accel. **[reworked]**
 - Gravity
 - Movement resistance
 - Rotation smoothing
@@ -75,8 +75,8 @@ Lets you Fly around in two movement types.<br>
 - Controller Yaw offset
 - idle hover bobbing
 - bobbing intensity
-- 3D Flight **new**
-- Boost Speed **new**<br>
+- 3D Flight **[new]**
+- Boost Speed **[new]**<br>
   
 
 ### Teleport
@@ -152,8 +152,9 @@ Saves now rotation Yaw and Roll correctly <br>
     - Hide Wrist overlay at angle
     - Wrist overlay transparency on hover
     - Wrist overlay selected outline always visible
-    - Wrist overlay button background on/off **new**
-    - Wrist overlay Editor. add what you want on your wrist overlay
+    - Wrist overlay button background on/off **[new]**
+    - Wrist menu layout Editor. 
+      - complete control on what features you want to have and where. 
 - VR display and controls
     - show offset coordinates
     - Flight direction line off/length
