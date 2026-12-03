@@ -1,0 +1,81 @@
+// Dashboard enums and record structs: modes, actions, controls, panel state and pointer frame.
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+internal enum TeleportMode { Normal, Circle, SpaceDrag, Custom, Sweep, ControllerTurn, Fly }
+internal enum DashboardAction
+{
+    None, Normal, Circle, SpaceDrag, Custom, Toggle, Reset, RadiusDown, RadiusUp, PointsDown, PointsUp,
+    IntervalDown, IntervalUp, Order, MultiplierDown, MultiplierUp, StrengthDown, StrengthUp, TurnDown, TurnUp, ToggleTurn,
+    SaveRotation, EditName, FinishName, CustomRecord, CustomDrag, LockHeight, CancelCustom, DeletePattern, ConfirmDelete, PageUp, PageDown, Backspace, CustomIntervalDown, CustomIntervalUp, Settings, Coordinates, SteamStartup, CloseToTray, MinimizeToTray, StartMinimized, CustomRepeat, CustomOrder, UndoPoint, OpenDashboard, Bindings, SaveHeight, Sweep, SweepPointsDown, SweepPointsUp, SweepDirection, RowDistanceDown, RowDistanceUp, ControllerTurn, DriverInstall, ResistanceDown, ResistanceUp, TurnDragDown, TurnDragUp, TurnStrengthDown, TurnStrengthUp, SpinDown, SpinUp, Bounce, FloorOffsetDown, FloorOffsetUp, ResistanceLock, GravityDown, GravityUp, CeilingToggle, CeilingDown, CeilingUp, DragHeightLock, DragRotate, DragWalls, KeepDragActive, ShowDragGrids, PatternTransition, Fly, FlySpeedDown, FlySpeedUp, FlyDirection, FlyTopSpeedDown, FlyTopSpeedUp, FlyAccelerationDown, FlyAccelerationUp, FlySmoothingDown, FlySmoothingUp, FlyPitchDown, FlyPitchUp, FlyYawDown, FlyYawUp, DirectFlight, IdleHoverBobbing, HoverIntensityDown, HoverIntensityUp, BobbingTimeDown, BobbingTimeUp, BrakeStrengthDown, BrakeStrengthUp, PatternRow = 100, CustomSmooth = 200, EditPoints, DonePoints, AddPoint, PointScroll, PlaySpaceCenter,
+    WristTransparencyDown, WristTransparencyUp, WristHideAngleDown, WristHideAngleUp, WristPointedDown, WristPointedUp, BoostSpeedDown, BoostSpeedUp, FlightLineDown, FlightLineUp,
+    Gimmicks, AustralianCeilingDown, AustralianCeilingUp, AustralianInvertLeftRight, AustralianGravityDown, AustralianGravityUp, AustralianFlipDown, AustralianFlipUp, AustralianDelayDown, AustralianDelayUp, // the Gimmicks tab and the Australian Mode page on it
+    SpidermanWalls, SpidermanFlipDown, SpidermanFlipUp, SpidermanDelayDown, SpidermanDelayUp, SpidermanNextWall, SpidermanWallWalk, SpidermanWalkSpeedDown, SpidermanWalkSpeedUp, SpidermanLockSticks, SpidermanCeilingDown, SpidermanCeilingUp, // the Spiderman Mode page (and the wrist's Next wall button)
+    DirectWalkSpeedDown, DirectWalkSpeedUp, DirectWalkTurnDown, DirectWalkTurnUp, DirectWalkLockSticks, // the Direct Walk page
+    WristResetConfirm, WristResetCancel, CancelColorPicker, CancelPointEdit, DiscardChanges, KeepEditing,
+    Info, // the logo: opens or closes the Info page (a view like Settings)
+    WristPaletteItem = 2000, // + list index (up to WristMaxItems): an item that is not on the wrist menu; pressing it starts a drag
+    WristGridCell = 2100, // + grid cell (row by row, up to WristLayout.MaxItems): an item on the wrist menu; pressing it starts a drag
+    WristColumnsDown = 2200, WristColumnsUp, WristRowsDown, WristRowsUp, WristBobbingAll, WristFloorBounceAll, WristCeilingBounceAll, // grid size; global toggles pressed on the wrist menu
+    GimmickItem = 2300, // + list index (up to DashboardPanel.MaxGimmicks): an entry of the Gimmicks list
+    InfoScroll = 2440, // the Info page's scroll bar (only when the topic scrolls)
+    InfoItem = 2500, // + topic index (up to DashboardPanel.MaxInfoTopics): an entry of the Info page's topic list
+    GimmickToggle = 2400, // + list index: turns that gimmick on or off. Only the wrist menu sends it; no panel button may (the Gimmicks page is settings only)
+    WristLayoutEdit = 250, WristScroll = 251, WristOutlineAlways = 252, WristBackground = 253, WristLayoutCancel = 254,
+    RotationPivot = 290, Flight3D, DriverRemove, WristMenu, WristSizeDown, WristSizeUp, WristSettings, WristResetSettings, DebugPage, DebugLogging, DebugExport, PointCell = 3000, PickCenterColor = 400, ScaleCenterWithDistance, CenterColorChannel = 500
+}
+
+internal enum DragPivot { RightController, LeftController, Headset, FirstTracker }
+
+internal readonly record struct CircleControls(decimal Radius, int Points, int IntervalMs, bool Random, bool SmoothTransition = false)
+{
+    public static CircleControls Default => new(3, 10, 200, false);
+}
+
+internal readonly record struct SweepControls(decimal Width, int Rows, int IntervalMs, int PointsPerRow = 8, bool Random = false, bool Vertical = false, decimal? RowDistance = null, bool Stacked = false, bool SmoothTransition = false)
+{
+    public const int MaxRows = 7;
+    public int Layers => Stacked ? Rows : 1;
+    public const decimal RowDistanceStep = .25m;
+    public decimal EffectiveRowDistance => RowDistance ?? 1.5m;
+
+    public static decimal SnapRowDistance(decimal distance) =>
+        Math.Round(Math.Clamp(distance, RowDistanceStep, 1000m) / RowDistanceStep, MidpointRounding.AwayFromZero)
+            * RowDistanceStep;
+    public static SweepControls Default => new(10, 2, 200, PointsPerRow: 5);
+}
+
+internal readonly record struct ControllerBindingLabels(string? Action, string? Reset, string? Boost = null);
+
+internal readonly record struct PanelState(bool Enabled, TeleportMode Mode, CircleControls Settings, string Status,
+    bool Connected, DragControls Drag = default, Vector3 Offset = default, TurnControls Turn = default,
+    CustomEditorState Custom = default, bool SettingsOpen = false, bool ShowCoordinates = true, bool DashboardAvailable = false, bool AutoLaunch = false, bool CloseToTray = false, bool MinimizeToTray = false, bool StartMinimized = false, SweepControls Sweep = default, bool DriverReady = false, bool DriverRegistered = false, string? DriverMessage = null, bool DriverBusy = false, int Resistance = 100, int TurnDragSteps = 4, decimal TurnStrength = 0m, int SpinResistance = 100, bool Bounce = false, int FloorOffsetCm = 70, bool ResistanceLocked = true, int Gravity = 0, bool HeightLocked = false, bool Ceiling = false, int CeilingCm = 300, Vector3? HeadRotation = null, string ConnectionStatus = "Waiting for SteamVR.", bool DragRotate = false, int WallCount = 0, bool PlacingWalls = false, bool KeepDragActive = false, bool ShowDragGrids = false, bool DesktopBindingsNotice = false, DragPivot RotationPivot = DragPivot.Headset, bool ShowPlaySpaceCenter = false, int PlaySpaceCenterColor = InterfaceStyle.DefaultAccentRgb, bool CenterColorPickerOpen = false, int PlaySpaceCenterTransparency = 60, int PlaySpaceCenterSize = 100, bool ScalePlaySpaceCenterWithDistance = true, decimal FlySpeed = 2m, DragPivot FlyDirection = DragPivot.RightController, decimal FlyTopSpeed = 5m, decimal FlyAcceleration = 0m, int FlyRotationSmoothing = 0, int FlyPitchOffset = -15, int FlyYawOffset = -5,
+    int FlightDirectionLineCm = 20, bool DirectFlight = false, bool IdleHoverBobbing = false, int HoverBobbingIntensity = 10, ControllerBindingLabels BindingLabels = default, int BrakeStrength = 100, bool Flight3D = false,
+    WristMenuHand WristMenu = WristMenuHand.Off, int WristMenuSizePercent = 70, bool WristSettingsOpen = false,
+    int WristMenuTransparency = 50, int WristMenuHideAngle = 20, int WristMenuPointedVisibility = WristMenu.MaxPointedVisibility, string?[]? WristSlots = null,
+    decimal BoostSpeed = 5m, int WristColumns = WristLayout.DefaultColumns, bool WristLayoutOpen = false, string[]? TrackerNames = null,
+    int WristRows = WristLayout.DefaultRows, (string Key, string Name)[]? WristPatterns = null, int WristScroll = 0, bool WristMenuOutlineAlways = true, bool WristMenuBackground = true,
+    bool DebugPageOpen = false, bool DebugLogging = false, string? DebugStatus = null, bool DebugExporting = false,
+    bool WristResetConfirm = false, bool DiscardPrompt = false, WristDragState? WristDrag = null,
+    bool GimmicksOpen = false, bool AustralianMode = false, int AustralianCeilingCm = AppSettings.DefaultCeilingCm,
+    int AustralianGravity = AppSettings.DefaultAustralianGravity, int AustralianFlipMs = AppSettings.DefaultAustralianFlipMs, int AustralianGravityDelayMs = AppSettings.DefaultAustralianGravityDelayMs,
+    bool AustralianInvertLeftRight = true, int StickAxes = 0, int Gimmick = 0, bool InfoOpen = false, int InfoTopic = 0,
+    bool SpidermanMode = false, int SpidermanFlipMs = AppSettings.DefaultSpidermanFlipMs, int SpidermanGravityDelayMs = AppSettings.DefaultSpidermanGravityDelayMs,
+    int SpidermanWallCount = 0, bool PlacingSpidermanWalls = false, bool SpidermanWallWalk = false,
+    float SpidermanWalkSpeed = AppSettings.DefaultSpidermanWalkSpeed, bool SpidermanLockSticks = true, int SpidermanCeilingCm = AppSettings.DefaultCeilingCm,
+    int BobbingTimeTenths = AppSettings.DefaultBobbingTimeTenths,
+    bool DirectWalkMode = false, float DirectWalkSpeed = AppSettings.DefaultDirectWalkSpeed, decimal DirectWalkTurnMultiplier = AppSettings.DefaultDirectWalkTurnMultiplier, bool DirectWalkLockSticks = true,
+    int InfoScroll = 0, bool FloorOffsetAuto = true);
+
+/// <summary>
+/// An item being dragged in the wrist menu editor: its key, the grid cell it came from (-1 = the list), where the pointer is in panel
+/// coordinates, and whether it moved far enough to count as a drag (a press that never does is a tap). From is the left cell of a wide button.
+/// </summary>
+internal readonly record struct WristDragState(string Key, int From, Point Pointer, bool Active);
+
+/// <summary>Where a dragged item would land: the grid cell (-1 = off the grid) and whether it spans that cell and the one to its right.</summary>
+internal readonly record struct WristDropTarget(int Cell, bool Wide);
+
+internal readonly record struct DashboardPointerFrame(Point? Position, Rectangle HoverBounds, byte HoverOpacity);
