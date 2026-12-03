@@ -1,0 +1,99 @@
+{
+  "action_sets": [
+    {
+      "name": "/actions/teleport",
+      "usage": "single"
+    },
+    {
+      "name": "/actions/turn",
+      "usage": "single"
+    },
+    {
+      "name": "/actions/wristclick",
+      "usage": "single"
+    },
+    {
+      "name": "/actions/wristmove",
+      "usage": "single"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/teleport/in/teleport",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/teleport/in/reset",
+      "type": "boolean",
+      "requirement": "suggested"
+    },
+    {
+      "name": "/actions/teleport/in/boost",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/teleport/in/aim",
+      "type": "pose",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/turn/in/stick",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/turn/in/teleport",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/turn/in/walk",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/wristclick/in/select",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/wristmove/in/grab",
+      "type": "boolean",
+      "requirement": "optional"
+    }
+  ],
+  "default_bindings": [
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "touch.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "knuckles.json"
+    },
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "vive.json"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/teleport": "OVR Space Control",
+      "/actions/teleport/in/teleport": "Activate Current Movement Mode",
+      "/actions/teleport/in/reset": "Reset Play Space",
+      "/actions/teleport/in/boost": "Flight Boost",
+      "/actions/teleport/in/aim": "Controller Aim",
+      "/actions/turn": "Space Turn After Teleport",
+      "/actions/turn/in/stick": "Turn Play Space",
+      "/actions/turn/in/teleport": "Activate Current Movement Mode",
+      "/actions/turn/in/walk": "Walk On Wall (Spiderman Mode)",
+      "/actions/wristclick": "Wrist Menu Click",
+      "/actions/wristclick/in/select": "Select Wrist Menu Button",
+      "/actions/wristmove": "Wrist Menu Move",
+      "/actions/wristmove/in/grab": "Grab Wrist Menu"
+    }
+  ]
+}
