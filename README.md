@@ -19,22 +19,24 @@ Here are the features currently available:
 ---
 ### Gimmicks
 
-- Australian Mode **[NEW]**<br>
+- Australian Mode **[NEW]**
   You set the ceiling height and then when you activate it from the wrist menu it will turn you upside down and you will fall to the ceiling.
   - Ceiling height
   - Gravity
   - Flip time
   - Gravity delay
   - Invert left/right
-- Spiderman Mode **[NEW]**<br>
-  Lets you place up to 4 walls. You can then activate it from the wrist menu and you will fall to the wall you looked at. Touch a wall and gravity will adjust to that wall. In VRChat it works best when you lock your avatar with GoGo Loco.
+  
+- Spiderman Mode **[NEW]**
+  Lets you place up to 4 walls. You can then activate it from the wrist menu. Touch a wall and gravity will adjust to that wall. you can basically walk up walls and also on the ceiling. In VRChat it works best when you lock your avatar with GoGo Loco.
   - Place Walls
   - Flip time
   - Gravity delay
   - Wall walk (adjusts stick direction)
   - Lock Sticks
   - Walk speed
-- Direct Walk **[NEW]**<br>
+  
+- Direct Walk **[NEW]**
   Lets you walk/turn just in the playspace. You can, for example, freely move in the SteamVR environment. When you lock your avatar in VRChat with GoGo Loco, you can just walk through walls.
   - Walk speed
   - Turn speed
