@@ -192,6 +192,7 @@ I do not know if other headsets will have issues with 3D Space Drag.
 
 ### Headsets:
 - **Quest Pro** with Virtual Desktop or Steam Link
+- **Pico 4** with Virtual Desktop
 - **Bigscreen Beyond**<br>
 
 ### Controllers:
