@@ -1,0 +1,12 @@
+bin/
+obj/
+Build/
+.vs/
+*.user
+settings.json
+custom-patterns/
+layout-draft.json
+*.csv
+*.log
+*.bak
+SteamVR/driver/bin/

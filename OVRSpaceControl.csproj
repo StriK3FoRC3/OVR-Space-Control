@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>OVR Space Control</AssemblyName>
+    <Product>OVR Space Control</Product>
+    <FileDescription>OVR Space Control</FileDescription>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>SteamVR\OVR Space Control.ico</ApplicationIcon>
+    <!-- Keeps the build folder (and so the Windows user name) out of the debug directory of the DLL. -->
+    <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Build/**;Build2/**;GitHub-upload/**;Backups/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="AppIcon.ico" />
+    <!-- ExcludeFromSingleFile: the single-file publish must keep these as loose files next to the exe (SteamVR loads the driver DLL from there). -->
+    <None Update="SteamVR\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <!-- Build the native SteamVR driver with CMake (needs Visual Studio's C++ workload), run its tests,
+       and refresh SteamVR\driver\bin\win64 so the shipped DLL always matches NativeDriver\Driver.cpp. -->
+  <PropertyGroup>
+    <NativeBuildDir>$(MSBuildProjectDirectory)\obj\native</NativeBuildDir>
+    <NativeDriverDll>$(MSBuildProjectDirectory)\SteamVR\driver\bin\win64\driver_OVRSpaceControl.dll</NativeDriverDll>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeDriverSource Include="NativeDriver\CMakeLists.txt;NativeDriver\*.cpp;NativeDriver\vendor\**\*.c;NativeDriver\vendor\**\*.h" />
+  </ItemGroup>
+  <Target Name="BuildNativeDriver" BeforeTargets="AssignTargetPaths" Condition="'$(SkipNativeDriver)' != 'true'"
+          Inputs="@(NativeDriverSource)" Outputs="$(NativeDriverDll)">
+    <Exec Command="cmake -S &quot;$(MSBuildProjectDirectory)\NativeDriver&quot; -B &quot;$(NativeBuildDir)&quot; -A x64" StandardOutputImportance="low" />
+    <Exec Command="cmake --build &quot;$(NativeBuildDir)&quot; --config Release" StandardOutputImportance="low" />
+    <Exec Command="&quot;$(NativeBuildDir)\Release\pose_tests.exe&quot;" />
+    <Copy SourceFiles="$(NativeBuildDir)\Release\driver_OVRSpaceControl.dll" DestinationFiles="$(NativeDriverDll)" Retries="3" RetryDelayMilliseconds="500" />
+  </Target>
+
+  <!-- A fresh checkout has no driver DLL yet when the SteamVR\** items above are read, so the first build would leave it out.
+       Add it here, after it was built (Remove first, so it is never listed twice). -->
+  <Target Name="IncludeNativeDriverDll" AfterTargets="BuildNativeDriver" BeforeTargets="AssignTargetPaths" Condition="Exists('$(NativeDriverDll)')">
+    <ItemGroup>
+      <None Remove="SteamVR\driver\bin\win64\driver_OVRSpaceControl.dll" />
+      <None Include="SteamVR\driver\bin\win64\driver_OVRSpaceControl.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>
