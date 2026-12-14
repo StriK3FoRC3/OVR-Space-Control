@@ -9,7 +9,8 @@ If you don't like vibe coded programs, don't use it. Please report any bugs you 
 <br/>
 <br/>
 <br/>
-This project started with a simple idea: creating a playspace teleporter that I could use in VRChat. However, it quickly grew into something much bigger!
+This project started with a simple idea: creating a playspace teleporter that I could use in VRChat. However, it quickly grew into something much bigger!<br>
+any issues? contact me on [Discord](https://discord.com/users/687223692664504350)<br>
 
 Here are the features currently available:
 
