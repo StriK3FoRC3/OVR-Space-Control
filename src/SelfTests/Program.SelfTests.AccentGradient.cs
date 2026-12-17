@@ -33,9 +33,9 @@ internal static partial class Program
             File.WriteAllText(path, """{"PlaySpaceCenterColor":65280}""");
             Check(file.Load().ResolvedAccentColor2() == InterfaceStyle.AutoAccent2(0x00FF00),
                 "A settings file with a Color 1 but no Color 2 loads Color 2 as that colour with its hue turned");
-            file.Save(none with { PlaySpaceCenterColor = 0x336699, AccentColor2 = 0x12AB34 });
+            file.Save(none with { AccentColor1 = 0x336699, AccentColor2 = 0x12AB34 });
             var back = file.Load();
-            Check(back is { AccentColor2: 0x12AB34, PlaySpaceCenterColor: 0x336699 } && back.ResolvedAccentColor2() == 0x12AB34, "An explicit Color 2 survives a reload");
+            Check(back is { AccentColor2: 0x12AB34, AccentColor1: 0x336699 } && back.ResolvedAccentColor2() == 0x12AB34, "An explicit Color 2 survives a reload");
             using var ui = new MainWindow(connectOnShow: false);
             Check(ui.PanelStateNow.AccentColor2 is int real && real == InterfaceStyle.DefaultAccent2Rgb && ui.SettingsNow.AccentColor2 == real,
                 "A fresh main window carries (and saves) the default Color 2, a real colour");
@@ -244,7 +244,7 @@ internal static partial class Program
         }
 
         // The active tab pill is lit: with different colours its left and right end differ in hue, with equal colours they do not.
-        var normal = ctx.Panel with { Connected = true, SettingsOpen = false, CenterColorPickerOpen = false, Mode = TeleportMode.Normal, PlaySpaceCenterColor = 0x6E00FF };
+        var normal = ctx.Panel with { Connected = true, SettingsOpen = false, CenterColorPickerOpen = false, Mode = TeleportMode.Teleport, PlaySpaceCenterColor = 0x6E00FF };
         // The active tab answers no click, so it is the free slot among the tabs that do.
         Rectangle ActiveTab()
         {

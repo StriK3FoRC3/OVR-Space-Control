@@ -181,7 +181,7 @@ internal static partial class Program
         var basePanel = new PanelState(true, TeleportMode.SpaceDrag, CircleControls.Default, "", true);
         var drag = basePanel with { Mode = TeleportMode.SpaceDrag, Gimmick = 0 };
         var spider = drag with { GimmicksOpen = true, Gimmick = 1 };
-        var threeD = drag with { Mode = TeleportMode.ControllerTurn };
+        var threeD = drag with { Mode = TeleportMode.SpaceDrag3D };
         var pages = new (string, PanelState, Func<PanelState, PanelRow>)[]
         {
             ("Space Drag", drag, s => DashboardPanel.SpaceDragRows(s).First(r => r.Action == DashboardAction.DragWalls)),
@@ -236,10 +236,10 @@ internal static partial class Program
     {
         LitPattern.ResetVariants();
         string scope = LitPattern.WristScope;
-        string[] keys = ["SpaceDrag", "Fly", "toggle:Walls", "toggle:Boundaries"];
+        string[] keys = ["SpaceDrag", "Flight", "toggle:Walls", "toggle:Boundaries"];
         using var ui = new MainWindow(connectOnShow: false);
         ui.SetWristGrid(4, 1, keys);
-        ui.SelectMode(TeleportMode.Fly);
+        ui.SelectMode(TeleportMode.Flight);
         int[] Variants() => [.. keys.Select(k => LitPattern.Variant(scope, k))];
         string Changed(int[] was) => string.Join(",", keys.Where((k, i) => LitPattern.Variant(scope, k) != was[i]));
 
@@ -271,10 +271,10 @@ internal static partial class Program
         ui.TrackWristLitForTest();
         Check(Changed(was) == "SpaceDrag", $"Mode Fly to SpaceDrag rerolls only SpaceDrag (changed: {Changed(was)})");
         was = Variants();
-        ui.SelectMode(TeleportMode.Fly);
+        ui.SelectMode(TeleportMode.Flight);
         ui.TrackWristLitForTest();
-        Check(Changed(was) == "Fly", $"Mode SpaceDrag back to Fly rerolls only Fly (changed: {Changed(was)})");
-        Check(LitPattern.Variant(LitPattern.DashboardScope, "Fly") == 0 && LitPattern.Variant(LitPattern.DashboardScope, "toggle:Boundaries") == 0, "Wrist rerolls leave the dashboard scope alone");
+        Check(Changed(was) == "Flight", $"Mode SpaceDrag back to Fly rerolls only Fly (changed: {Changed(was)})");
+        Check(LitPattern.Variant(LitPattern.DashboardScope, "Flight") == 0 && LitPattern.Variant(LitPattern.DashboardScope, "toggle:Boundaries") == 0, "Wrist rerolls leave the dashboard scope alone");
 
         // The wrist image key changes with every reroll: the panel and the sprite are drawn again together, even if the button went off and on between two draws.
         if (!ui.PanelStateNow.ShowDragGrids) { ui.Act(DashboardAction.ShowDragGrids); ui.TrackWristLitForTest(); }
@@ -321,7 +321,7 @@ internal static partial class Program
             Check(Changed(was) == keyA, $"Back to the first saved pattern rerolls only that button (changed: {Changed(was)})");
 
             // A layout change that makes the active pattern's button appear (mode and toggles the same) rerolls it.
-            ui.SetWristGrid(4, 1, ["SpaceDrag", "Fly", keyB, "toggle:Walls"]);
+            ui.SetWristGrid(4, 1, ["SpaceDrag", "Flight", keyB, "toggle:Walls"]);
             ui.TrackWristLitForTest();
             was = Variants();
             ui.SetWristGrid(4, 1, ["SpaceDrag", keyA, keyB, "toggle:Walls"]);
@@ -342,20 +342,20 @@ internal static partial class Program
         LitPattern.ResetVariants();
         InterfaceStyle.SetAccent(InterfaceStyle.DefaultAccentRgb);
         int pad = WristMenu.OutlinePad;
-        var layout = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", "toggle:IdleBobbing"], 4, 1);
+        var layout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", "toggle:IdleBobbing"], 4, 1);
         var on = new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing), null);
-        var panelBefore = WristMenu.Render(TeleportMode.Fly, layout, null, true, on, drawBackground: false);
-        foreach (string key in new[] { "Fly", "toggle:IdleBobbing" })
+        var panelBefore = WristMenu.Render(TeleportMode.Flight, layout, null, true, on, drawBackground: false);
+        foreach (string key in new[] { "Flight", "toggle:IdleBobbing" })
         {
             LitPattern.Reroll(LitPattern.WristScope, key);
             LitPattern.Reroll(LitPattern.WristScope, key);
         }
-        var panel = WristMenu.Render(TeleportMode.Fly, layout, null, true, on, drawBackground: false);
+        var panel = WristMenu.Render(TeleportMode.Flight, layout, null, true, on, drawBackground: false);
         Check(!panel.AsSpan().SequenceEqual(panelBefore), "The wrist panel draws another pattern after a reroll");
         bool allEqual = true;
         foreach (int slot in new[] { 1, 3 })
         {
-            var sprite = WristMenu.RenderButton(TeleportMode.Fly, layout, slot, null, true, on);
+            var sprite = WristMenu.RenderButton(TeleportMode.Flight, layout, slot, null, true, on);
             var size = WristMenu.ButtonTextureSize(layout, slot);
             var b = layout.Bounds(slot);
             for (int y = pad + 6; y < size.Height - pad - 6 && allEqual; y++)
@@ -377,16 +377,16 @@ internal static partial class Program
     {
         LitPattern.ResetVariants();
         var patterns = new[] { ("a.json", "Alpha") };
-        string?[] slots = ["SpaceDrag", "Fly", "Normal", WristEntry.PatternKey("a.json"), "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", null];
+        string?[] slots = ["SpaceDrag", "Flight", "Teleport", WristEntry.PatternKey("a.json"), "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", null];
         var layout = WristLayout.Create(slots, 4, 2, patterns);
         int Bit(WristToggle t) => WristToggleState.Bit(t);
         var states = new (string Name, TeleportMode? Active, string? Pattern, WristToggleState Toggles)[]
         {
             ("nothing", null, null, default),
-            ("mode", TeleportMode.Fly, null, new(0, null)),
+            ("mode", TeleportMode.Flight, null, new(0, null)),
             ("mode and toggles", TeleportMode.SpaceDrag, null, new(Bit(WristToggle.Walls) | Bit(WristToggle.Boundaries), null)),
             ("pattern", TeleportMode.Custom, "a.json", new(Bit(WristToggle.IdleBobbing), null)),
-            ("unavailable toggle that is on", TeleportMode.Normal, null, new(Bit(WristToggle.Walls) | Bit(WristToggle.Boundaries), null, Bit(WristToggle.Walls))),
+            ("unavailable toggle that is on", TeleportMode.Teleport, null, new(Bit(WristToggle.Walls) | Bit(WristToggle.Boundaries), null, Bit(WristToggle.Walls))),
             ("unavailable toggle that is off", null, null, new(Bit(WristToggle.IdleBobbing), null, Bit(WristToggle.Boundaries))),
             ("all toggles on, one unavailable", TeleportMode.Circle, null, new(Bit(WristToggle.Walls) | Bit(WristToggle.Boundaries) | Bit(WristToggle.IdleBobbing), "Remove walls", Bit(WristToggle.IdleBobbing)))
         };

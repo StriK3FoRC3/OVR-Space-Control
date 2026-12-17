@@ -9,15 +9,56 @@ internal sealed partial class MainWindow : Form
         if (!closing && !IsDisposed) RefreshPanel();
     }
 
-    private void ResetPlaySpace()
+    /// <summary>
+    /// The instant Reset. <paramref name="flightLanded"/>: a Smooth Reset flight just ended here; with it, or with an offset in the driver, the text says the space was restored.
+    /// <paramref name="pose"/> (null = the picked Reset Offset slot now; a Smooth Reset passes the one it flew to, with <paramref name="slot"/> and <paramref name="tiltDropped"/> = it left the tilt out already): the level part goes
+    /// to the calibration and the tilt (pitch, roll) to the driver in one SET (turn version 4), so no pose shows the cleared offset; without that driver the tilt is left out and the text says so.
+    /// With Offset from: Headset the pose counts from the head as it is now (a Smooth Reset's pose brings the anchor it froze): read first, before anything below cancels or writes.
+    /// </summary>
+    private void ResetPlaySpace(bool flightLanded = false, ResetPose? pose = null, int slot = -1, bool tiltDropped = false)
     {
+        ResetPose target = space is null ? ResetPose.None : (pose ?? (ResetFromHeadsetNow ? AnchoredNow(ResetOffsetPoseNow) : ResetOffsetPoseNow)).Sanitized(); // read once: the Reset Offset pose this Reset ends at (a Smooth Reset passes the one it flew to)
+        int slotShown = slot >= 0 ? slot : resetOffsetSlot;
+        if (target.HasTilt && !ResetTiltDriverOk) (target, tiltDropped) = (target.Level, true);
+        CancelSnapRoll(); // first: a roll must not land on the reset, or on any write below
         EndSpaceTurn();
         CancelAction();
         CancelDriverLevel();
         ReleaseBob(stop: true);
-        rotationDriver.Reset();
-        ready = status = space?.Reset() ?? "Play space is already at its original position.";
-        displayedOffset = Vector3.Zero;
+        ForgetBobPlace();
+        bool driverHeldOffset = DriverHoldsOffset();
+        string? restored;
+        bool tilted = false;
+        if (target.HasTilt)
+        {
+            // The band's old block goes first (it would pull back to the old anchor); the calibration is put back to the level part; then the driver's offset becomes the tilt about the start's centre in one pose.
+            if (rubberBandMode) rotationDriver.StopBand();
+            restored = space!.Reset(target.Level);
+            var start = (space.StartingCalibration ?? space.CurrentCalibration()).Origin; // as it is AFTER the Reset (a recenter may have moved it)
+            var turn = target.DriverTurn(start);
+            tilted = rotationDriver.ResetToOffset(snapRoller.NextEpoch(), turn.Axis, turn.Angle, turn.Point);
+            if (tilted && DriverOffsetForTest is not null) DriverOffsetForTest = (turn.Translation, turn.Rotation);
+            if (!tilted)
+            {
+                rotationDriver.Reset(); // the driver refused the SET: the level part only
+                if (DriverOffsetForTest is not null) DriverOffsetForTest = (Vector3.Zero, Quaternion.Identity);
+                (target, tiltDropped) = (target.Level, true);
+            }
+        }
+        else
+        {
+            rotationDriver.Reset();
+            if (DriverOffsetForTest is not null) DriverOffsetForTest = (Vector3.Zero, Quaternion.Identity);
+            restored = space?.Reset(target);
+        }
+        float raised = target.Height;
+        string text = restored is null && !tilted ? flightLanded || driverHeldOffset ? "Play space restored." : "Play space is already at its original position."
+            : !target.IsHeightOnly ? slotShown is >= 1 and <= AppSettings.ResetOffsetSlots ? $"Play space restored at offset {slotShown}." : "Play space restored at the offset."
+            : raised != 0 ? $"Play space restored at {(int)MathF.Round(raised * 100)} cm." : restored ?? "Play space restored.";
+        ready = status = tiltDropped ? text + ResetTiltDropText : text;
+        displayedOffset = restored is null && !tilted ? Vector3.Zero : target.Anchor is null ? new Vector3(target.X, raised, target.Z) : target.SeenCentre((space!.StartingCalibration ?? space.CurrentCalibration()).Origin); // from the head: the true pose, not the numbers entered
+        resetRaiseApplied = raised;
+        if (rubberBandMode) ArmRubberBand(); // Rubber Band anchors at the reset pose: a new epoch, and the floor limit of the raise (the driver's command 0 rests at the identity until it is seen; a SET already holds the tilted pose)
     }
 
     private async Task ConnectAsync()
@@ -191,6 +232,21 @@ internal sealed partial class MainWindow : Form
     /// </summary>
     internal static bool PanelVisible(bool vrConnected, bool windowShown, Func<bool> dashboardVisible) => !vrConnected || windowShown || dashboardVisible();
 
+    /// <summary>The driver's offset now (3D tilt, a Snap Roll, Idle Bobbing's flight offset ...), or the test stand-in.</summary>
+    private (Vector3 Translation, Quaternion Rotation) DriverOffsetNow() => DriverOffsetForTest ?? rotationDriver.ReadOffset();
+
+    /// <summary>The header / wrist info bar coordinates: the driver's offset with the flip written to it on top (the driver applies the flip over its offset), so Australian / Spiderman turns show too (a Snap Roll is in the driver's offset).</summary>
+    private void UpdateDisplayedPose()
+    {
+        var (translation, rotation) = DriverOffsetNow();
+        var applied = space!.DisplayedPose(translation, rotation);
+        displayedOffset = RoundPose(applied.Position, 2);
+        float degrees = 180f / MathF.PI;
+        displayedRotation = RoundPose(new Vector3(
+            MathF.Asin(Math.Clamp(applied.Forward.Y, -1, 1)),
+            PlaySpace.Heading(applied), MathF.Atan2(applied.YX, applied.YY)) * degrees, 1);
+    }
+
     private void RefreshPanel()
     {
         long now = AppClock.Ms;
@@ -198,16 +254,7 @@ internal sealed partial class MainWindow : Form
         {
             displayedRotation = null;
             headsetPose = null;
-            if (space is not null)
-            {
-                var (translation, rotation) = rotationDriver.ReadOffset();
-                var applied = space.AppliedPose(translation, rotation);
-                displayedOffset = RoundPose(applied.Position, 2);
-                float degrees = 180f / MathF.PI;
-                displayedRotation = RoundPose(new Vector3(
-                    MathF.Asin(Math.Clamp(applied.Forward.Y, -1, 1)),
-                    PlaySpace.Heading(applied), MathF.Atan2(applied.YX, applied.YY)) * degrees, 1);
-            }
+            if (space is not null) UpdateDisplayedPose();
             if (vr is not null && space is not null && mode == TeleportMode.Custom && activePattern is null && !settingsOpen && !infoOpen && !GimmicksViewOpen)
             {
                 var head = vr.RawHeadPose();
@@ -270,18 +317,32 @@ internal sealed partial class MainWindow : Form
 
     private void CancelAction()
     {
+        if (SmoothResetRunning)
+        {
+            DropSmoothReset();
+            ready = "Smooth Reset stopped.";
+        }
+        ReleaseBob(stop: true);
+        rotationDriver.StopFlight();
+        if (flight3D && mode == TeleportMode.Flight && rotationDriver.Holding) rotationDriver.Finish(false);
+        else if (!BandUprightRunning) rotationDriver.StopMotion(); // Rubber Band's turn upright keeps its command (the dashboard calls this every tick)
+        ClearActionState();
+    }
+
+    /// <summary>
+    /// CancelAction without any write to the driver: the app's own state of the action (drag, glide, pattern, gesture, texts) is cleared. The Smooth Reset's hand-over uses it alone, so the driver
+    /// keeps the motion it has (see BeginSmoothReset); CancelAction adds the driver writes first, in this order.
+    /// </summary>
+    private void ClearActionState()
+    {
         flyStarted = hoverTick = bobSample = 0;
         flightInDriver = glideActive = false;
         flightMotionKind = 0;
-        ReleaseBob(stop: true);
-        rotationDriver.StopFlight();
         flightResumeWeight = 0;
         previousMomentum = Vector3.Zero;
         dragTranslationRemainder = Vector3.Zero;
         routingDrag = false;
         spaceDragFalling = false;
-        if (flight3D && mode == TeleportMode.Fly && rotationDriver.Holding) rotationDriver.Finish(false);
-        else rotationDriver.StopMotion();
         if (pattern is not null) ready = mode == TeleportMode.Sweep ? "Sweep stopped." : "Circle stopped.";
         if (customPlayback is not null) ready = "Pattern stopped.";
         if (drag.HasValue) ready = "Space Drag released.";
@@ -289,7 +350,7 @@ internal sealed partial class MainWindow : Form
         normalTransition = null;
         pattern = null;
         customPlayback = null;
-        if ((mode == TeleportMode.ControllerTurn || mode == TeleportMode.Custom && editorDrag3D) && drag is { } cancelled) space?.RestorePreview(cancelled.Anchor);
+        if ((mode == TeleportMode.SpaceDrag3D || mode == TeleportMode.Custom && editorDrag3D) && drag is { } cancelled) space?.RestorePreview(cancelled.Anchor);
         drag = null;
         gesture.Cancel();
 
@@ -298,10 +359,13 @@ internal sealed partial class MainWindow : Form
 
     private void Disconnect()
     {
+        resetRaiseApplied = 0; // the preview ends: the raised floor goes with it
+        CancelSnapRoll();
         CancelDriverLevel();
         ReleaseBob(stop: true);
         (bobWanted, bobPending) = (false, Vector3.Zero);
         rotationDriver.Reset();
+        DisconnectRubberBand();
         rotationDriver.SetFlip(SpaceFlip.None);
         rotationDriver.SetStickInvert(false);
         ReleaseDriverLock();

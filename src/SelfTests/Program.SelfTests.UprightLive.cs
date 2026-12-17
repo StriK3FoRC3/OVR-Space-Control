@@ -25,12 +25,15 @@ internal static partial class Program
         public bool HeadTracked = true;
         /// <summary>True = before every step the real head moves a little (a few mm and about a degree), as the app reads it.</summary>
         public bool Jittery;
+        /// <summary>The head turns by this between the app's step and the driver's next pose: the driver works with a newer head than the app saw.</summary>
+        public Quaternion HeadTurnsMeanwhile = Quaternion.Identity;
 
         public UprightRig(TeleportMode mode, Quaternion rotation, Vector3 translation)
         {
             Calibration = NewUprightCalibration();
             Space = new PlaySpace(() => Calibration, shown => { Shown++; Calibration = shown; }, () => { });
             Window = new MainWindow(connectOnShow: false);
+            Window.UseNeutralGimmickValuesForTest();
             Window.UseDriverForTest(Channel.Driver);
             Window.UseSpaceForTest(Space);
             Window.HeadPoseForTest = SeenPose;
@@ -90,6 +93,7 @@ internal static partial class Program
                 RawOrientation = Quaternion.Normalize(RawOrientation * Quaternion.CreateFromYawPitchRoll((jitter.NextSingle() - .5f) * .03f, (jitter.NextSingle() - .5f) * .03f, (jitter.NextSingle() - .5f) * .03f));
             }
             Window.StepDriverLevelForTest(Now);
+            RawOrientation = Quaternion.Normalize(RawOrientation * HeadTurnsMeanwhile);
             Pose();
         }
 
@@ -190,7 +194,7 @@ internal static partial class Program
     {
         var up = Vector3.UnitY;
         float startTilt = MainWindow.TiltAngle(up, UprightTilted);
-        using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+        using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
         var wanted = UprightExpectedTarget(rig);
         var seenAtStart = rig.SeenHead;
         var calibration = rig.Calibration;
@@ -216,20 +220,47 @@ internal static partial class Program
         Check(startedOk && rig.Replays > 0, "A click on Upright with a tilted offset starts the turn (status, level running, no fold)");
         Check(levelling && tiltNeverGrows, "While the Upright turn runs the level is running and the tilt never grows");
         Check(headStays && notReset && noFold, $"The head the apps see stays within 1 mm (worst {worstHead * 1000:0.000} mm), the driver is never reset and the play space is not folded or committed");
-        Check(!rig.Window.DriverLevelling && UprightTiltSine(rig.Rotation) < MathF.Sin(.01f * MathF.PI / 180) && MathF.Abs(Quaternion.Dot(rig.Rotation, wanted)) > .99999f,
-            "After 300 ms the driver's rotation is the upright target (tilt under 0.01 degrees, the twist alone) and the level is done");
-        Check(rig.Window.UprightResumePendingForTest && !rig.Window.FallingNow, "The turn's end asks for the resume");
+        bool atTarget = UprightTiltSine(rig.Rotation) < MathF.Sin(.01f * MathF.PI / 180) && MathF.Abs(Quaternion.Dot(rig.Rotation, wanted)) > .99999f;
         int sequenceAtEnd = rig.ReplaySequence, commandAtEnd = rig.Channel.Driver.Command;
+        rig.Step(); // the offset reads back upright: the turn is over, nothing more is written
+        Check(atTarget && !rig.Window.DriverLevelling && rig.ReplaySequence == sequenceAtEnd,
+            "After 300 ms the driver's rotation is the upright target (tilt under 0.01 degrees, the twist alone), and the level is done on the next tick, when that reads back (no further write)");
+        Check(rig.Window.UprightResumePendingForTest && !rig.Window.FallingNow, "The turn's end asks for the resume");
         rig.Step();
         bool once = !rig.Window.UprightResumePendingForTest && rig.ReplaySequence == sequenceAtEnd && rig.Channel.Driver.Command == commandAtEnd;
         rig.Step();
         Check(once && !rig.Window.UprightResumePendingForTest && rig.ReplaySequence == sequenceAtEnd && rig.Channel.Driver.Command == commandAtEnd && commandAtEnd == 4,
             "The resume flag is cleared by the next tick, and neither that tick nor a second idle tick writes a replay or changes the driver command");
+        // A head that nods during the turn and 100 ms past its end (each driver pose sees a newer head than the app did): no tilt is left, and the turn ends soon after the head is calm; a head that never stops ends it at the limit.
+        foreach (float rate in new[] { 60f, -120f })
+        {
+            using var nod = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
+            nod.Window.Act(DashboardAction.WristUpright);
+            nod.HeadTurnsMeanwhile = Quaternion.CreateFromAxisAngle(Vector3.UnitX, rate * .01f * MathF.PI / 180);
+            for (int step = 0; step < 40; step++) nod.Step();
+            bool waits = nod.Window.DriverLevelling;
+            nod.HeadTurnsMeanwhile = Quaternion.Identity;
+            for (int step = 0; step < 3; step++) nod.Step();
+            float left = MainWindow.TiltAngle(up, nod.Rotation) * 180 / MathF.PI;
+            Check(waits && !nod.Window.DriverLevelling && left < .05f, $"Upright with a head that nods at {rate} degrees/s past the turn's end: the turn waits for it (waits {waits}) and leaves no tilt ({left:0.00} degrees)");
+        }
+        using (var nod = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
+        {
+            nod.Window.Act(DashboardAction.WristUpright);
+            nod.HeadTurnsMeanwhile = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .012f);
+            int ended = 0;
+            for (int step = 1; step <= 120 && ended == 0; step++)
+            {
+                nod.Step();
+                if (!nod.Window.DriverLevelling) ended = step * 10;
+            }
+            Check(ended == MainWindow.UprightTurnMs + MainWindow.UprightRestMs && nod.Window.UprightResumePendingForTest, $"Upright with a head that never stops nodding ends at its limit ({ended} ms) and asks for the resume");
+        }
         float ratio = halfTilt / startTilt;
         Check(ratio is > .3f and < .7f && notDoneAt290, $"At 150 ms the tilt is about half of the start tilt (ratio {ratio:0.00}) and at 290 ms the turn is not done: 300 ms, smoothstep");
 
         // The same rotation as the pure easing says at 150 ms.
-        using var timing = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+        using var timing = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
         timing.Window.Act(DashboardAction.WristUpright);
         wanted = UprightExpectedTarget(timing);
         for (int step = 0; step < 15; step++) timing.Step();
@@ -241,7 +272,7 @@ internal static partial class Program
     private static void UprightRefusalChecks()
     {
         var yawOnly = Quaternion.CreateFromYawPitchRoll(.5f, 0, 0);
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, yawOnly, new Vector3(0, 1, 0)))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, yawOnly, new Vector3(0, 1, 0)))
         {
             rig.Window.BobStepForTest(rig.Now);
             int sequence = rig.ReplaySequence, command = rig.Channel.Driver.Command;
@@ -249,7 +280,7 @@ internal static partial class Program
             Check(rig.Window.PanelStateNow.Status == "Already upright." && !rig.Window.DriverLevelling && rig.Window.HoveringNow && rig.ReplaySequence == sequence && rig.Channel.Driver.Command == command,
                 "Upright with no tilt says \"Already upright.\" and changes nothing (the hover stays: no action was cancelled)");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Channel.Driver.Hold(5, 1, 4, 0, 100);
             int sequence = rig.ReplaySequence, command = rig.Channel.Driver.Command;
@@ -270,13 +301,13 @@ internal static partial class Program
             var space = new PlaySpace(() => NewUprightCalibration(), _ => { }, () => { });
             window.UseSpaceForTest(space);
             window.HeadPoseForTest = () => default;
-            window.SelectMode(TeleportMode.ControllerTurn);
+            window.SelectMode(TeleportMode.SpaceDrag3D);
             window.Act(DashboardAction.WristUpright);
             Check(window.PanelStateNow.Status == "Upright needs the SteamVR driver." && !window.DriverLevelling, "With a play space and a head but no driver, Upright says it needs the SteamVR driver and starts nothing");
         }
         using (var bare = new MainWindow(connectOnShow: false))
         {
-            bare.SelectMode(TeleportMode.ControllerTurn);
+            bare.SelectMode(TeleportMode.SpaceDrag3D);
             bare.Act(DashboardAction.WristUpright);
             Check(!bare.DriverLevelling && !bare.IsGimmickOn, "With no play space and no head the Upright button starts nothing and the level is not stuck");
         }
@@ -292,7 +323,7 @@ internal static partial class Program
             ("a flight", rig => rig.Window.StartFlyForTest(rig.Now)),
         })
         {
-            using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+            using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
             rig.Window.Act(DashboardAction.WristUpright);
             for (int step = 0; step < 3; step++) rig.Step();
             bool running = rig.Window.DriverLevelling;
@@ -334,7 +365,7 @@ internal static partial class Program
     private static void UprightGimmickChecks()
     {
         string?[] slots = [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:Walls", "toggle:Upright"];
-        using (var rig = new UprightRig(TeleportMode.Fly, Quaternion.Identity, Vector3.Zero))
+        using (var rig = new UprightRig(TeleportMode.Flight, Quaternion.Identity, Vector3.Zero))
         {
             rig.Window.SetWristGrid(5, 2, slots);
             int uprightSlot = Array.FindIndex(rig.Window.WristSlotsNow, key => key == "toggle:Upright");
@@ -350,7 +381,7 @@ internal static partial class Program
                 "With a gimmick on and a tilted offset, a click on the wrist Upright slot and Act(WristUpright) start nothing and write nothing");
         }
         // (f) A gimmick that starts during an Upright turn takes the level over and ends it as before: fold and driver reset.
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             var seenAtStart = rig.SeenHead;
             rig.Window.Act(DashboardAction.WristUpright);
@@ -361,7 +392,7 @@ internal static partial class Program
             Check(tookOver && headStays && foldedAtEnd && wasCleared && !rig.Window.DriverLevelling && rig.Channel.Driver.Command == 0,
                 "A gimmick started during an Upright turn takes the level over (fold), folds into the play space at the end and resets the driver");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             var seenAtStart = rig.SeenHead;
             rig.Window.Act(DashboardAction.GimmickToggle + Gimmicks.DirectWalkPage);
@@ -395,7 +426,7 @@ internal static partial class Program
     // (g): the hover from before the turn is kept (no fall), without it the fall starts.
     private static void UprightHoverChecks()
     {
-        foreach (var mode in new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn })
+        foreach (var mode in new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D })
         {
             foreach (bool hovering in new[] { true, false })
             {

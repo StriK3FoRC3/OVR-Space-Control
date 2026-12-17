@@ -24,7 +24,7 @@ internal static partial class Program
         playSpace.Reset();
         Check(ReferenceEquals(submitted[^1], start) && hides == 0, "Reset reapplies the exact standing, seated and boundary snapshot");
         playSpace.Jump(new Vector3(0, 0, -2));
-        Check(reads == 1 && submitted[^1].Matches(start.Shift(new Vector3(0, 0, -2))), "Jump after reset starts with zero accumulated offset");
+        Check(reads == 2 && submitted[^1].Matches(start.Shift(new Vector3(0, 0, -2))), "Jump after reset starts with zero accumulated offset");
         playSpace.EndPreview();
         Check(hides == 1, "Closing releases the temporary preview");
         var circle = new FloorPattern(start, Vector3.Zero, Vector3.UnitX,
@@ -79,7 +79,7 @@ internal static partial class Program
         Check(Math.Abs((turnOptions with { Multiplier = 2 }).Angle(1, .05f) - turnOptions.Angle(1, .05f) * 2) < .0001f &&
             (turnOptions with { Enabled = false }).Angle(1, .05f) == 0 && turnOptions.Angle(.1f, .05f) == 0,
             "Space Turn toggle, speed multiplier and dead zone");
-        var transitionPanel = panel with { Mode = TeleportMode.Normal, Turn = turnOptions };
+        var transitionPanel = panel with { Mode = TeleportMode.Teleport, Turn = turnOptions };
         var turnOff = transitionPanel with { Turn = turnOptions with { Enabled = false } };
         Check(ClickCentreGives(transitionPanel, DashboardAction.ToggleTurn) &&
             ClickCentreGives(transitionPanel, DashboardAction.TurnUp) && ClickCentreGives(transitionPanel, DashboardAction.TurnDown) &&
@@ -117,8 +117,8 @@ internal static partial class Program
             "Smooth circle follows the circumference");
         Check(ClickCentreGives(panel with { Mode = TeleportMode.Circle }, DashboardAction.PatternTransition) &&
             ClickCentreGives(panel with { Mode = TeleportMode.Sweep }, DashboardAction.PatternTransition) &&
-            ClickCentreGives(panel with { Mode = TeleportMode.Normal }, DashboardAction.PatternTransition), "All teleport modes expose the movement toggle");
-        var travelTimePanel = panel with { Mode = TeleportMode.Normal, Turn = TurnControls.Default };
+            ClickCentreGives(panel with { Mode = TeleportMode.Teleport }, DashboardAction.PatternTransition), "All teleport modes expose the movement toggle");
+        var travelTimePanel = panel with { Mode = TeleportMode.Teleport, Turn = TurnControls.Default };
         var travelSmooth = travelTimePanel with { Turn = travelTimePanel.Turn with { SmoothTransition = true } };
         Check(!HasTarget(travelTimePanel, DashboardAction.IntervalDown) && !HasTarget(travelTimePanel, DashboardAction.IntervalUp) &&
             ClickCentreGives(travelSmooth, DashboardAction.IntervalDown) && ClickCentreGives(travelSmooth, DashboardAction.IntervalUp) &&

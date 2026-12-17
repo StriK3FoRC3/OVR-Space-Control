@@ -25,7 +25,7 @@ internal static partial class Program
         c.SelectMode(TeleportMode.SpaceDrag);
         c.Act(DashboardAction.CeilingUp);
         bool spaceDrag = c.PanelStateNow.CeilingCm == AppSettings.DefaultCeilingCm + 10;
-        c.SelectMode(TeleportMode.ControllerTurn);
+        c.SelectMode(TeleportMode.SpaceDrag3D);
         bool threeD = c.PanelStateNow.CeilingCm == AppSettings.DefaultCeilingCm + 10;
         c.Act(DashboardAction.CeilingUp);
         c.Act(DashboardAction.Gimmicks);
@@ -92,8 +92,8 @@ internal static partial class Program
         w.SetWalls(room);
         bool both = w.PanelStateNow is { WallCount: 4, SpidermanWallCount: 4 } && w.SettingsNow.Walls is { Length: 4 };
         // Nothing but the Place walls buttons removes them: mode switches, a gimmick on and off, a disconnect.
-        w.SelectMode(TeleportMode.ControllerTurn);
-        w.SelectMode(TeleportMode.Fly);
+        w.SelectMode(TeleportMode.SpaceDrag3D);
+        w.SelectMode(TeleportMode.Flight);
         w.SelectMode(TeleportMode.Circle);
         bool modes = w.PanelStateNow.WallCount == 4;
         w.Act(DashboardAction.Gimmicks);

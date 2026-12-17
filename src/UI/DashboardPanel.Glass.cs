@@ -282,31 +282,33 @@ internal sealed partial class DashboardPanel
         Hoverable(tile, 14);
     }
 
-    /// <summary>A two-chip chooser row: label left, and on the right two chips side by side (the left one is "first", the right one "second" in <paramref name="value"/> as "first|second"); the picked one (<paramref name="second"/> says which) is lit. Only the chip not picked answers.</summary>
-    private static void SegmentTile(Graphics g, Rectangle tile, string label, string value, bool second, int labelSize = ControlTextSize)
+    /// <summary>A chooser row: label left, and on the right two chips side by side (the left one is "first", the right one "second" in <paramref name="value"/> as "first|second"); the picked one (<paramref name="second"/> says which) is lit. Only the chip not picked answers.
+    /// With more chips (<paramref name="chips"/>, "1|2|3|4") <paramref name="pickedChip"/> is the lit one.</summary>
+    private static void SegmentTile(Graphics g, Rectangle tile, string label, string value, bool second, int labelSize = ControlTextSize, int chips = 2, int pickedChip = -1)
     {
         RowTile(g, tile);
-        var row = new PanelRow(RowKind.Segment, tile, label, value, DashboardAction.None, On: second);
+        var row = new PanelRow(RowKind.Segment, tile, label, value, DashboardAction.None, On: second, Chips: chips, Picked: pickedChip);
         Text(g, label, new(tile.X + 16, tile.Y, row.Pill.X - tile.X - 20, tile.Height), labelSize, InterfaceStyle.Text, bold: true, middle: true, minSize: labelSize);
         string[] names = value.Split('|');
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < chips; i++)
         {
             var chip = row.Chip(i);
-            bool picked = (i == 1) == second;
+            int radius = Math.Min(25, chip.Width / 2); // narrow chips (four in a row) stay round at the ends, not pointed
+            bool picked = i == row.PickedChip;
             if (picked)
             {
-                using var path = InterfaceStyle.Rounded(chip, 25);
+                using var path = InterfaceStyle.Rounded(chip, radius);
                 using var brush = LitBrush(chip);
                 g.FillPath(brush, path);
-                TopHighlight(g, chip, 25, .28f);
+                TopHighlight(g, chip, radius, .28f);
             }
             else
             {
-                FillSurface(g, chip, 25, InterfaceStyle.Pill, .12f);
-                BottomEdge(g, chip, 25, .18f);
+                FillSurface(g, chip, radius, InterfaceStyle.Pill, .12f);
+                BottomEdge(g, chip, radius, .18f);
             }
             Text(g, names[i], chip, ControlTextSize, picked ? InterfaceStyle.LitText : InterfaceStyle.Secondary, centered: true, bold: true, middle: true, minSize: ControlTextSize - 2);
-            PressShape(new Rectangle(chip.X, tile.Y, chip.Width, tile.Height), chip, 25);
+            PressShape(new Rectangle(chip.X, tile.Y, chip.Width, tile.Height), chip, radius);
         }
     }
 

@@ -20,7 +20,7 @@ internal sealed partial class MainWindow : Form
     }
 
     /// <summary>The post-release glide of Flight Mode runs in the driver (decay, gravity and landing included) when it supports that; otherwise the app steps the play space.</summary>
-    private bool GlideInDriver => mode == TeleportMode.Fly && rotationDriver.Ready && rotationDriver.SupportsFlightGlide && Up > 0;
+    private bool GlideInDriver => mode == TeleportMode.Flight && rotationDriver.Ready && rotationDriver.SupportsFlightGlide && Up > 0;
 
     /// <summary>
     /// One line per flight or glide tick (Settings > Debug, logs\debug.log next to the app, area "Flight"): what was sent to the driver, which path moved this tick, what was read back

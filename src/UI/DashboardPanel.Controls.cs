@@ -94,6 +94,15 @@ internal sealed partial class DashboardPanel
         return font;
     }
 
+    /// <summary>The value text of a percentage stepper row (Movement resistance, Gravity, Springiness ...); every page that has such a row uses this one.</summary>
+    internal static string PercentText(int percent) => $"{percent}%";
+
+    /// <summary>The value text of a multiplier / strength stepper row (Drag multiplier, Acceleration strength); every page that has such a row uses this one.</summary>
+    internal static string MultiplierText(decimal value) => $"{value:0.##}x";
+
+    /// <summary>The Drag multiplier row of 3D Space Drag and Rubber Band: the value is kept in quarter steps.</summary>
+    internal static string QuarterStepsText(int steps) => MultiplierText(steps * .25m);
+
     /// <summary>Width of a single line of text without the padding GDI+ adds around it.</summary>
     internal static float TextWidth(Graphics g, string value, int size, bool bold = false)
     {

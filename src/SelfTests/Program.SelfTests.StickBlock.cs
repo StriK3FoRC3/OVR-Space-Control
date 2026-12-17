@@ -25,7 +25,7 @@ internal static partial class Program
         view.Write(532, 1); // left behind by a crashed app
         using var driver = new RotationDriver(channel);
         driver.Poll();
-        Check(driver.ViewSize == 636 && driver.SupportsStickBlock && view.ReadInt32(532) == 0 && !driver.StickBlocked,
+        Check(driver.ViewSize >= 636 && driver.SupportsStickBlock && view.ReadInt32(532) == 0 && !driver.StickBlocked,
             "A driver with the stick lock block is detected and a block left behind by an earlier app is cleared on connecting");
         driver.SetStickBlock(true);
         bool on = view.ReadInt32(532) == 1 && driver.StickBlocked;

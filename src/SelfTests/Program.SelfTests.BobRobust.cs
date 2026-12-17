@@ -60,7 +60,7 @@ internal static partial class Program
         double flightSpeed = 0;
         for (int run = 0; run < 12; run++)
         {
-            using var rig = new BobRig(TeleportMode.Fly);
+            using var rig = new BobRig(TeleportMode.Flight);
             rig.Driver.Detailed = true;
             for (int i = 0; i < 10; i++) rig.Window.Act(DashboardAction.HoverIntensityUp); // 20 cm in 6 s (peak 0.1 m/s): the driver applies a velocity one tick late, so a faster bob lags by centimetres by nature
             var idle = BobPathStep(rig, "Flight idle");
@@ -167,8 +167,8 @@ internal static partial class Program
         {
             DebugLog.Configure(logFolder, 1_000_000);
             DebugLog.SetEnabled(true);
-            using var rig = new BobRig(TeleportMode.Fly);
-            using var reference = new BobRig(TeleportMode.Fly, bobInDriver: false);
+            using var rig = new BobRig(TeleportMode.Flight);
+            using var reference = new BobRig(TeleportMode.Flight, bobInDriver: false);
             var idle = BobPathStep(rig, "Flight idle");
             var referenceIdle = BobPathStep(reference, "Flight idle");
             int BobLines() => File.Exists(DebugLog.FilePath) ? File.ReadAllLines(DebugLog.FilePath).Count(line => line.Contains("[Bobbing]")) : 0;
@@ -206,8 +206,8 @@ internal static partial class Program
     private static void BobFrameChecks()
     {
         var tilt = Quaternion.CreateFromYawPitchRoll(.4f, .5f, .3f);
-        using var rig = new BobRig(TeleportMode.Fly, originTurn: tilt);
-        using var reference = new BobRig(TeleportMode.Fly, bobInDriver: false, originTurn: tilt);
+        using var rig = new BobRig(TeleportMode.Flight, originTurn: tilt);
+        using var reference = new BobRig(TeleportMode.Flight, bobInDriver: false, originTurn: tilt);
         var idle = BobPathStep(rig, "Flight idle");
         var referenceIdle = BobPathStep(reference, "Flight idle");
         double worst = 0, reach = 0, frameGap = 0;
@@ -227,7 +227,7 @@ internal static partial class Program
     // (p) The one tick wrapper: a wanted bob is flushed exactly once per tick, also when the tick's work throws, and the real Tick uses the same wrapper.
     private static void BobTickWrapperChecks()
     {
-        using var rig = new BobRig(TeleportMode.Fly);
+        using var rig = new BobRig(TeleportMode.Flight);
         var idle = BobPathStep(rig, "Flight idle");
         int writes = 0;
         for (int i = 0; i < 30; i++) writes += rig.Tick(idle);

@@ -4,7 +4,7 @@ using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-internal enum TeleportMode { Normal, Circle, SpaceDrag, Custom, Sweep, ControllerTurn, Fly }
+internal enum TeleportMode { Teleport, Circle, SpaceDrag, Custom, Sweep, SpaceDrag3D, Flight }
 internal enum DashboardAction
 {
     None, Normal, Circle, SpaceDrag, Custom, Toggle, Reset, RadiusDown, RadiusUp, PointsDown, PointsUp,
@@ -22,6 +22,23 @@ internal enum DashboardAction
     GimmickItem = 2300, // + list index (up to DashboardPanel.MaxGimmicks): an entry of the Gimmicks list
     InfoScroll = 2440, // the Info page's scroll bar (only when the topic scrolls)
     WristUpright = 2450, // the wrist's Upright button: turns the driver's tilt upright (explicit value: the auto-numbered run above must not shift)
+    WristSmoothReset = 2451, // the wrist's Smooth reset button (explicit values: the auto-numbered run above must not shift)
+    SmoothResetOnController = 2460, SmoothResetSpeedDown = 2461, SmoothResetSpeedUp = 2462, SmoothResetAccelerationDown = 2463, SmoothResetAccelerationUp = 2464, SmoothResetSmoothnessDown = 2465, SmoothResetSmoothnessUp = 2466, // the Smooth Reset page
+    SmoothResetMaxTimeDown = 2467, SmoothResetMaxTimeUp = 2468,
+    SnapRollPivot = 2470, SnapRollRotation = 2471, SnapRollTimeDown = 2472, SnapRollTimeUp = 2473, // the Snap Roll page (explicit values: the auto-numbered run above must not shift)
+    WristRollForward45 = 2474, WristRollBack45 = 2475, WristRollForward90 = 2476, WristRollBack90 = 2477, // the wrist's four Roll buttons (RollForward = "+", RollBack = "-")
+    SnapRollDirection = 2478, // the Snap Roll page's Direction row
+    SnapRollDelayDown = 2479, SnapRollDelayUp = 2480, // the Snap Roll page's Delay row
+    SnapRollAbsolute = 2481, // the Snap Roll page's Direction from choice (Center = absolute, Headset)
+    SnapRollOffsetDown = 2482, SnapRollOffsetUp = 2483, // the Snap Roll page's Offset down (cm) row
+    WristResetOffset = 2452, // the wrist's Offset button: cycles the picked Reset Offset slot
+    ResetOffset1Down = 2484, ResetOffset1Up = 2485, ResetOffset2Down = 2486, ResetOffset2Up = 2487, ResetOffset3Down = 2488, ResetOffset3Up = 2489, ResetOffset4Down = 2490, ResetOffset4Up = 2491, // the Reset Offset page's four height rows (with Advanced on its Height row: the edited slot's)
+    ResetOffsetAdvanced = 2600, // the Reset Offset card's Advanced button
+    ResetOffsetFromHeadset = 2605, // the Advanced page's Offset from choice (Center | Headset)
+    ResetOffsetEdit1 = 2601, ResetOffsetEdit2 = 2602, ResetOffsetEdit3 = 2603, ResetOffsetEdit4 = 2604, // the Advanced page's Edit offset chips (1..4, consecutive: the chip's index is added to the first)
+    ResetOffsetXDown = 2610, ResetOffsetXUp = 2611, ResetOffsetZDown = 2612, ResetOffsetZUp = 2613, ResetOffsetYawDown = 2614, ResetOffsetYawUp = 2615, ResetOffsetPitchDown = 2616, ResetOffsetPitchUp = 2617, ResetOffsetRollDown = 2618, ResetOffsetRollUp = 2619, // the Advanced page's coordinate rows
+    RubberBandSpringinessDown = 2410, RubberBandSpringinessUp = 2411, RubberBandStrengthDown = 2412, RubberBandStrengthUp = 2413, RubberBandResistanceDown = 2414, RubberBandResistanceUp = 2415, // the Rubber Band page (free values between the GimmickToggle range, up to 2408, and InfoScroll)
+    RubberBandGravityDown = 2416, RubberBandGravityUp = 2417, RubberBandFloor = 2418, RubberBandDragDown = 2419, RubberBandDragUp = 2420, RubberBandAccelerationDown = 2421, RubberBandAccelerationUp = 2422, RubberBand3D = 2423, RubberBandReturnRotation = 2424, RubberBandTurnResistanceDown = 2425, RubberBandTurnResistanceUp = 2426,
     InfoItem = 2500, // + topic index (up to DashboardPanel.MaxInfoTopics): an entry of the Info page's topic list
     GimmickToggle = 2400, // + list index: turns that gimmick on or off. Only the wrist menu sends it; no panel button may (the Gimmicks page is settings only)
     WristLayoutEdit = 250, WristScroll = 251, WristOutlineAlways = 252, WristBackground = 253, WristLayoutCancel = 254,
@@ -70,7 +87,20 @@ internal readonly record struct PanelState(bool Enabled, TeleportMode Mode, Circ
     bool DirectWalkMode = false, float DirectWalkSpeed = AppSettings.DefaultDirectWalkSpeed, decimal DirectWalkTurnMultiplier = AppSettings.DefaultDirectWalkTurnMultiplier, bool DirectWalkLockSticks = true,
     int InfoScroll = 0, bool FloorOffsetAuto = true, int? AccentColor2 = InterfaceStyle.DefaultAccent2Rgb, bool AccentColorPick2 = false, bool AnimatePatterns = AppSettings.DefaultAnimatePatterns,
     string? HexInput = null, int PatternSpeedPercent = PatternSpeed.Default, bool WristMenuShowTime = false, bool WristMenuShowCoordinates = false,
-    bool EditingWalls = false, bool WallEditBlocked = false);
+    bool EditingWalls = false, bool WallEditBlocked = false,
+    bool SmoothResetOnController = AppSettings.DefaultSmoothResetOnController, int SmoothResetSpeed = AppSettings.DefaultSmoothResetSpeed, int SmoothResetAcceleration = AppSettings.DefaultSmoothResetAcceleration, int SmoothResetSmoothness = AppSettings.DefaultSmoothResetSmoothness,
+    int SmoothResetMaxSeconds = AppSettings.DefaultSmoothResetMaxSeconds,
+    DragPivot SnapRollPivot = DragPivot.Headset, bool SnapRollInstant = false, int SnapRollMs = AppSettings.DefaultSnapRollMs, SnapRollDirection SnapRollDirection = SnapRollDirection.ForwardBack,
+    int SnapRollDelayMs = AppSettings.DefaultSnapRollDelayMs, bool SnapRollAbsolute = false, int SnapRollOffsetCm = AppSettings.DefaultSnapRollOffsetCm,
+    int ResetOffset1Cm = AppSettings.DefaultResetOffsetCm, int ResetOffset2Cm = AppSettings.DefaultResetOffsetCm, int ResetOffset3Cm = AppSettings.DefaultResetOffsetCm, int ResetOffset4Cm = AppSettings.DefaultResetOffsetCm, int ResetOffsetSlot = AppSettings.DefaultResetOffsetSlot,
+    int RubberBandSpringiness = AppSettings.DefaultRubberBandSpringiness, int RubberBandStrength = AppSettings.DefaultRubberBandStrength, int RubberBandResistance = AppSettings.DefaultRubberBandResistance,
+    int RubberBandGravity = AppSettings.DefaultRubberBandGravity, bool RubberBandFloor = AppSettings.DefaultRubberBandFloor, int RubberBandDragSteps = AppSettings.DefaultRubberBandDragSteps,
+    decimal RubberBandAcceleration = AppSettings.DefaultRubberBandAcceleration, bool RubberBand3D = AppSettings.DefaultRubberBand3D,
+    bool RubberBandReturnRotation = AppSettings.DefaultRubberBandReturnRotation, int RubberBandTurnResistance = AppSettings.DefaultRubberBandTurnResistance,
+    bool ResetOffsetAdvanced = false, int ResetOffsetEdit = 1, ResetOffsetValues ResetOffsetEditValues = default, bool ResetOffsetFromHeadset = AppSettings.DefaultResetOffsetFromHeadset);
+
+/// <summary>The six numbers of the Reset Offset slot the Advanced page edits: X, height and Z in cm, yaw, pitch and roll in whole degrees.</summary>
+internal readonly record struct ResetOffsetValues(int X, int Height, int Z, int Yaw, int Pitch, int Roll);
 
 /// <summary>
 /// An item being dragged in the wrist menu editor: its key, the grid cell it came from (-1 = the list), where the pointer is in panel

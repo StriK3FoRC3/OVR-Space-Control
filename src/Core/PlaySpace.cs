@@ -424,8 +424,31 @@ internal static class FlightSteering
     }
 
     // Rise by the selected distance and return to the release height over four seconds.
-    public static float HoverOffset(float seconds, int intensityCm) =>
+    public static float HoverOffset(float seconds, float intensityCm) =>
         .005f * intensityCm * (1 - MathF.Cos(seconds * MathF.PI / 2));
+
+    /// <summary>The phase (0..4) at which the wave stands <paramref name="height"/> meters above its base (0 to <paramref name="intensityCm"/>); <paramref name="falling"/> picks the half from 2 to 4.</summary>
+    public static float HoverPhaseAt(float height, float intensityCm, bool falling)
+    {
+        float full = intensityCm / 100f;
+        if (!(full > 0)) return 0;
+        float rising = 2f / MathF.PI * MathF.Acos(Math.Clamp(1 - 2 * Math.Clamp(height, 0, full) / full, -1f, 1f));
+        return falling ? 4f - rising : rising;
+    }
+
+    /// <summary>One press of the Bobbing intensity stepper (cm): 1 cm steps up to 20, 5 cm to 100, then 10 cm. A value off the grid goes to the next grid value in the direction pressed.</summary>
+    public static int StepBobbingIntensity(int cm, bool up)
+    {
+        int step = up ? (cm < 20 ? 1 : cm < 100 ? 5 : 10) : (cm > 100 ? 10 : cm > 20 ? 5 : 1);
+        return Math.Clamp(up ? (cm / step + 1) * step : (cm - 1) / step * step, AppSettings.MinBobbingIntensity, AppSettings.MaxBobbingIntensity);
+    }
+
+    /// <summary>One press of the Bobbing time stepper (tenths of a second): 0.1 s steps up to 10 s, then 1 s. A value off the grid goes to the next grid value in the direction pressed.</summary>
+    public static int StepBobbingTime(int tenths, bool up)
+    {
+        int step = up ? (tenths < 100 ? 1 : 10) : (tenths > 100 ? 10 : 1);
+        return Math.Clamp(up ? (tenths / step + 1) * step : (tenths - 1) / step * step, AppSettings.MinBobbingTimeTenths, AppSettings.MaxBobbingTimeTenths);
+    }
 
     /// <summary>Soft start of the bob: the phase speed rises from 0 to full over this many seconds (smoothstep).</summary>
     public const float BobEaseSeconds = 1f;
@@ -540,6 +563,15 @@ internal sealed class PlaySpace(
         Vector3 position = current.Unrotate(Vector3.Transform(baseline.Position, rotation) + translation - current.Position);
         return Matrix34.FromBasis(MapAxis(Vector3.UnitX), MapAxis(Vector3.UnitY), MapAxis(Vector3.UnitZ), position);
     }
+
+    /// <summary>
+    /// <see cref="AppliedPose"/> with the flip the driver applies on top of its offset (<see cref="Flip"/>) included: the total transform is flip after offset, so the
+    /// translation is the flip applied to the offset's and the rotation is the offset's turn, then the flip's. With no flip it is the same as <see cref="AppliedPose"/>.
+    /// </summary>
+    public Matrix34 DisplayedPose(Vector3 translation, Quaternion rotation) => flip is { } turned
+        ? AppliedPose(turned.Apply(translation), Quaternion.Normalize(turned.Rotation * rotation))
+        : AppliedPose(translation, rotation);
+
     public static AimPreview? Aim(Matrix34 head, Matrix34 controller, bool selectCenter = false)
     {
         Vector3 from = controller.Position;
@@ -583,14 +615,37 @@ internal sealed class PlaySpace(
     private CalibrationSnapshot? liveRead;
     private long liveReadAt;
     private bool liveReadStale;
+    private bool startStale;       // a chaperone event came while a preview is held and the app was quiet: SteamVR's own calibration may no longer be the start
+    private long startStaleAt;     // CacheClock when startStale was set
+    private long? startCheckedAt;  // CacheClock of the last start check's read
+    private long? lastShownAt;     // CacheClock of this app's own last showPreview (every show, also a re-show after a start check)
+    private long? lastMovedAt;     // CacheClock of the last show that moved something on the user's behalf (ApplyPreview, Reset's show of the start)
 
     /// <summary>
     /// SteamVR said the chaperone or the zero pose changed: the cached live read is stale. It is still used while younger than <see cref="LiveReadCacheMs"/>
     /// (a storm of events never costs more than one live read per that time), then the next call reads again.
+    /// With <paramref name="start"/> the event may also mean that SteamVR changed its own calibration under the held preview, but only when the app has been quiet:
+    /// the app's own previews and start-check reads raise these events too, so one that comes within <see cref="LiveReadCacheMs"/> of them is dropped for the start.
+    /// A new Action press passes false: it never asks for a start check.
     /// </summary>
-    public void NoteChaperoneChanged()
+    public void NoteChaperoneChanged(bool start = true)
     {
         if (liveRead is not null) liveReadStale = true;
+        if (!start || startingCalibration is null || startStale) return;
+        long now = CacheClock();
+        // The app's own previews and its own reads raise these events too: only an event that comes while the app has been quiet can be SteamVR's own change.
+        if (Recent(now, lastShownAt) || Recent(now, startCheckedAt)) return;
+        (startStale, startStaleAt) = (true, now);
+    }
+
+    /// <summary>
+    /// Asks for a start check without the echo gate of <see cref="NoteChaperoneChanged"/> (the dashboard closing is not an event): when a start is held and no check is pending yet.
+    /// A pending check keeps its older time. The read itself still waits until <see cref="LiveReadCacheMs"/> after this app's own last show or check.
+    /// </summary>
+    public void AskStartCheck()
+    {
+        if (startingCalibration is null || startStale) return;
+        (startStale, startStaleAt) = (true, CacheClock());
     }
 
     /// <summary>
@@ -607,6 +662,53 @@ internal sealed class PlaySpace(
         (liveRead, liveReadAt, liveReadStale) = (read, now, false);
         return read;
     }
+
+    /// <summary>
+    /// SteamVR's own calibration can change under the preview this app holds (a recenter, room setup) and SteamVR then shows its new one. This reads it and, when its place (standing and
+    /// seated origin, never the corners) is neither the start's nor the shown one's, takes it. If SteamVR's calibration is on screen it is adopted: it becomes the start and what is shown
+    /// (what the app had moved on the calibration layer is gone, as SteamVR showed it) and is shown again with the flip. If the app's own preview is on screen (it showed a moment ago, or after
+    /// the event that asked for this check) only the start becomes the read: nothing jumps and a later Reset goes there.
+    /// Without <paramref name="force"/> it reads only after a quiet <see cref="NoteChaperoneChanged"/>, at most every <see cref="LiveReadCacheMs"/>, and not within <see cref="LiveReadCacheMs"/> of this app's own last show.
+    /// <paramref name="changing"/> runs only when the read is adopted, before it. A failed read changes nothing and is tried again after <see cref="LiveReadCacheMs"/>.
+    /// Every read under a held preview is followed by a show (the read may have disturbed what is on screen). Returns true when the start changed. Nothing is read while nothing was previewed.
+    /// </summary>
+    public bool SyncStart(bool force = false, Action? changing = null) => CheckStart(force, changing, reshow: true);
+
+    private bool CheckStart(bool force, Action? changing, bool reshow)
+    {
+        if (startingCalibration is not { } start || lastPreview is not { } shown) return false;
+        long now = CacheClock();
+        bool showing = Recent(now, lastShownAt);
+        if (!force && (!startStale || showing || Recent(now, startCheckedAt))) return false;
+        // The app's own preview is what is on screen: the app moved a moment ago, or after the event that asked for this check (re-shows are no moves).
+        bool moving = Recent(now, lastMovedAt);
+        bool ownPreviewSeen = moving || startStale && lastMovedAt is long movedAt && movedAt >= startStaleAt;
+        CalibrationSnapshot? live = null;
+        try { live = readCalibration(); }
+        catch (InvalidOperationException) { } // stays stale: tried again later
+        startCheckedAt = now;
+        if (live is not null) startStale = false;
+        // The same place as the start: nothing changed. The same place as what is shown: the read tells nothing new (it must never turn the app's own movement into the start).
+        bool changed = live is not null && !SamePlace(live, start) && !SamePlace(live, shown);
+        if (changed && !ownPreviewSeen)
+        {
+            changing?.Invoke(); // may re-enter through RestorePreview: the assignments below win
+            liveRead = null;
+            startingCalibration = lastPreview = live;
+        }
+        else if (changed) startingCalibration = live;
+        if (reshow)
+        {
+            showPreview(Shown(lastPreview!));
+            lastShownAt = CacheClock();
+        }
+        return changed;
+    }
+
+    private static bool SamePlace(CalibrationSnapshot a, CalibrationSnapshot b) =>
+        a.Origin.Matches(b.Origin) && (a.SeatedOrigin is not { } x || b.SeatedOrigin is not { } y || x.Matches(y));
+
+    private static bool Recent(long now, long? then) => then is long at && now - at is var age && age >= 0 && age < LiveReadCacheMs;
 
     public void JumpToRecordedPoint(Vector3 point, Vector3 rawHead, bool allowHeight = false)
     {
@@ -635,9 +737,11 @@ internal sealed class PlaySpace(
         return new(pitch, Heading(pose), horizontal < .001f ? 0 : MathF.Atan2(pose.YX, pose.YY));
     }
 
-    public Matrix34 StandingPose(Matrix34 raw)
+    public Matrix34 StandingPose(Matrix34 raw) => StandingPose(raw, CurrentCalibration().Origin);
+
+    /// <summary>The raw pose in the standing coordinates of <paramref name="origin"/> (a calibration's origin).</summary>
+    public static Matrix34 StandingPose(Matrix34 raw, Matrix34 origin)
     {
-        var origin = CurrentCalibration().Origin;
         return Matrix34.FromBasis(origin.Unrotate(raw.Rotate(Vector3.UnitX)),
             origin.Unrotate(raw.Rotate(Vector3.UnitY)), origin.Unrotate(raw.Rotate(Vector3.UnitZ)),
             origin.Unrotate(raw.Position - origin.Position));
@@ -700,6 +804,18 @@ internal sealed class PlaySpace(
 
     public void RestorePreview(CalibrationSnapshot anchor) => ApplyPreview(CurrentCalibration(), anchor);
 
+    /// <summary>The calibration from before the first preview (what Reset puts back), or null while nothing was previewed.</summary>
+    public CalibrationSnapshot? StartingCalibration => startingCalibration;
+
+    /// <summary>One step of the Smooth Reset flight: shows <paramref name="next"/> like a jump does. A value that is not finite is refused (it would reach SteamVR).</summary>
+    public void ShowReturnStep(CalibrationSnapshot next)
+    {
+        static bool Finite(Matrix34 m) => float.IsFinite(m.XX + m.XY + m.XZ + m.TX + m.YX + m.YY + m.YZ + m.TY + m.ZX + m.ZY + m.ZZ + m.TZ);
+        if (!Finite(next.Origin) || next.SeatedOrigin is { } seated && !Finite(seated) || next.Corners.Any(corner => !float.IsFinite(corner.X + corner.Y + corner.Z)))
+            throw new InvalidOperationException("The Smooth Reset step is not a finite calibration.");
+        ApplyPreview(CurrentCalibration(), next);
+    }
+
     public void JumpInPattern(CalibrationSnapshot anchor, Matrix34 rawHead, Vector3 landing, Vector3? center, bool movesVertically = false)
     {
         Vector3 head = anchor.Origin.Unrotate(rawHead.Position - anchor.Origin.Position);
@@ -711,19 +827,56 @@ internal sealed class PlaySpace(
     private void ApplyPreview(CalibrationSnapshot before, CalibrationSnapshot after)
     {
         liveRead = null;
+        lastShownAt = lastMovedAt = CacheClock();
         showPreview(Shown(after));
         startingCalibration ??= before;
         lastPreview = after;
     }
 
-    public string? Reset()
+    /// <summary>
+    /// Where a Reset puts the play space: the start, or with <paramref name="raiseMeters"/> not 0 the start (or, with none yet, the calibration as it is now) moved that far straight up
+    /// (down when negative; never null then). A raise that is not finite or exactly 0 counts as 0: the start itself, which is null while nothing was previewed. The start is never changed by the raise.
+    /// </summary>
+    public CalibrationSnapshot? ResetTarget(float raiseMeters) => ResetTarget(ResetPose.OfHeight(raiseMeters));
+
+    /// <summary>
+    /// Where a Reset puts the calibration for a Reset Offset pose: the start (or, with none yet, the calibration as it is now) turned by the pose's yaw about the play space centre (the start's origin on the floor), then moved by
+    /// X, height and Z. Only the level part counts: the tilt belongs to the driver (<see cref="ResetPose.DriverTurn"/>). A pose with no level part gives the start itself (null while nothing was previewed).
+    /// A height-only pose gives the same numbers as <see cref="ResetTarget(float)"/> always did.
+    /// </summary>
+    public CalibrationSnapshot? ResetTarget(ResetPose pose)
+    {
+        pose = pose.Sanitized();
+        if (!pose.HasLevel) return startingCalibration;
+        CalibrationSnapshot from = startingCalibration ?? CurrentCalibration();
+        Vector3 move = pose.MoveIn(from.Origin); // in the start's directions: before the turn below changes the origin
+        if (pose.Yaw != 0) from = from.TurnAroundHead(pose.Anchor?.RawHead.Position ?? from.Origin.Position, pose.Yaw);
+        return from.Shift(move, allowHeight: true);
+    }
+
+    public string? Reset(float raiseMeters = 0) => Reset(ResetPose.OfHeight(raiseMeters));
+
+    /// <summary>Puts the calibration back to the start, or to the pose's level part (see <see cref="ResetTarget(ResetPose)"/>); a tilt is the driver's and is not looked at here.</summary>
+    public string? Reset(ResetPose pose)
     {
         liveRead = null;
+        pose = pose.Sanitized();
         if (startingCalibration is not null)
         {
-            // Apply the exact starting transforms through the same path as a jump.
-            showPreview(Shown(startingCalibration));
-            lastPreview = startingCalibration;
+            // SteamVR's own calibration may have moved since the first preview (a recenter): Reset goes to where it is now (the show below is the only one).
+            CheckStart(force: true, changing: null, reshow: false);
+            // Apply the exact starting transforms (moved by the Reset Offset, built after the check so a recentred start counts) through the same path as a jump.
+            CalibrationSnapshot target = ResetTarget(pose)!;
+            showPreview(Shown(target));
+            lastPreview = target;
+            lastShownAt = lastMovedAt = CacheClock();
+            return "Play space restored.";
+        }
+        if (pose.HasLevel)
+        {
+            // Nothing was previewed yet: the calibration as it is now becomes the start, and the moved one is shown.
+            CalibrationSnapshot current = CurrentCalibration();
+            ApplyPreview(current, ResetTarget(pose)!);
             return "Play space restored.";
         }
         return null;
@@ -737,6 +890,9 @@ internal sealed class PlaySpace(
         startingCalibration = null;
         lastPreview = null;
         flip = null;
+        startStale = false;
+        startStaleAt = 0;
+        startCheckedAt = lastShownAt = lastMovedAt = null;
     }
 
 }

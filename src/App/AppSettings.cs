@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 internal sealed record AppSettings
@@ -14,13 +15,13 @@ internal sealed record AppSettings
     public static AppSettings FreshDefaults => new()
     {
         Mode = TeleportMode.SpaceDrag,
-        Gravity3D = 0,
+        SpaceDrag3DGravity = 0,
         FlightGravity = 0,
         FlightResistance = 80,
         SpaceDragBrakeStrength = DefaultBrakeStrength,
         SpaceDrag3DBrakeStrength = DefaultBrakeStrength,
         FlightDirectionLineCm = DefaultFlightDirectionLineCm,
-        SpinResistance = DefaultResistance,
+        SpaceDrag3DTurnResistance = DefaultResistance,
         AccentColor2 = InterfaceStyle.DefaultAccent2Rgb,
         WristMenuSlots = DefaultWristSlots,
         WindowPosition = new Point(1278, 648)
@@ -38,29 +39,112 @@ internal sealed record AppSettings
     public const bool DefaultAnimatePatterns = false;
     /// <summary>Air brake strength (percent) that Space Drag and 3D Space Drag start with.</summary>
     public const int DefaultBrakeStrength = 90;
-    public const int DefaultBobbingIntensity = 10, MinBobbingIntensity = 1, MaxBobbingIntensity = 20, DefaultBobbingTimeTenths = 60, MinBobbingTimeTenths = 10, MaxBobbingTimeTenths = 200;
+    public const int DefaultBobbingIntensity = 10, MinBobbingIntensity = 1, MaxBobbingIntensity = 1000, DefaultBobbingTimeTenths = 60, MinBobbingTimeTenths = 1, MaxBobbingTimeTenths = 1000;
     public const float DefaultSpidermanWalkSpeed = 6f, MinSpidermanWalkSpeed = .1f;
     public const float DefaultDirectWalkSpeed = 6f, MinDirectWalkSpeed = .1f;
     /// <summary>Technical limit of both walk speeds (m/s), not a design limit: the float still holds 0.1 steps and the text stays plain.</summary>
     public const float MaxWalkSpeed = 99999.9f;
     public const decimal DefaultDirectWalkTurnMultiplier = 1m, MinDirectWalkTurnMultiplier = .25m, MaxDirectWalkTurnMultiplier = 10m;
+    public const int DefaultSmoothResetSpeed = 10, MinSmoothResetSpeed = 1, MaxSmoothResetSpeed = 1000;
+    public const int DefaultSmoothResetAcceleration = 2, MinSmoothResetAcceleration = 1, MaxSmoothResetAcceleration = 50;
+    public const int DefaultSmoothResetSmoothness = 100;
+    public const bool DefaultSmoothResetOnController = false;
+    /// <summary>Longest Smooth Reset flight in seconds (0 = no limit).</summary>
+    public const int DefaultSmoothResetMaxSeconds = 0, MinSmoothResetMaxSeconds = 3, MaxSmoothResetMaxSeconds = 300;
+    /// <summary>Snap Roll's roll time in ms (Smooth rotation): steps of 50, never 0 (Instant is its own choice), up to 10 minutes (a technical limit). Its Delay (ms): how long a press waits before its roll starts (0 = none, same step and top).</summary>
+    public const int DefaultSnapRollMs = 2000, MinSnapRollMs = 50, MaxSnapRollMs = 600000, SnapRollStepMs = 50;
+    public const int DefaultSnapRollDelayMs = 1500, MaxSnapRollDelayMs = 600000;
+    public const int DefaultSnapRollOffsetCm = 0, MaxSnapRollOffsetCm = 300, SnapRollOffsetFloor = -1;
+    /// <summary>Reset Offset: four saved heights in cm (0 = that slot is off, -1000..-1 = below the start, 1..1000 = above it); the picked slot (0 = none, 1..4).</summary>
+    public const int DefaultResetOffsetCm = 0, MinResetOffsetCm = -1000, MaxResetOffsetCm = 1000, ResetOffsetSlots = 4, DefaultResetOffsetSlot = 0;
+    public const bool DefaultResetOffsetFromHeadset = true;
+    /// <summary>Reset Offset, Advanced: a slot also holds X and Z in cm (-1000..1000, the same limit as the height) and Yaw, Pitch and Roll in whole degrees (-180..180), 0 = not used.</summary>
+    public const int MaxResetOffsetDegrees = 180;
+    /// <summary>Rubber Band: springiness in percent (0..100: the first overshoot as a share of the release distance, 100 = swings on for ever), band strength in percent (1..100), both in steps of 1 up to 10 and from 90, steps of 5 between (the FineLow / FineHigh / Step numbers), movement resistance and gravity in percent (0..100), the drag multiplier in quarter steps (1..400, 4 = 1x), the acceleration strength (0..int.MaxValue / 4, step .25).</summary>
+    public const int DefaultRubberBandSpringiness = 50, MaxRubberBandSpringiness = 100;
+    public const int DefaultRubberBandStrength = 50, MinRubberBandStrength = 1, MaxRubberBandStrength = 100, RubberBandLadderStep = 5, RubberBandFineLow = 10, RubberBandFineHigh = 90;
+    public const int DefaultRubberBandResistance = 0, DefaultRubberBandTurnResistance = 0, DefaultRubberBandGravity = 0, MaxRubberBandPercent = 100;
+    /// <summary>The drag multiplier (quarter steps) and acceleration strength limits of 3D Space Drag's rows; Rubber Band's own rows use the very same ones.</summary>
+    public const int MinTurnDragSteps = 1, MaxTurnDragSteps = 400;
+    public const decimal MaxTurnStrength = int.MaxValue / 4m;
+    public const int DefaultRubberBandDragSteps = 8, MinRubberBandDragSteps = MinTurnDragSteps, MaxRubberBandDragSteps = MaxTurnDragSteps;
+    public const decimal DefaultRubberBandAcceleration = 2m, MaxRubberBandAcceleration = MaxTurnStrength;
+    public const bool DefaultRubberBandFloor = true, DefaultRubberBand3D = false, DefaultRubberBandReturnRotation = true;
 
+    /// <summary>A saved Rubber Band springiness: 0..100; any whole number inside 0..10 and 90..100, the nearest multiple of 5 between.</summary>
+    public static int ClampRubberBandSpringiness(int percent) => ClampToLadder(percent, 0, MaxRubberBandSpringiness);
+
+    /// <summary>A saved Rubber Band strength: 1..100; any whole number inside 1..10 and 90..100, the nearest multiple of 5 between.</summary>
+    public static int ClampRubberBandStrength(int percent) => ClampToLadder(percent, MinRubberBandStrength, MaxRubberBandStrength);
+
+    private static int ClampToLadder(int percent, int min, int max)
+    {
+        int value = Math.Clamp(percent, min, max);
+        return value > RubberBandFineLow && value < RubberBandFineHigh ? SnapToStep(value, RubberBandLadderStep) : value;
+    }
+
+    /// <summary>A Band strength saved on the first scale (omega 0.12 per percent, the key RubberBandStrength of a version 1 file) as the same pull on today's (0.0468 per percent: 39 % and up are 100 %): divided by 0.39, rounded, then on the stepper's grid (25 gives 65, 10 gives 25, 5 gives 15, 1 gives 3). A strength saved as "RubberBandPull" from before V20 (0.036 per percent) keeps its number on purpose: it pulls 1.3 times as hard.</summary>
+    public static int ConvertOldRubberBandStrength(int old) =>
+        ClampRubberBandStrength((int)Math.Clamp(Math.Round(old / 0.39, MidpointRounding.AwayFromZero), MinRubberBandStrength, MaxRubberBandStrength));
+
+    /// <summary>One press of the Band strength stepper: the ladder 1, 2 .. 10, 15, 20 .. 85, 90, 91 .. 100 (a value off the ladder goes to the next rung in that direction).</summary>
+    public static int StepRubberBandStrength(int value, bool up) => StepOnLadder(value, up, MinRubberBandStrength, MaxRubberBandStrength);
+
+    /// <summary>One press of the Springiness stepper: the same ladder from 0 (0, 1 .. 10, 15 .. 85, 90, 91 .. 100).</summary>
+    public static int StepRubberBandSpringiness(int value, bool up) => StepOnLadder(value, up, 0, MaxRubberBandSpringiness);
+
+    private static int StepOnLadder(int value, bool up, int min, int max)
+    {
+        if (up)
+        {
+            if (value < RubberBandFineLow) return Math.Max(min, value + 1);
+            if (value < RubberBandFineHigh) return (value / RubberBandLadderStep + 1) * RubberBandLadderStep;
+            return Math.Min(max, value + 1);
+        }
+        if (value <= RubberBandFineLow) return Math.Max(min, value - 1);
+        if (value <= RubberBandFineHigh) return (value - 1) / RubberBandLadderStep * RubberBandLadderStep;
+        return value - 1;
+    }
+
+    /// <summary>The nearest multiple of <paramref name="step"/>, so a hand-edited value that is off the stepper's grid cannot stay off it for good.</summary>
+    private static int SnapToStep(int value, int step) => (int)(Math.Round(value / (double)step, MidpointRounding.AwayFromZero) * step);
+
+    /// <summary>A saved Reset Offset height: -1000..1000 cm.</summary>
+    public static int ClampResetOffsetCm(int cm) => Math.Clamp(cm, MinResetOffsetCm, MaxResetOffsetCm);
+
+    /// <summary>A saved picked slot: 0..4, and 0 again when that slot's height is 0 (<paramref name="cm"/> = the four heights).</summary>
+    public static int FixResetOffsetSlot(int slot, IReadOnlyList<int> cm) =>
+        slot is >= 1 and <= ResetOffsetSlots && cm[slot - 1] != 0 ? slot : 0;
+
+    /// <summary>A saved picked slot: 0..4, and 0 again when <paramref name="isSet"/> says that slot has nothing set (with Advanced on any of its six values counts, off only the height).</summary>
+    public static int FixResetOffsetSlot(int slot, Func<int, bool> isSet) => slot is >= 1 and <= ResetOffsetSlots && isSet(slot - 1) ? slot : 0;
+
+    /// <summary>The four saved values of one Advanced coordinate as the window takes them: each clamped to +-<paramref name="limit"/>; a missing, null or short array gives 0 for what is not there.</summary>
+    public static int[] FixResetOffsetValues(SlotInts? values, int limit)
+    {
+        var fixedValues = new int[ResetOffsetSlots];
+        for (int i = 0; i < ResetOffsetSlots; i++) fixedValues[i] = values is not null && i < values.Count ? Math.Clamp(values[i], -limit, limit) : 0;
+        return fixedValues;
+    }
+
+    /// <summary>Which names the file uses (see <see cref="SettingsMigration"/>): 2 = today's. Written first; Load turns an old file (no key) into version 2 and always returns the current number.</summary>
+    public int SettingsVersion { get; init; } = SettingsMigration.CurrentVersion;
     [JsonConverter(typeof(TolerantEnumConverter<TeleportMode>))]
     public TeleportMode Mode { get; init; }
     public bool Enabled { get; init; } = true;
     public CircleControls Circle { get; init; } = CircleControls.Default;
     public SweepControls Sweep { get; init; } = SweepControls.Default;
-    public int? Gravity3D { get; init; }
+    public int? SpaceDrag3DGravity { get; init; }
     public int SpaceDragResistance { get; init; } = DefaultResistance;
     public int SpaceDragGravity { get; init; }
     public int? FlightGravity { get; init; }
     public int? FlightResistance { get; init; }
-    public decimal FlySpeed { get; init; } = 2m;
-    public decimal FlyTopSpeed { get; init; } = 5m;
+    public decimal FlightSpeed { get; init; } = 2m;
+    public decimal FlightTopSpeed { get; init; } = 5m;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? FlyTopSpeedEnabled { get; init; }
-    public decimal FlyAcceleration { get; init; }
-    public int FlyRotationSmoothing { get; init; }
+    public decimal FlightAcceleration { get; init; }
+    public int FlightRotationSmoothing { get; init; }
     public bool DriverSetupAttempted { get; init; }
     /// <summary>Write the troubleshooting log (Settings > Debug). Off unless the user turns it on.</summary>
     public bool DebugLogging { get; init; }
@@ -94,22 +178,23 @@ internal sealed record AppSettings
     /// <summary>The bobbing intensity (cm) as saved; an old file gives the one of its saved mode (Flight, 3D Space Drag, else Space Drag).</summary>
     [JsonIgnore]
     public int BobbingIntensitySaved => Math.Clamp(BobbingIntensity ??
-        (Mode == TeleportMode.Fly ? HoverBobbingIntensity : Mode == TeleportMode.ControllerTurn ? Drag3DHoverBobbingIntensity : SpaceDragHoverBobbingIntensity) ?? DefaultBobbingIntensity, MinBobbingIntensity, MaxBobbingIntensity);
+        (Mode == TeleportMode.Flight ? HoverBobbingIntensity : Mode == TeleportMode.SpaceDrag3D ? Drag3DHoverBobbingIntensity : SpaceDragHoverBobbingIntensity) ?? DefaultBobbingIntensity, MinBobbingIntensity, MaxBobbingIntensity);
     [JsonIgnore]
     public int BobbingTimeTenthsSaved => Math.Clamp(BobbingTimeTenths ?? DefaultBobbingTimeTenths, MinBobbingTimeTenths, MaxBobbingTimeTenths);
-    public decimal FlyBoostSpeed { get; init; } = DefaultFlyBoostSpeed;
-    public int FlyPitchOffset { get; init; } = -15;
-    public int FlyYawOffset { get; init; } = -5;
+    public decimal FlightBoostSpeed { get; init; } = DefaultFlyBoostSpeed;
+    public int FlightPitchOffset { get; init; } = -15;
+    public int FlightYawOffset { get; init; } = -5;
     public int? SpaceDragBrakeStrength { get; init; }
     public int? SpaceDrag3DBrakeStrength { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BrakeStrength { get; init; }
-    /// <summary>Only read to migrate old files (false becomes 0 cm); FlightDirectionLineCm replaces it.</summary>
-    public bool ShowFlightDirectionLine { get; init; } = true;
+    /// <summary>Only read to migrate old files (false becomes 0 cm, null counts as true); FlightDirectionLineCm replaces it. Never written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ShowFlightDirectionLine { get; init; }
     public int? FlightDirectionLineCm { get; init; }
-    public DragPivot FlyDirection { get; init; } = DragPivot.RightController;
-    public bool EditorDrag { get; init; }
-    public bool EditorDrag3D { get; init; }
+    public DragPivot FlightDirection { get; init; } = DragPivot.RightController;
+    public bool CustomPatternDrag { get; init; }
+    public bool CustomPatternDrag3D { get; init; }
     public bool KeepSpaceDragActive { get; init; }
     public DragPivot RotationPivot { get; init; } = DragPivot.Headset;
     public bool SpaceDragRotate { get; init; }
@@ -119,7 +204,7 @@ internal sealed record AppSettings
     /// <summary>Space Drag's floor bounce happens where the feet reach the floor, whatever the head height; the cm value above is used when this is off. A file without it loads as Auto.</summary>
     public bool SpaceDragFloorOffsetAuto { get; init; } = true;
     public bool SpaceDragCeilingBounce { get; init; }
-    public bool CeilingBounce { get; init; }
+    public bool SpaceDrag3DCeilingBounce { get; init; }
     /// <summary>The one ceiling height all modes share, in cm (at least MinCeilingCm). Null in old files: <see cref="SharedCeilingCmSaved"/> migrates the four old heights.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? SharedCeilingCm { get; init; }
@@ -144,9 +229,9 @@ internal sealed record AppSettings
     /// <summary>The placed walls (at most 4, standing coordinates), shared by every mode and kept until the user removes them. Null in old files: no walls.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SavedWall[]? Walls { get; init; }
-    public decimal TurnStrength { get; init; }
-    public int TurnDragSteps { get; init; } = 4;
-    public bool ResistanceLocked { get; init; } = true;
+    public decimal SpaceDrag3DAcceleration { get; init; }
+    public int SpaceDrag3DDragSteps { get; init; } = 4;
+    public bool SpaceDrag3DResistanceLocked { get; init; } = true;
     /// <summary>Gimmicks page (Australian Mode): the SteamVR driver turns you upside down so you stand on the ceiling at the shared ceiling height, in Space Drag whatever mode was selected.</summary>
     public bool AustralianMode { get; init; }
     /// <summary>Gimmicks page (Australian Mode): gravity (percent, -100..100) toward the ceiling surface while Australian mode is on. Space Drag's own gravity is not used.</summary>
@@ -173,21 +258,103 @@ internal sealed record AppSettings
     public decimal DirectWalkTurnMultiplier { get; init; } = DefaultDirectWalkTurnMultiplier;
     /// <summary>Gimmicks page (Direct Walk): while it is on, the game does not get either stick (on by default). Off: the sticks still walk and turn you, but the game also gets them.</summary>
     public bool DirectWalkLockSticks { get; init; } = true;
-    public int? SpinResistance { get; init; }
-    public int FloorOffsetCm { get; init; } = 70;
+    /// <summary>Gimmicks page (Smooth Reset): the Reset button on the controller flies back instead of resetting at once.</summary>
+    public bool SmoothResetOnController { get; init; } = DefaultSmoothResetOnController;
+    /// <summary>Gimmicks page (Smooth Reset): top speed on the way back, in m/s (1..1000).</summary>
+    public int SmoothResetSpeed { get; init; } = DefaultSmoothResetSpeed;
+    /// <summary>Gimmicks page (Smooth Reset): how fast the flight speeds up and slows down, in m/s² (1..50).</summary>
+    public int SmoothResetAcceleration { get; init; } = DefaultSmoothResetAcceleration;
+    /// <summary>Gimmicks page (Smooth Reset): how slow and soft the turn back is, in percent (0..100).</summary>
+    public int SmoothResetSmoothness { get; init; } = DefaultSmoothResetSmoothness;
+    /// <summary>Gimmicks page (Smooth Reset): the longest flight in seconds (3..300, 0 = no limit).</summary>
+    public int SmoothResetMaxSeconds { get; init; } = DefaultSmoothResetMaxSeconds;
+    /// <summary>Gimmicks page (Snap Roll): the point the roll turns around (its own setting, not the Settings page's 3D rotation point): headset, a controller or a tracker.</summary>
+    public DragPivot SnapRollPivot { get; init; } = DragPivot.Headset;
+    /// <summary>Gimmicks page (Snap Roll): which way the wrist's + / - Roll buttons turn you (forward / back, sideways, turn); a value outside the enum loads as forward / back.</summary>
+    public SnapRollDirection SnapRollDirection { get; init; } = SnapRollDirection.ForwardBack;
+    /// <summary>Gimmicks page (Snap Roll): Rotation Instant (true) or Smooth (false, the default).</summary>
+    public bool SnapRollInstant { get; init; }
+    /// <summary>Gimmicks page (Snap Roll), Direction from: Center (true) rolls about the play space's own axes (the starting calibration: its front, back, left and right) instead of the way you look, still about the Rotation point; Headset (false, the default, also for a file without the key) is the head roll.</summary>
+    public bool SnapRollAbsolute { get; init; }
+    /// <summary>Gimmicks page (Snap Roll): how far below the headset the rotation point is, in cm (0..300, 0 = at the headset, -1 = Floor: on the floor straight below the headset). Only used with the Headset as Rotation point; a file without the key gives 0, below 0 loads as Floor, above 300 as 300.</summary>
+    public int SnapRollOffsetCm { get; init; } = DefaultSnapRollOffsetCm;
+    /// <summary>Gimmicks page (Snap Roll): how long a smooth roll takes in ms (50..600000).</summary>
+    public int SnapRollMs { get; init; } = DefaultSnapRollMs;
+    /// <summary>Gimmicks page (Snap Roll): how long a press waits before its roll starts, in ms (0..600000, 0 = no delay; a file without the key gives the default).</summary>
+    public int SnapRollDelayMs { get; init; } = DefaultSnapRollDelayMs;
+    /// <summary>Gimmicks page (Reset Offset): saved height 1 in cm (0..1000, 0 = off). Reset and Smooth Reset end this far above the start while this slot is picked.</summary>
+    public int ResetOffset1Cm { get; init; } = DefaultResetOffsetCm;
+    /// <summary>Gimmicks page (Reset Offset): saved height 2 in cm (0..1000, 0 = off).</summary>
+    public int ResetOffset2Cm { get; init; } = DefaultResetOffsetCm;
+    /// <summary>Gimmicks page (Reset Offset): saved height 3 in cm (0..1000, 0 = off).</summary>
+    public int ResetOffset3Cm { get; init; } = DefaultResetOffsetCm;
+    /// <summary>Gimmicks page (Reset Offset): saved height 4 in cm (0..1000, 0 = off).</summary>
+    public int ResetOffset4Cm { get; init; } = DefaultResetOffsetCm;
+    /// <summary>Wrist Offset button: the picked slot (0 = none, 1..4; a slot with nothing set loads as none: with Advanced off that is a height of 0).</summary>
+    public int ResetOffsetSlot { get; init; } = DefaultResetOffsetSlot;
+    /// <summary>Gimmicks page (Reset Offset): the Advanced switch. On, every slot also sets X, Z, Yaw, Pitch and Roll (the arrays below); off, only the heights count (the other values are kept, not used).</summary>
+    public bool ResetOffsetAdvanced { get; init; }
+    /// <summary>Gimmicks page (Reset Offset, Advanced): X per slot in cm (+ = right), -1000..1000. A file without the key gives 0s; a short or null list is filled with 0.</summary>
+    public SlotInts ResetOffsetXCm { get; init; } = SlotInts.Zero;
+    /// <summary>Gimmicks page (Reset Offset, Advanced): Z per slot in cm (+ = back), -1000..1000.</summary>
+    public SlotInts ResetOffsetZCm { get; init; } = SlotInts.Zero;
+    /// <summary>Gimmicks page (Reset Offset, Advanced): Yaw per slot in whole degrees (+ = left), -180..180.</summary>
+    public SlotInts ResetOffsetYawDeg { get; init; } = SlotInts.Zero;
+    /// <summary>Gimmicks page (Reset Offset, Advanced): Pitch per slot in whole degrees (+ = looking up), -180..180.</summary>
+    public SlotInts ResetOffsetPitchDeg { get; init; } = SlotInts.Zero;
+    /// <summary>Gimmicks page (Reset Offset, Advanced): Roll per slot in whole degrees (+ = head tilted left), -180..180.</summary>
+    public SlotInts ResetOffsetRollDeg { get; init; } = SlotInts.Zero;
+    /// <summary>Gimmicks page (Reset Offset, Advanced): Offset from. False = Center (the play space centre and its directions, as always); true = Headset (the head and where it looks at the Reset). One choice for all four slots; it only counts while Advanced is on.</summary>
+    public bool ResetOffsetFromHeadset { get; init; } = DefaultResetOffsetFromHeadset;
+    /// <summary>Gimmicks page (Rubber Band): how far the band overshoots on its way back, in percent of the release distance (0..95, step 5).</summary>
+    public int RubberBandSpringiness { get; init; } = DefaultRubberBandSpringiness;
+    /// <summary>Gimmicks page (Rubber Band): how hard the band pulls, in percent (1..100, single steps at both ends, 5 between; 100 % is the first scale's 39 %). A file from before version 2 held the old scale under this key (see <see cref="SettingsMigration"/>).</summary>
+    public int RubberBandStrength { get; init; } = DefaultRubberBandStrength;
+    /// <summary>Gimmicks page (Rubber Band): movement resistance in percent (0..100), like Space Drag's; it slows the position only.</summary>
+    public int RubberBandResistance { get; init; } = DefaultRubberBandResistance;
+    /// <summary>Gimmicks page (Rubber Band): rotation resistance in percent (0..100): with 3D mode it slows the turn (100 stops it at once). An old file without the key loads as 0.</summary>
+    public int RubberBandTurnResistance { get; init; } = DefaultRubberBandTurnResistance;
+    /// <summary>Gimmicks page (Rubber Band): gravity in percent (0..100) that sags the band's rest point.</summary>
+    public int RubberBandGravity { get; init; } = DefaultRubberBandGravity;
+    /// <summary>Gimmicks page (Rubber Band): the floor stops the band from pulling you below the anchor's floor (on by default).</summary>
+    public bool RubberBandFloor { get; init; } = DefaultRubberBandFloor;
+    /// <summary>Gimmicks page (Rubber Band): the drag multiplier in quarter steps (1..400, 4 = 1x), like 3D Space Drag's.</summary>
+    public int RubberBandDragSteps { get; init; } = DefaultRubberBandDragSteps;
+    /// <summary>Gimmicks page (Rubber Band): the acceleration strength (0..int.MaxValue / 4, step .25), like 3D Space Drag's.</summary>
+    public decimal RubberBandAcceleration { get; init; } = DefaultRubberBandAcceleration;
+    /// <summary>Gimmicks page (Rubber Band): the drag also rotates you like 3D Space Drag (off: it only moves you).</summary>
+    public bool RubberBand3D { get; init; } = DefaultRubberBand3D;
+    /// <summary>Gimmicks page (Rubber Band): the band also turns you back (on, today's behaviour). Off: it pulls only the position back and the turn you made stays. An old file without the key loads as on.</summary>
+    public bool RubberBandReturnRotation { get; init; } = DefaultRubberBandReturnRotation;
+    /// <summary>Only read to migrate files from when Snap Roll was the Somersault gimmick: they become <see cref="SnapRollPivot"/>, <see cref="SnapRollInstant"/> and <see cref="SnapRollMs"/> (a file with Snap Roll keys keeps those), then these stay null and are never written again.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DragPivot? SomersaultPivot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SomersaultInstant { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SomersaultMs { get; init; }
+    /// <summary>Only read to migrate files from when Somersault was called Barrel Roll (and rolled sideways): the same keys as above, the oldest generation, then these stay null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DragPivot? BarrelRollPivot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? BarrelRollInstant { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BarrelRollMs { get; init; }
+    public int? SpaceDrag3DTurnResistance { get; init; }
+    public int SpaceDrag3DFloorOffsetCm { get; init; } = 70;
     /// <summary>3D Space Drag's own Auto floor offset (see <see cref="SpaceDragFloorOffsetAuto"/>).</summary>
-    public bool FloorOffsetAuto { get; init; } = true;
-    public bool FloorBounce { get; init; }
-    public int GlideResistance { get; init; } = DefaultResistance;
-    public DragControls Drag { get; init; } = DragControls.Default;
-    public TurnControls Turn { get; init; } = TurnControls.Default;
+    public bool SpaceDrag3DFloorOffsetAuto { get; init; } = true;
+    public bool SpaceDrag3DFloorBounce { get; init; }
+    public int SpaceDrag3DResistance { get; init; } = DefaultResistance;
+    public DragControls SpaceDrag { get; init; } = DragControls.Default;
+    public TurnControls SpaceTurn { get; init; } = TurnControls.Default;
     public bool ShowPlaySpaceCenter { get; init; }
     /// <summary>The accent color of the whole interface (also the play space center dot and flight line); purple (<see cref="InterfaceStyle.DefaultAccentRgb"/>) when unset.</summary>
-    public int PlaySpaceCenterColor { get; init; } = InterfaceStyle.DefaultAccentRgb;
+    public int AccentColor1 { get; init; } = InterfaceStyle.DefaultAccentRgb;
     /// <summary>The second accent colour (end of the gradient on selected buttons); null (not saved yet, an old file) = Color 1 with its hue turned 20 degrees. A fresh install gets <see cref="InterfaceStyle.DefaultAccent2Rgb"/> through <see cref="FreshDefaults"/>.</summary>
     public int? AccentColor2 { get; init; }
     /// <summary>Color 2 as the app uses it: the saved value, or (none saved yet) Color 1 with its hue turned 20 degrees.</summary>
-    public int ResolvedAccentColor2() => (AccentColor2 ?? InterfaceStyle.AutoAccent2(PlaySpaceCenterColor & 0xffffff)) & 0xffffff;
+    public int ResolvedAccentColor2() => (AccentColor2 ?? InterfaceStyle.AutoAccent2(AccentColor1 & 0xffffff)) & 0xffffff;
     public int PlaySpaceCenterTransparency { get; init; } = 60;
     public int PlaySpaceCenterSize { get; init; } = 100;
     public bool ScalePlaySpaceCenterWithDistance { get; init; } = true;
@@ -195,18 +362,16 @@ internal sealed record AppSettings
     public bool AnimatePatterns { get; init; } = DefaultAnimatePatterns;
     /// <summary>Hidden kill switch (no UI): Idle Bobbing moves the play space through the driver's flight block (no chaperone setup calls per frame). Off = the old path everywhere; a file without the value means on.</summary>
     public bool BobInDriver { get; init; } = true;
-    /// <summary>How fast the lit patterns move, in percent (one of <see cref="PatternSpeed.Values"/>; a file without the value means 100, another value is snapped on load; an old-scale file is converted once, see <see cref="PatternSpeedRescaled"/>).</summary>
+    /// <summary>How fast the lit patterns move, in percent (one of <see cref="PatternSpeed.Values"/>; a file without the value means 100, another value is snapped on load; an old-scale file is converted once, see <see cref="SettingsMigration"/>).</summary>
     public int PatternSpeedPercent { get; init; } = PatternSpeed.Default;
-    /// <summary>Marker written by every save: the speed above is on the current scale (100% = 1.5 x real time). A file that has the speed but not this marker holds the old scale and is converted once on load (new = old x 2 / 3, snapped).</summary>
-    public bool PatternSpeedRescaled { get; init; } = true;
     public bool ShowCoordinates { get; init; } = true;
-    public bool SaveHeight { get; init; }
-    public bool SaveRotation { get; init; }
+    public bool CustomPatternSaveHeight { get; init; }
+    public bool CustomPatternSaveRotation { get; init; }
     public bool CloseToTray { get; init; }
     public Point? WindowPosition { get; init; }
     public bool StartMinimized { get; init; }
     public bool MinimizeToTray { get; init; }
-    public bool LockDragHeight { get; init; }
+    public bool CustomPatternLockHeight { get; init; }
     public WristMenuHand WristMenu { get; init; }
     public int WristMenuSizePercent { get; init; } = 70;
     public int WristMenuTransparency { get; init; } = 50;
@@ -241,7 +406,7 @@ internal sealed record AppSettings
     public int WristMenuColumns { get; init; } = WristLayout.DefaultColumns;
     public int WristMenuRows { get; init; } = WristLayout.DefaultRows;
     /// <summary>
-    /// What sits in each grid cell, row by row (columns x rows keys): a mode name such as "Fly", "pattern:" plus a pattern file name,
+    /// What sits in each grid cell, row by row (columns x rows keys): a mode name such as "Flight", "pattern:" plus a pattern file name,
     /// or "toggle:" plus a toggle name; null = empty cell. Null means the file predates the grid: it is migrated from the three old settings above.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -297,6 +462,41 @@ internal static class WristMenuSettings
     }
 }
 
+/// <summary>One whole number per Reset Offset slot, saved as a JSON list. A record, so two settings with the same numbers are equal (an int[] would compare by reference).</summary>
+[JsonConverter(typeof(SlotIntsConverter))]
+internal sealed record SlotInts(int First, int Second, int Third, int Fourth)
+{
+    public static readonly SlotInts Zero = new(0, 0, 0, 0);
+    public int Count => 4;
+    public int this[int index] => index switch { 0 => First, 1 => Second, 2 => Third, 3 => Fourth, _ => throw new ArgumentOutOfRangeException(nameof(index)) };
+    public int[] ToArray() => [First, Second, Third, Fourth];
+    /// <summary>The first four numbers of <paramref name="values"/>, 0 for what is missing.</summary>
+    public static SlotInts Of(IReadOnlyList<int>? values) => new(values is { Count: > 0 } ? values[0] : 0, values is { Count: > 1 } ? values[1] : 0, values is { Count: > 2 } ? values[2] : 0, values is { Count: > 3 } ? values[3] : 0);
+}
+
+/// <summary>Reads and writes <see cref="SlotInts"/> as a plain list; a missing, short or odd list (a number that is not whole, a null) gives 0 for what cannot be read.</summary>
+internal sealed class SlotIntsConverter : JsonConverter<SlotInts>
+{
+    public override SlotInts Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var values = new List<int>();
+        if (reader.TokenType != JsonTokenType.StartArray) { reader.Skip(); return SlotInts.Zero; }
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType is JsonTokenType.StartArray or JsonTokenType.StartObject) { reader.Skip(); values.Add(0); }
+            else values.Add(reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value) ? value : 0);
+        }
+        return SlotInts.Of(values);
+    }
+
+    public override void Write(Utf8JsonWriter writer, SlotInts value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (int number in value.ToArray()) writer.WriteNumberValue(number);
+        writer.WriteEndArray();
+    }
+}
+
 /// <summary>Reads an enum by name or number; a name or number it does not know gives the default value instead of failing the whole file. Writes the name.</summary>
 internal sealed class TolerantEnumConverter<T> : JsonConverter<T> where T : struct, Enum
 {
@@ -329,35 +529,81 @@ internal sealed class SettingsFile(string path)
     /// <summary>One line, for the debug log.</summary>
     public static string ToCompactJson(AppSettings settings) => JsonSerializer.Serialize(settings, CompactJson);
 
-    private static bool Has(string text, string property)
+    /// <summary>The wrist button keys of Barrel Roll (sideways rolls) and Somersault under their new names; the Somersault on/off button is gone (null = the slot becomes empty).</summary>
+    internal static string? MigrateWristKey(string? key) => key switch
     {
-        using var document = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-        return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty(property, out _);
-    }
+        "toggle:BarrelRoll" or "toggle:Somersault" => null,
+        "toggle:RollRight45" => "toggle:RollForward45",
+        "toggle:RollRight90" => "toggle:RollForward90",
+        "toggle:RollLeft45" => "toggle:RollBack45",
+        "toggle:RollLeft90" => "toggle:RollBack90",
+        _ => key
+    };
 
-    public AppSettings Load()
+    public AppSettings Load() => LoadChecked().Settings;
+
+    /// <summary>Load, and whether the file was an old one: its names were converted to today's (see <see cref="SettingsMigration"/>), so it should be saved again.</summary>
+    internal (AppSettings Settings, bool WasOld) LoadChecked()
     {
         AppSettings settings;
-        bool oldSpeed, newPointed;
+        bool wasOld, newPointed, hasSnapRoll, hasSomersault;
         try
         {
-            string text = File.ReadAllText(path);
-            settings = JsonSerializer.Deserialize<AppSettings>(text, Json) ?? AppSettings.FreshDefaults;
-            // An old file (no marker) that holds a speed: that speed is on the old scale.
-            oldSpeed = Has(text, nameof(AppSettings.PatternSpeedPercent)) && !Has(text, nameof(AppSettings.PatternSpeedRescaled));
-            newPointed = Has(text, nameof(AppSettings.WristMenuPointedTransparency));
+            var (root, old) = SettingsMigration.Read(File.ReadAllText(path));
+            wasOld = old;
+            settings = root?.Deserialize<AppSettings>(Json) ?? AppSettings.FreshDefaults;
+            newPointed = root?.ContainsKey(nameof(AppSettings.WristMenuPointedTransparency)) == true;
+            hasSnapRoll = root?.ContainsKey(nameof(AppSettings.SnapRollPivot)) == true;
+            hasSomersault = root?.ContainsKey(nameof(AppSettings.SomersaultPivot)) == true;
         }
-        catch (FileNotFoundException) { return AppSettings.FreshDefaults; }
-        catch (DirectoryNotFoundException) { return AppSettings.FreshDefaults; }
+        catch (FileNotFoundException) { return (AppSettings.FreshDefaults, false); }
+        catch (DirectoryNotFoundException) { return (AppSettings.FreshDefaults, false); }
 
-        return settings with
+        int[] heights = [AppSettings.ClampResetOffsetCm(settings.ResetOffset1Cm), AppSettings.ClampResetOffsetCm(settings.ResetOffset2Cm), AppSettings.ClampResetOffsetCm(settings.ResetOffset3Cm), AppSettings.ClampResetOffsetCm(settings.ResetOffset4Cm)];
+        int[] xs = AppSettings.FixResetOffsetValues(settings.ResetOffsetXCm, AppSettings.MaxResetOffsetCm), zs = AppSettings.FixResetOffsetValues(settings.ResetOffsetZCm, AppSettings.MaxResetOffsetCm);
+        int[] yaws = AppSettings.FixResetOffsetValues(settings.ResetOffsetYawDeg, AppSettings.MaxResetOffsetDegrees), pitches = AppSettings.FixResetOffsetValues(settings.ResetOffsetPitchDeg, AppSettings.MaxResetOffsetDegrees);
+        int[] rolls = AppSettings.FixResetOffsetValues(settings.ResetOffsetRollDeg, AppSettings.MaxResetOffsetDegrees);
+        return (settings with
         {
-            Mode = Enum.IsDefined(settings.Mode) ? settings.Mode : TeleportMode.Normal,
+            SettingsVersion = SettingsMigration.CurrentVersion,
+            // The old on/off switch of the direction line: kept as its length, never written again.
+            FlightDirectionLineCm = settings.FlightDirectionLineCm ?? (settings.ShowFlightDirectionLine == false ? 0 : null),
+            ShowFlightDirectionLine = null,
+            Mode = Enum.IsDefined(settings.Mode) ? settings.Mode : TeleportMode.Teleport,
             WristMenuPointedTransparency = WristMenu.PointedTransparencyFor(settings.WristMenuTransparency,
                 newPointed ? settings.WristMenuPointedTransparency : null, settings.WristMenuPointedVisibility, settings.WristMenuSolidWhenPointed),
             WristMenuPointedVisibility = null,
             WristMenuSolidWhenPointed = null,
-            PatternSpeedPercent = PatternSpeed.Snap(oldSpeed ? settings.PatternSpeedPercent * 2 / 3 : settings.PatternSpeedPercent),
+            // Barrel Roll became Somersault, Somersault became Snap Roll: the newest keys that are in the file win (Snap Roll, then Somersault, then Barrel Roll); the wrist buttons carry over (Roll right / left became Roll forward / back).
+            SnapRollPivot = hasSnapRoll ? settings.SnapRollPivot : hasSomersault && settings.SomersaultPivot is DragPivot somersaultPivot ? somersaultPivot : settings.BarrelRollPivot is DragPivot oldPivot ? oldPivot : settings.SnapRollPivot,
+            SnapRollInstant = hasSnapRoll ? settings.SnapRollInstant : hasSomersault && settings.SomersaultInstant is bool somersaultInstant ? somersaultInstant : settings.BarrelRollInstant is bool oldInstant ? oldInstant : settings.SnapRollInstant,
+            SnapRollMs = hasSnapRoll ? settings.SnapRollMs : hasSomersault && settings.SomersaultMs is int somersaultMs ? somersaultMs : settings.BarrelRollMs is int oldMs ? oldMs : settings.SnapRollMs,
+            SnapRollDirection = Enum.IsDefined(settings.SnapRollDirection) ? settings.SnapRollDirection : SnapRollDirection.ForwardBack,
+            ResetOffset1Cm = AppSettings.ClampResetOffsetCm(settings.ResetOffset1Cm),
+            ResetOffset2Cm = AppSettings.ClampResetOffsetCm(settings.ResetOffset2Cm),
+            ResetOffset3Cm = AppSettings.ClampResetOffsetCm(settings.ResetOffset3Cm),
+            ResetOffset4Cm = AppSettings.ClampResetOffsetCm(settings.ResetOffset4Cm),
+            ResetOffsetSlot = AppSettings.FixResetOffsetSlot(settings.ResetOffsetSlot, slot => heights[slot] != 0 || settings.ResetOffsetAdvanced && (xs[slot] != 0 || zs[slot] != 0 || yaws[slot] != 0 || pitches[slot] != 0 || rolls[slot] != 0)),
+            ResetOffsetXCm = SlotInts.Of(xs),
+            ResetOffsetZCm = SlotInts.Of(zs),
+            ResetOffsetYawDeg = SlotInts.Of(yaws),
+            ResetOffsetPitchDeg = SlotInts.Of(pitches),
+            ResetOffsetRollDeg = SlotInts.Of(rolls),
+            RubberBandSpringiness = AppSettings.ClampRubberBandSpringiness(settings.RubberBandSpringiness),
+            RubberBandStrength = AppSettings.ClampRubberBandStrength(settings.RubberBandStrength),
+            RubberBandResistance = Math.Clamp(settings.RubberBandResistance, 0, AppSettings.MaxRubberBandPercent),
+            RubberBandTurnResistance = Math.Clamp(settings.RubberBandTurnResistance, 0, AppSettings.MaxRubberBandPercent),
+            RubberBandGravity = Math.Clamp(settings.RubberBandGravity, 0, AppSettings.MaxRubberBandPercent),
+            RubberBandDragSteps = Math.Clamp(settings.RubberBandDragSteps, AppSettings.MinRubberBandDragSteps, AppSettings.MaxRubberBandDragSteps),
+            RubberBandAcceleration = Math.Clamp(settings.RubberBandAcceleration, 0m, AppSettings.MaxRubberBandAcceleration),
+            SomersaultPivot = null,
+            SomersaultInstant = null,
+            SomersaultMs = null,
+            BarrelRollPivot = null,
+            BarrelRollInstant = null,
+            BarrelRollMs = null,
+            WristMenuSlots = settings.WristMenuSlots?.Select(MigrateWristKey).ToArray(),
+            PatternSpeedPercent = PatternSpeed.Snap(settings.PatternSpeedPercent),
             Circle = settings.Circle with
             {
                 Radius = Math.Clamp(settings.Circle.Radius, .25m, 1000m),
@@ -372,26 +618,34 @@ internal sealed class SettingsFile(string path)
                 PointsPerRow = Math.Clamp(settings.Sweep.PointsPerRow, 2, 32),
                 IntervalMs = Math.Clamp(settings.Sweep.IntervalMs, 10, 60000)
             },
-            Drag = settings.Drag with
+            SpaceDrag = settings.SpaceDrag with
             {
-                Multiplier = Math.Max(.25m, settings.Drag.Multiplier),
-                AccelerationStrength = Math.Max(0m, settings.Drag.AccelerationStrength)
+                Multiplier = Math.Max(.25m, settings.SpaceDrag.Multiplier),
+                AccelerationStrength = Math.Max(0m, settings.SpaceDrag.AccelerationStrength)
             },
-            Turn = settings.Turn with { Multiplier = Math.Max(.25m, settings.Turn.Multiplier),
-                TransitionMs = Math.Clamp(settings.Turn.TransitionMs <= 0 ? TurnControls.Default.TransitionMs : settings.Turn.TransitionMs, 10, 60000) },
-        };
+            SpaceTurn = settings.SpaceTurn with { Multiplier = Math.Max(.25m, settings.SpaceTurn.Multiplier),
+                TransitionMs = Math.Clamp(settings.SpaceTurn.TransitionMs <= 0 ? TurnControls.Default.TransitionMs : settings.SpaceTurn.TransitionMs, 10, 60000) },
+        }, wasOld);
     }
 
     /// <summary>
     /// Copies an unreadable settings file to "settings.json.bad-yyyyMMdd-HHmmss" next to it and never overwrites an existing file.
     /// Returns the backup file name, or null when the copy failed.
     /// </summary>
-    public string? BackUpBadFile(DateTime? now = null)
+    public string? BackUpBadFile(DateTime? now = null) => BackUpFile(".bad-", now);
+
+    /// <summary>The same for a settings file of an older version that is about to be saved with today's names: "settings.json.old-yyyyMMdd-HHmmss".</summary>
+    public string? BackUpOldFile(DateTime? now = null) => BackUpFile(".old-", now);
+
+    /// <summary>settings.json has the read-only flag: it cannot be saved over, so an old one is converted in memory only (no copy, no save at the start).</summary>
+    public bool IsReadOnly => File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
+
+    private string? BackUpFile(string kind, DateTime? now)
     {
         string stamp = (now ?? DateTime.Now).ToString("yyyyMMdd-HHmmss");
         for (int attempt = 1; attempt <= 100; attempt++)
         {
-            string backup = path + ".bad-" + stamp + (attempt == 1 ? "" : "-" + attempt);
+            string backup = path + kind + stamp + (attempt == 1 ? "" : "-" + attempt);
             if (File.Exists(backup)) continue;
             try
             {

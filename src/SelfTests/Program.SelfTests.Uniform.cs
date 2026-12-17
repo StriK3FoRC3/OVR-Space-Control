@@ -25,7 +25,8 @@ internal static partial class Program
         if (action == DashboardAction.WristScroll || action >= DashboardAction.WristPaletteItem && action < DashboardAction.WristColumnsDown) return editor;
         if (action >= DashboardAction.CenterColorChannel && action < DashboardAction.WristPaletteItem) return picker;
         if (action is DashboardAction.HexField1 or DashboardAction.HexField2) return picker; // input chips: InputChipHeight high, measured by the hex input topic
-        if (action == DashboardAction.ResistanceLock) return plain && state.Mode == TeleportMode.ControllerTurn;
+        if (action == DashboardAction.ResetOffsetAdvanced) return state.GimmicksOpen; // the Advanced button in the card's header line: 46 high, centred on the title (checked by TestResetOffsetAdvanced)
+        if (action == DashboardAction.ResistanceLock) return plain && state.Mode == TeleportMode.SpaceDrag3D;
         return false;
     }
 

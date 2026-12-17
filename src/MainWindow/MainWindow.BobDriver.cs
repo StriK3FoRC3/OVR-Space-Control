@@ -20,6 +20,7 @@ internal sealed partial class MainWindow
     {
         if (!bobInDriver) return "setting off";
         if (path == BobPath.None) return "path is not carried by the driver";
+        if (!BobDriverMayCarry) return "bob too fast for the driver";
         if (space is null) return "no play space";
         if (!(driverReadyForTests ?? rotationDriver.Ready)) return "driver not ready";
         if (!rotationDriver.SupportsFlight) return "driver has no flight block";
@@ -80,7 +81,9 @@ internal sealed partial class MainWindow
         if (rotationDriver.TryReadFlightOffset(out Vector3 offset, out int sequence))
         {
             if (!bobOwns || !bobServo.Started) bobServo.Start(offset, now, sequence);
-            Vector3 velocity = bobServo.Step(now, origin.Rotate(pending), true, offset, sequence);
+            // The servo's limits were made for a peak of 0.63 m/s; a bigger or faster bob (or an amplitude still easing) stretches them.
+            float scale = BobServo.ScaleFor(BobWorstCm / 100f, bobbingTimeTenths / 10f, bobAmplitude != bobbingIntensity);
+            Vector3 velocity = bobServo.Step(now, origin.Rotate(pending), true, offset, sequence, scale);
             // A plain motion after a glide starts a new epoch, as when Flight Mode changes its kind of motion.
             if (rotationDriver.SupportsFlightGlide && NewDriverMotion(0)) flightEpoch++;
             rotationDriver.SetBob(velocity, flightEpoch);
@@ -152,11 +155,13 @@ internal sealed partial class MainWindow
     internal void TeleportIdleBobForTest(long now) => TeleportIdleBob(now);
     /// <summary>Self-test hook: Flight Mode's release glide as the idle step finds it (a fall running or not, ended in the driver or not, the speed it starts with in the play space's frame).</summary>
     internal void SetGlideForTest(bool falling, bool ended, Vector3 velocity = default) => (spaceDragFalling, glideEnded, dragVelocity, gravityTick) = (falling, ended, velocity, AppClock.Ms);
-    internal void ResetPlaySpaceForTest() => ResetPlaySpace();
+    internal void ResetPlaySpaceForTest(float? raise = null) => ResetPlaySpace(pose: raise is float meters ? ResetPose.OfHeight(meters) : null);
+    /// <summary>Self-test hook: the instant Reset to a Reset Offset pose (slot only for the text).</summary>
+    internal void ResetPlaySpaceForTest(ResetPose pose, int slot = -1) => ResetPlaySpace(pose: pose, slot: slot);
     internal void YieldBobForTest() => YieldBob();
     internal void UpdateInputForTest(long now) => UpdateInput(now, 0, false, default, default, 0, false);
     internal float HoverPhaseForTest => hoverPhase;
-    internal void SetHoverPhaseForTest(float phase) => hoverPhase = phase;
+    internal void SetHoverPhaseForTest(float phase) => (hoverPhase, bobAmplitude, bobKnown) = (phase, bobbingIntensity, false);
     /// <summary>Self-test hooks: who may carry the bob now, 3D Space Drag's step (UpdateControllerTurn), and the release settings of the 3D tab (glide and spin resistance, gravity, ceiling bounce on or off).</summary>
     internal string? BobBlockerForTest(BobPath path) => BobBlocker(path);
     internal void ControllerTurnStepForTest(ulong origin, bool release) => UpdateControllerTurn(origin, release);

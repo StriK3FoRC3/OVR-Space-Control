@@ -2,15 +2,6 @@
 
 internal static partial class Program
 {
-    private static void TestPressBob(SelfTestContext ctx)
-    {
-        TestPressBobPure();
-        TestPressBobDrawing(ctx);
-        TestPressBobPixels(ctx);
-        TestPressBobRules(ctx);
-        TestPressBobLive(ctx);
-    }
-
     private static void TestPressBobPure()
     {
         // The spring.
@@ -178,7 +169,7 @@ internal static partial class Program
 
         // One target of every kind: the regions and the pop stay in their limits, and nothing outside the area changes at full press or at the largest pop.
         var accent = ctx.Panel with { SettingsOpen = true, CenterColorPickerOpen = true };
-        var turn3D = ctx.Panel with { Mode = TeleportMode.ControllerTurn };
+        var turn3D = ctx.Panel with { Mode = TeleportMode.SpaceDrag3D };
         var kinds = new List<(string Name, PanelState State, Func<Rectangle> Target)>
         {
             ("row tile", drag, () => dragRows.First(r => r.Action == DashboardAction.Bounce).Tile),

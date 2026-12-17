@@ -26,7 +26,7 @@ internal sealed partial class DashboardPanel
             new(RowKind.Main, MainTile, TeleportPageName(mode), "", DashboardAction.Toggle, On: state.Enabled),
             new(RowKind.Button, ResetCenteredTile, "Reset play space", "", DashboardAction.Reset, Enabled: state.Connected, Icon: GlassIcon.Reset)
         };
-        if (mode == TeleportMode.Normal)
+        if (mode == TeleportMode.Teleport)
         {
             var turn = state.Turn;
             rows.Add(new(RowKind.Switch, Left(0), "Space Turn", "", DashboardAction.ToggleTurn, On: turn.Enabled));
@@ -77,7 +77,7 @@ internal sealed partial class DashboardPanel
         var mode = state.Mode;
         var rows = TeleportRows(state);
         DrawRow(g, rows[0]);
-        string[] instructions = mode == TeleportMode.Normal
+        string[] instructions = mode == TeleportMode.Teleport
             ? ["Hold Action and aim at the floor.", "Release when the ring lights up."]
             : ["Hold Action and aim at the center.", "Release to start. Press Action to stop."];
         // Title and lines stay left of the Reset button (x 512), which is centred on the main card; the lines wrap like on the 3D Space Drag and Flight pages.
@@ -87,7 +87,7 @@ internal sealed partial class DashboardPanel
         int lastRows = mode switch { TeleportMode.Sweep => 5, TeleportMode.Circle => 3, _ => 2 };
         int bottom = RowTop(CardTop, lastRows - 1) + RowHeight;
         List<string>? help = null;
-        if (mode == TeleportMode.Normal)
+        if (mode == TeleportMode.Teleport)
         {
             help = TurnHelpLines(g, EqualCardWidth);
             bottom += 12 + help.Count * 24;
@@ -97,7 +97,7 @@ internal sealed partial class DashboardPanel
         var rightCard = TeleportRightCard(height);
         switch (mode)
         {
-            case TeleportMode.Normal:
+            case TeleportMode.Teleport:
                 GlassCard(g, leftCard, "Space Turn", GlassIcon.Rotate);
                 GlassCard(g, rightCard, "Movement", GlassIcon.ArrowRight);
                 break;

@@ -13,8 +13,8 @@ internal static partial class Program
             string path = Path.Combine(folder, "settings.json");
             var file = new SettingsFile(path);
             file.Save(new AppSettings { Mode = TeleportMode.Circle });
-            file.Save(new AppSettings { Mode = TeleportMode.Fly });
-            Check(file.Load().Mode == TeleportMode.Fly && !File.Exists(path + ".tmp") && !File.ReadAllBytes(path).AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }),
+            file.Save(new AppSettings { Mode = TeleportMode.Flight });
+            Check(file.Load().Mode == TeleportMode.Flight && !File.Exists(path + ".tmp") && !File.ReadAllBytes(path).AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }),
                 "Saving settings twice leaves the latest file readable (no BOM) and no temp file");
 
             string scrubbed = LogExport.Scrub("tracker LHR-1A2B3C4D and lhr-0000ffff ok", "nobody", []);
@@ -50,12 +50,12 @@ internal static partial class Program
             Check(file.Load() is { Mode: TeleportMode.Circle, Enabled: false, StartMinimized: true },
                 "A settings file with a trailing comma or a comment still loads");
             Write("""{"Mode":"FlyingPig","Enabled":false}""");
-            Check(file.Load() is { Mode: TeleportMode.Normal, Enabled: false },
+            Check(file.Load() is { Mode: TeleportMode.Teleport, Enabled: false },
                 "An unknown Mode name falls back to the default mode and keeps the other settings");
             Write("""{"Mode":99,"StartMinimized":true}""");
-            Check(file.Load() is { Mode: TeleportMode.Normal, StartMinimized: true }, "An unknown Mode number falls back to the default mode");
-            file.Save(new AppSettings { Mode = TeleportMode.Fly });
-            Check(File.ReadAllText(path).Contains("\"Mode\": \"Fly\"") && file.Load().Mode == TeleportMode.Fly, "Mode is still written as its name");
+            Check(file.Load() is { Mode: TeleportMode.Teleport, StartMinimized: true }, "An unknown Mode number falls back to the default mode");
+            file.Save(new AppSettings { Mode = TeleportMode.Flight });
+            Check(File.ReadAllText(path).Contains("\"Mode\": \"Flight\"") && file.Load().Mode == TeleportMode.Flight, "Mode is still written as its name");
 
             string broken = "{ \"Mode\": \"Circle\", \"Circle\": ";
             Write(broken);
@@ -88,9 +88,9 @@ internal static partial class Program
             // The start after a failed load uses the fresh-install values (Space Drag, accent colours), not the window's field initialisers, and still counts as not the first start.
             Write(broken);
             using var failedStart = new MainWindow(connectOnShow: false);
-            failedStart.ApplySavedForTest(AppSettings.FreshDefaults with { Mode = TeleportMode.Normal, PlaySpaceCenterColor = 0x123456 });
+            failedStart.ApplySavedForTest(AppSettings.FreshDefaults with { Mode = TeleportMode.Teleport, AccentColor1 = 0x123456 });
             failedStart.StartFromFailedLoad(file, new System.Text.Json.JsonException("test"));
-            Check(failedStart.PanelStateNow.Mode == AppSettings.FreshDefaults.Mode && failedStart.SettingsNow.PlaySpaceCenterColor == AppSettings.FreshDefaults.PlaySpaceCenterColor &&
+            Check(failedStart.PanelStateNow.Mode == AppSettings.FreshDefaults.Mode && failedStart.SettingsNow.AccentColor1 == AppSettings.FreshDefaults.AccentColor1 &&
                 failedStart.DriverSetupAttemptedNow && failedStart.PanelStateNow.Status == "Could not load settings. Using defaults.",
                 "After a failed load the window starts with the fresh-install values and the start still counts as not the first");
         }
@@ -380,10 +380,10 @@ internal static partial class Program
             var changed = new AppSettings
             {
                 Mode = TeleportMode.Custom, Enabled = false, Circle = new(8.25m, 16, 10, true),
-                Drag = new DragControls(20.75m) { AccelerationStrength = 8.25m },
-                Turn = new(false, 15.25m), StartMinimized = true, CloseToTray = true, MinimizeToTray = true, ShowCoordinates = false, LockDragHeight = true, SaveRotation = false, SaveHeight = false,
+                SpaceDrag = new DragControls(20.75m) { AccelerationStrength = 8.25m },
+                SpaceTurn = new(false, 15.25m), StartMinimized = true, CloseToTray = true, MinimizeToTray = true, ShowCoordinates = false, CustomPatternLockHeight = true, CustomPatternSaveRotation = false, CustomPatternSaveHeight = false,
                 SpaceDragBrakeStrength = 20, SpaceDrag3DBrakeStrength = 45, FlightGravity = 30, FlightResistance = 40, SpaceDragGravity = 5, SpaceDragResistance = 80,
-                FlyRotationSmoothing = 70, DirectFlight = true, IdleBobbing = true, BobbingIntensity = 12, BobbingTimeTenths = 31, FlyBoostSpeed = 25m, SharedCeilingCm = 5000, AustralianMode = true, FlyPitchOffset = 12, FlyYawOffset = -8, FlightDirectionLineCm = 65, WindowPosition = new Point(-420, 135),
+                FlightRotationSmoothing = 70, DirectFlight = true, IdleBobbing = true, BobbingIntensity = 12, BobbingTimeTenths = 31, FlightBoostSpeed = 25m, SharedCeilingCm = 5000, AustralianMode = true, FlightPitchOffset = 12, FlightYawOffset = -8, FlightDirectionLineCm = 65, WindowPosition = new Point(-420, 135),
                 WristMenu = WristMenuHand.Right, WristMenuSizePercent = 120
             };
             preferences.Save(changed);
@@ -402,8 +402,8 @@ internal static partial class Program
             {
                 WristMenu = WristMenuHand.Left, WristMenuSizePercent = 10, WristMenuTransparency = 70, WristMenuHideAngle = 45,
                 WristMenuLeftPose = WristMenu.ToArray(movedWrist), WristMenuRightPose = WristMenu.ToArray(movedWrist),
-                WristMenuPointedTransparency = 35, WristMenuOutlineAlwaysVisible = false, WristMenuHiddenModes = [TeleportMode.Fly], WristMenuOrder = ["Custom", "Fly"], WristMenuShownPatterns = ["a.json"],
-                WristMenuColumns = 6, WristMenuRows = 3, WristMenuSlots = ["Fly", null, "toggle:Walls", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "Custom"]
+                WristMenuPointedTransparency = 35, WristMenuOutlineAlwaysVisible = false, WristMenuHiddenModes = [TeleportMode.Flight], WristMenuOrder = ["Custom", "Flight"], WristMenuShownPatterns = ["a.json"],
+                WristMenuColumns = 6, WristMenuRows = 3, WristMenuSlots = ["Flight", null, "toggle:Walls", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "Custom"]
             };
             preferences.Save(customizedWrist);
             preferences.Save(customizedWrist with { WristMenuPointedTransparency = 0, WristMenuHiddenModes = [TeleportMode.Sweep, TeleportMode.Custom] });
@@ -437,7 +437,7 @@ internal static partial class Program
             preferences.Save(customizedWrist);
             Check(preferences.Load() is { WristMenuSizePercent: 10, WristMenuTransparency: 70, WristMenuHideAngle: 45 },
                 "Wrist menu size down to 10%, transparency and hide angle survive a reload");
-            Check(preferences.Load() is { FlightDirectionLineCm: 65 } && new AppSettings().FlightDirectionLineCm is null && new AppSettings().ShowFlightDirectionLine,
+            Check(preferences.Load() is { FlightDirectionLineCm: 65 } && new AppSettings().FlightDirectionLineCm is null && new AppSettings().ShowFlightDirectionLine is null,
                 "The flight direction line length survives a reload; old files without it fall back to the old on/off setting");
             var wristReset = WristMenuSettings.Reset(customizedWrist);
             bool everyWristSettingReset = true;
@@ -447,13 +447,13 @@ internal static partial class Program
                 object? expected = property.Name == nameof(AppSettings.WristMenu) ? WristMenuHand.Left : property.GetValue(AppSettings.FreshDefaults);
                 everyWristSettingReset &= Equals(property.GetValue(wristReset), expected);
             }
-            Check(everyWristSettingReset && wristReset.Mode == customizedWrist.Mode && wristReset.FlySpeed == customizedWrist.FlySpeed,
+            Check(everyWristSettingReset && wristReset.Mode == customizedWrist.Mode && wristReset.FlightSpeed == customizedWrist.FlightSpeed,
                 "Reset settings restores every wrist menu setting, keeps the chosen controller and leaves other settings alone");
-            preferences.Save(changed with { Mode = TeleportMode.SpaceDrag, Drag = new(2) });
-            Check(preferences.Load() == changed with { Mode = TeleportMode.SpaceDrag, Drag = new(2) },
+            preferences.Save(changed with { Mode = TeleportMode.SpaceDrag, SpaceDrag = new(2) });
+            Check(preferences.Load() == changed with { Mode = TeleportMode.SpaceDrag, SpaceDrag = new(2) },
                 "Saving again replaces the stored settings");
             File.WriteAllText(savedPath + ".settings.json", """{"Drag":{"Multiplier":2.75,"Accelerate":true}}""");
-            Check(preferences.Load() is { FlyRotationSmoothing: 0 } legacy && legacy.Drag == new DragControls(2.75m),
+            Check(preferences.Load() is { FlightRotationSmoothing: 0 } legacy && legacy.SpaceDrag == new DragControls(2.75m),
                 "Settings without acceleration strength load at 0x");
             preferences.Save(changed with { WristMenuOutlineAlwaysVisible = false });
             bool outlineSaved = preferences.Load() is { WristMenuOutlineAlwaysVisible: false };
@@ -466,18 +466,18 @@ internal static partial class Program
             File.WriteAllText(savedPath + ".settings.json", "{}");
             Check(backgroundSaved && backgroundResets && preferences.Load().WristMenuButtonBackground && AppSettings.FreshDefaults.WristMenuButtonBackground,
                 "Wrist menu button background is on by default and for old settings files, its choice survives a reload, and Reset settings turns it back on");
-            Check(AppSettings.FreshDefaults.PlaySpaceCenterColor == InterfaceStyle.DefaultAccentRgb && new AppSettings().PlaySpaceCenterColor == InterfaceStyle.DefaultAccentRgb &&
+            Check(AppSettings.FreshDefaults.AccentColor1 == InterfaceStyle.DefaultAccentRgb && new AppSettings().AccentColor1 == InterfaceStyle.DefaultAccentRgb &&
                 InterfaceStyle.DefaultAccentRgb == 0x6000FF && InterfaceStyle.DefaultAccent2Rgb == 0xCC00FF && AppSettings.FreshDefaults.AccentColor2 == InterfaceStyle.DefaultAccent2Rgb && new AppSettings().AccentColor2 is null,
                 "The accent colors default to 6000FF and CC00FF for new installs; unset values keep Color 1 and an automatic Color 2");
             File.WriteAllText(savedPath + ".settings.json", """{"PlaySpaceCenterColor":16777215,"WristMenuHiddenModes":["Sweep"]}""");
-            Check(preferences.Load() is { PlaySpaceCenterColor: 0xffffff, WristMenuOrder: null, WristMenuHiddenModes: [TeleportMode.Sweep] },
+            Check(preferences.Load() is { AccentColor1: 0xffffff, WristMenuOrder: null, WristMenuHiddenModes: [TeleportMode.Sweep] },
                 "A saved accent and the old hidden-modes list load unchanged; no saved order means the default order");
-            preferences.Save(changed with { PlaySpaceCenterColor = 0x00ff00, WristMenuOrder = ["Custom", "pattern:b.json", "Sweep"], WristMenuShownPatterns = ["b.json"], WristMenuHiddenModes = [TeleportMode.Fly] });
-            Check(preferences.Load() is { PlaySpaceCenterColor: 0x00ff00, WristMenuOrder: ["Custom", "pattern:b.json", "Sweep"], WristMenuShownPatterns: ["b.json"], WristMenuHiddenModes: [TeleportMode.Fly] },
+            preferences.Save(changed with { AccentColor1 = 0x00ff00, WristMenuOrder = ["Custom", "pattern:b.json", "Sweep"], WristMenuShownPatterns = ["b.json"], WristMenuHiddenModes = [TeleportMode.Flight] });
+            Check(preferences.Load() is { AccentColor1: 0x00ff00, WristMenuOrder: ["Custom", "pattern:b.json", "Sweep"], WristMenuShownPatterns: ["b.json"], WristMenuHiddenModes: [TeleportMode.Flight] },
                 "The accent color and the wrist menu order and visibility survive a reload");
             // The wrist menu grid is saved as columns, rows and one key per cell (null = empty); files from before the grid migrate on load.
-            string?[] savedSlots = ["Fly", null, "toggle:Walls", "pattern:b.json", null, "Sweep"];
-            string?[] savedWide = ["Fly", WristLayout.SpanMarker, "toggle:Walls", "pattern:b.json", null, "Sweep"];
+            string?[] savedSlots = ["Flight", null, "toggle:Walls", "pattern:b.json", null, "Sweep"];
+            string?[] savedWide = ["Flight", WristLayout.SpanMarker, "toggle:Walls", "pattern:b.json", null, "Sweep"];
             preferences.Save(changed with { WristMenuColumns = 3, WristMenuRows = 2, WristMenuSlots = savedWide });
             var reloadedWide = preferences.Load();
             var reloadedWideLayout = WristLayout.Create(WristLayout.Restore(reloadedWide.WristMenuColumns, reloadedWide.WristMenuRows, reloadedWide.WristMenuSlots, null, null, null).Slots, 3, 2, [("b.json", "Pattern 2")]);
@@ -495,25 +495,25 @@ internal static partial class Program
             var emptyGrid = WristLayout.Restore(emptyFile.WristMenuColumns, emptyFile.WristMenuRows, emptyFile.WristMenuSlots, emptyFile.WristMenuOrder, emptyFile.WristMenuHiddenModes, emptyFile.WristMenuShownPatterns);
             Check(reloadedGrid is { WristMenuColumns: 3, WristMenuRows: 2 } && reloadedGrid.WristMenuSlots!.SequenceEqual(savedSlots) && gridJson.Contains("null") &&
                 legacyFile.WristMenuSlots is null && legacyGrid is { Columns: 4, Rows: 2 } &&
-                legacyGrid.Slots.SequenceEqual(["pattern:b.json", "Sweep", "SpaceDrag", "ControllerTurn", "Normal", "Circle", null, null]) &&
+                legacyGrid.Slots.SequenceEqual(["pattern:b.json", "Sweep", "SpaceDrag", "SpaceDrag3D", "Teleport", "Circle", null, null]) &&
                 emptyGrid is { Columns: 3, Rows: 3 } && emptyGrid.Slots.SequenceEqual(WristLayout.DefaultSlots()) &&
                 AppSettings.FreshDefaults is { WristMenuColumns: 3, WristMenuRows: 3 } && AppSettings.FreshDefaults.WristMenuSlots!.SequenceEqual(WristLayout.DefaultSlots()),
                 "The wrist menu grid survives a reload with its empty cells; old order, hidden modes and shown patterns become the first cells, and no settings mean the default 3 x 3 menu");
 
             // The built-in defaults (fresh install, an empty file and Reset settings) are the owner's chosen values.
-            string?[] ownerSlots = ["SpaceDrag", "ControllerTurn", "Fly", "Normal", "toggle:Walls", "toggle:IdleBobbing", "toggle:DirectWalk", "toggle:Australian", "toggle:Spiderman"];
+            string?[] ownerSlots = ["SpaceDrag", "SpaceDrag3D", "Flight", "Teleport", "toggle:Walls", "toggle:IdleBobbing", "toggle:DirectWalk", "toggle:Australian", "toggle:Spiderman"];
             File.WriteAllText(savedPath + ".settings.json", "{}");
             var emptyDefaults = preferences.Load();
             var freshDefaults = AppSettings.FreshDefaults;
             var resetDefaults = WristMenuSettings.Reset(customizedWrist);
             var emptyWrist = WristLayout.Restore(emptyDefaults.WristMenuColumns, emptyDefaults.WristMenuRows, emptyDefaults.WristMenuSlots, null, null, null);
-            Check(new[] { emptyDefaults, freshDefaults, new AppSettings() }.All(d => d is { FlyTopSpeed: 5m, FlyAcceleration: 0m, FlyRotationSmoothing: 0, FlyBoostSpeed: 10m, FlyPitchOffset: -15, FlyYawOffset: -5,
-                    IdleBobbingSaved: false, BobbingIntensitySaved: 10, BobbingTimeTenthsSaved: 60, FlyDirection: DragPivot.RightController, EditorDrag: false, ResistanceLocked: true,
-                    AustralianFlipMs: 500, AustralianGravityDelayMs: 500, AustralianInvertLeftRight: true, PlaySpaceCenterColor: 6291711, PlaySpaceCenterTransparency: 60, ScalePlaySpaceCenterWithDistance: true, SaveRotation: false,
-                    SpaceDragResistance: 99, GlideResistance: 99, AnimatePatterns: false, DriverSetupAttempted: false,
+            Check(new[] { emptyDefaults, freshDefaults, new AppSettings() }.All(d => d is { FlightTopSpeed: 5m, FlightAcceleration: 0m, FlightRotationSmoothing: 0, FlightBoostSpeed: 10m, FlightPitchOffset: -15, FlightYawOffset: -5,
+                    IdleBobbingSaved: false, BobbingIntensitySaved: 10, BobbingTimeTenthsSaved: 60, FlightDirection: DragPivot.RightController, CustomPatternDrag: false, SpaceDrag3DResistanceLocked: true,
+                    AustralianFlipMs: 500, AustralianGravityDelayMs: 500, AustralianInvertLeftRight: true, AccentColor1: 6291711, PlaySpaceCenterTransparency: 60, ScalePlaySpaceCenterWithDistance: true, CustomPatternSaveRotation: false,
+                    SpaceDragResistance: 99, SpaceDrag3DResistance: 99, AnimatePatterns: false, DriverSetupAttempted: false,
                     WristMenuSizePercent: 70, WristMenuTransparency: 50, WristMenuHideAngle: 60, WristMenuPointedTransparency: 10, WristMenuColumns: 3, WristMenuRows: 3 }) &&
-                freshDefaults is { FlightResistance: 80, FlightGravity: 0, Gravity3D: 0, SpaceDragBrakeStrength: 90, SpaceDrag3DBrakeStrength: 90, FlightDirectionLineCm: 15, SpinResistance: 99, AccentColor2: 13369599, WindowPosition: { X: 1278, Y: 648 } } &&
-                new AppSettings() is { FlightDirectionLineCm: null, SpinResistance: null, AccentColor2: null, WindowPosition: null, WristMenuSlots: null } && emptyDefaults is { AccentColor2: null, SpinResistance: null, WindowPosition: null } &&
+                freshDefaults is { FlightResistance: 80, FlightGravity: 0, SpaceDrag3DGravity: 0, SpaceDragBrakeStrength: 90, SpaceDrag3DBrakeStrength: 90, FlightDirectionLineCm: 15, SpaceDrag3DTurnResistance: 99, AccentColor2: 13369599, WindowPosition: { X: 1278, Y: 648 } } &&
+                new AppSettings() is { FlightDirectionLineCm: null, SpaceDrag3DTurnResistance: null, AccentColor2: null, WindowPosition: null, WristMenuSlots: null } && emptyDefaults is { AccentColor2: null, SpaceDrag3DTurnResistance: null, WindowPosition: null } &&
                 resetDefaults is { WristMenuHideAngle: 60, WristMenuPointedTransparency: 10 } &&
                 freshDefaults.WristMenuSlots!.SequenceEqual(ownerSlots) && emptyWrist.Slots.SequenceEqual(ownerSlots) && resetDefaults.WristMenuSlots!.SequenceEqual(ownerSlots) &&
                 resetDefaults.WristMenuSizePercent == 70 && resetDefaults.WristMenuLeftPose is null && resetDefaults.WristMenuRightPose is null &&

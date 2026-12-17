@@ -11,7 +11,7 @@ internal static partial class Program
         var texture = new Rectangle(Point.Empty, full.TextureSize);
         Vector2 CenterUv(Rectangle r) => new((r.X + r.Width / 2f) / full.TextureWidth, (r.Y + r.Height / 2f) / full.TextureHeight);
         bool allHit = full.Items.All(slot => full.HitTest(CenterUv(full.Bounds(slot))) == slot && full.CellOfSlot(slot) == slot);
-        Check(WristLayout.MaxColumns == 10 && WristLayout.MaxRows == 10 && WristLayout.MaxItems == 100 && WristLayout.Create(["Fly"], 99, 99) is { Columns: 10, Rows: 10 } &&
+        Check(WristLayout.MaxColumns == 10 && WristLayout.MaxRows == 10 && WristLayout.MaxItems == 100 && WristLayout.Create(["Flight"], 99, 99) is { Columns: 10, Rows: 10 } &&
             full.TextureSize == new Size(2368, 1428) && full.Entries.Count == 100 && full.Items.Count == 100 &&
             full.Items.All(slot => texture.Contains(full.Bounds(slot))) && allHit &&
             full.HitTest(CenterUv(full.Bounds(0))) == 0 && full.HitTest(CenterUv(full.Bounds(99))) == 99,
@@ -20,14 +20,14 @@ internal static partial class Program
         // The uploaded image is at most 2048 pixels on a side; the layout math stays in texture pixels.
         var upload = full.UploadSize;
         bool smallGridsUnscaled = Enumerable.Range(1, 8).All(c => Enumerable.Range(1, rows).All(r =>
-            WristLayout.Create(["Fly"], c, r) is var grid && grid.UploadSize == grid.TextureSize && grid.UploadScale == 1f));
-        var nine = WristLayout.Create(["Fly"], 9, 1);
-        var wideSpan = WristLayout.Create(["Fly", WristLayout.SpanMarker], columns, rows);
+            WristLayout.Create(["Flight"], c, r) is var grid && grid.UploadSize == grid.TextureSize && grid.UploadScale == 1f));
+        var nine = WristLayout.Create(["Flight"], 9, 1);
+        var wideSpan = WristLayout.Create(["Flight", WristLayout.SpanMarker], columns, rows);
         Check(upload.Width <= WristLayout.MaxUploadSide && upload.Height <= WristLayout.MaxUploadSide && upload.Width == WristLayout.MaxUploadSide &&
             Math.Abs(upload.Width / (double)upload.Height - full.TextureWidth / (double)full.TextureHeight) < .01 &&
             smallGridsUnscaled && nine.UploadSize.Width == WristLayout.MaxUploadSide && nine.UploadSize.Width < nine.TextureWidth &&
-            WristMenu.Render(TeleportMode.Fly, full).Length == upload.Width * upload.Height * 4 &&
-            WristMenu.Render(TeleportMode.Fly, wideSpan).Any(value => value != 0) &&
+            WristMenu.Render(TeleportMode.Flight, full).Length == upload.Width * upload.Height * 4 &&
+            WristMenu.Render(TeleportMode.Flight, wideSpan).Any(value => value != 0) &&
             Math.Abs(WristMenu.WidthFor(100, full) - .16f * 2368 / 723) < 1e-5f && Math.Abs(WristMenu.HeightFor(WristMenu.WidthFor(100, full), full) / WristMenu.WidthFor(100, full) - 1428f / 2368) < 1e-5f,
             "The wrist panel image is at most 2048 pixels on a side (unscaled up to 8 columns) while the overlay still grows with the grid");
 

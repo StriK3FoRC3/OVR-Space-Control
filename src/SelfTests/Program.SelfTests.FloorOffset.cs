@@ -12,15 +12,15 @@ internal static partial class Program
         {
             File.WriteAllText(path, """{ "SpaceDragFloorOffsetCm": 170, "FloorOffsetCm": 70, "SpaceDragFloorBounce": true }""");
             var old = new SettingsFile(path).Load();
-            Check(old is { SpaceDragFloorOffsetAuto: true, FloorOffsetAuto: true, SpaceDragFloorOffsetCm: 170, FloorOffsetCm: 70, SpaceDragFloorBounce: true } &&
-                AppSettings.FreshDefaults is { SpaceDragFloorOffsetAuto: true, FloorOffsetAuto: true },
+            Check(old is { SpaceDragFloorOffsetAuto: true, SpaceDrag3DFloorOffsetAuto: true, SpaceDragFloorOffsetCm: 170, SpaceDrag3DFloorOffsetCm: 70, SpaceDragFloorBounce: true } &&
+                AppSettings.FreshDefaults is { SpaceDragFloorOffsetAuto: true, SpaceDrag3DFloorOffsetAuto: true },
                 "A settings file without the Auto floor offset fields loads as Auto in Space Drag and 3D Space Drag (the cm values stay), and fresh defaults are Auto");
-            var manual3D = AppSettings.FreshDefaults with { SpaceDragFloorOffsetAuto = true, FloorOffsetAuto = false, FloorOffsetCm = 35 };
+            var manual3D = AppSettings.FreshDefaults with { SpaceDragFloorOffsetAuto = true, SpaceDrag3DFloorOffsetAuto = false, SpaceDrag3DFloorOffsetCm = 35 };
             new SettingsFile(path).Save(manual3D);
             var first = new SettingsFile(path).Load();
-            new SettingsFile(path).Save(first with { SpaceDragFloorOffsetAuto = false, FloorOffsetAuto = true, SpaceDragFloorOffsetCm = 90 });
+            new SettingsFile(path).Save(first with { SpaceDragFloorOffsetAuto = false, SpaceDrag3DFloorOffsetAuto = true, SpaceDragFloorOffsetCm = 90 });
             var second = new SettingsFile(path).Load();
-            Check(first is { SpaceDragFloorOffsetAuto: true, FloorOffsetAuto: false, FloorOffsetCm: 35 } && second is { SpaceDragFloorOffsetAuto: false, FloorOffsetAuto: true, SpaceDragFloorOffsetCm: 90 },
+            Check(first is { SpaceDragFloorOffsetAuto: true, SpaceDrag3DFloorOffsetAuto: false, SpaceDrag3DFloorOffsetCm: 35 } && second is { SpaceDragFloorOffsetAuto: false, SpaceDrag3DFloorOffsetAuto: true, SpaceDragFloorOffsetCm: 90 },
                 "Both Auto floor offset states (on and off, in each mode) survive a save and load");
         }
         finally { File.Delete(path); }
@@ -38,20 +38,20 @@ internal static partial class Program
         window.Act(DashboardAction.FloorOffsetDown);
         window.Act(DashboardAction.FloorOffsetDown);
         bool backToAuto = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDragFloorOffsetAuto: true, SpaceDragFloorOffsetCm: 0 };
-        window.SelectMode(TeleportMode.ControllerTurn);
-        bool own3D = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow.FloorOffsetAuto;
+        window.SelectMode(TeleportMode.SpaceDrag3D);
+        bool own3D = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow.SpaceDrag3DFloorOffsetAuto;
         window.Act(DashboardAction.FloorOffsetUp);
         for (int i = 0; i < 4; i++) window.Act(DashboardAction.FloorOffsetUp);
         window.SelectMode(TeleportMode.SpaceDrag);
-        bool separate = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDragFloorOffsetAuto: true, FloorOffsetAuto: false, FloorOffsetCm: 20 };
+        bool separate = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDragFloorOffsetAuto: true, SpaceDrag3DFloorOffsetAuto: false, SpaceDrag3DFloorOffsetCm: 20 };
         window.Act(DashboardAction.FloorOffsetUp);
         for (int i = 0; i < 100; i++) window.Act(DashboardAction.FloorOffsetUp);
         bool top = window.PanelStateNow is { FloorOffsetAuto: false, FloorOffsetCm: 300 };
         window.ResetStepper(DashboardAction.FloorOffsetDown);
-        bool reset = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDragFloorOffsetAuto: true, FloorOffsetAuto: false, FloorOffsetCm: 20 };
-        window.SelectMode(TeleportMode.ControllerTurn);
+        bool reset = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDragFloorOffsetAuto: true, SpaceDrag3DFloorOffsetAuto: false, SpaceDrag3DFloorOffsetCm: 20 };
+        window.SelectMode(TeleportMode.SpaceDrag3D);
         window.ResetStepper(DashboardAction.FloorOffsetDown);
-        bool reset3D = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { FloorOffsetAuto: true, SpaceDragFloorOffsetAuto: true };
+        bool reset3D = window.PanelStateNow.FloorOffsetAuto && window.SettingsNow is { SpaceDrag3DFloorOffsetAuto: true, SpaceDragFloorOffsetAuto: true };
         var shown = DashboardPanel.ModeRows(window.PanelStateNow).Where(c => c.Label == "Floor offset (cm)" || c.Action is DashboardAction.FloorOffsetDown || c.Up is DashboardAction.FloorOffsetUp).ToArray();
         bool repeats = MainWindow.IsStepAction(DashboardAction.FloorOffsetDown) && MainWindow.IsStepAction(DashboardAction.FloorOffsetUp);
         Check(fresh && downAtAuto && upFromAuto && five && backToAuto && own3D && separate && top && reset && reset3D && repeats && shown.Length > 0,

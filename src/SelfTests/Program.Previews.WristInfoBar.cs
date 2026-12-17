@@ -26,7 +26,7 @@ internal static partial class Program
         var offset = new Vector3(1.25f, 0f, -3.4f);
         Vector3? rotation = new Vector3(-12.3f, 123.4f, 4.5f);
         var now = new DateTime(2026, 12, 7, 14, 35, 0);
-        var oneColumn = WristLayout.Create(["SpaceDrag", "Fly", "Normal"], 1, 3, null);
+        var oneColumn = WristLayout.Create(["SpaceDrag", "Flight", "Teleport"], 1, 3, null);
         void Save(string file, WristLayout grid, bool time, bool coordinates)
         {
             var texts = WristInfoBar.Texts(time, coordinates, now, offset, rotation);
@@ -49,11 +49,11 @@ internal static partial class Program
         Save("wrist-info-bar-coordinates.png", WristLayout.All, false, true);
         Save("wrist-info-bar-both.png", WristLayout.All, true, true);
         Save("wrist-info-bar-both-1-column.png", oneColumn, true, true);
-        Save("wrist-info-bar-both-2-columns.png", WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle"], 2, 2, null), true, true);
-        var sixColumns = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle", "Sweep", "toggle:Walls"], 6, 1, null);
+        Save("wrist-info-bar-both-2-columns.png", WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle"], 2, 2, null), true, true);
+        var sixColumns = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle", "Sweep", "toggle:Walls"], 6, 1, null);
         Save("wrist-info-bar-both-6-columns.png", sixColumns, true, true);
         Save("wrist-info-bar-coordinates-6-columns.png", sixColumns, false, true);
-        var fourColumns = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle", "Sweep", "toggle:Walls", null, null, null, null, null, null], 4, 3, null);
+        var fourColumns = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle", "Sweep", "toggle:Walls", null, null, null, null, null, null], 4, 3, null);
         Save("wrist-info-bar-coordinates-4-columns.png", fourColumns, false, true);
         Save("wrist-info-bar-both-4-columns.png", fourColumns, true, true);
     }

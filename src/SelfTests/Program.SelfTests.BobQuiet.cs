@@ -21,7 +21,7 @@ internal static partial class Program
     /// <summary>A 3D Space Drag window after a hold and a release with these release settings: the real Finish writes the command and the glide gravity of the channel.</summary>
     private static BobRig NewTurn3DRig(int glideResistance, int spinResistance, int gravity, bool ceilingBounce, bool bobInDriver = true)
     {
-        var rig = new BobRig(TeleportMode.ControllerTurn, bobInDriver);
+        var rig = new BobRig(TeleportMode.SpaceDrag3D, bobInDriver);
         rig.Window.Set3DReleaseForTest(glideResistance, spinResistance, gravity, ceilingBounce);
         rig.Window.HoldForTest = _ => rig.Driver.Driver.Hold(1, 4, 0, 0, 100);
         rig.Tick(() => rig.Window.ControllerTurnStepForTest(1, false));
@@ -34,7 +34,7 @@ internal static partial class Program
     /// <summary>3D Flight after a flight was held and released: the real release writes the command (-101 with Movement resistance 80); its glide is over.</summary>
     private static BobRig NewFlight3DRig(bool bobInDriver = true)
     {
-        var rig = new BobRig(TeleportMode.Fly, bobInDriver);
+        var rig = new BobRig(TeleportMode.Flight, bobInDriver);
         rig.Window.Act(DashboardAction.Flight3D);
         rig.Driver.Driver.Hold(1, 4, 0, 0, 100, rotationOnly: true);
         rig.Tick(() => rig.Window.UpdateFlyForTest(0, true, rig.Now));
@@ -71,8 +71,8 @@ internal static partial class Program
             ("Q2 3D Space Drag, glide 0, spin 0, gravity 0, ceiling bounce", () => NewTurn3DRig(0, 0, 0, true), Turn3DStep, -1),
             ("Q3 3D Space Drag, default resistances", () => NewTurn3DRig(100, 100, 0, false), Turn3DStep, 2),
             ("Q4 Space Drag idle", () => NewBobRig(TeleportMode.SpaceDrag, "Space Drag idle"), rig => BobPathStep(rig, "Space Drag idle"), 0),
-            ("Q5 Teleport tab idle", () => NewBobRig(TeleportMode.Normal, "Teleport (Normal) idle"), rig => BobPathStep(rig, "Teleport (Normal) idle"), 0),
-            ("Q6 Keep Space Drag active idle", () => NewBobRig(TeleportMode.Normal, "Keep Space Drag active idle"), rig => BobPathStep(rig, "Keep Space Drag active idle"), 0),
+            ("Q5 Teleport tab idle", () => NewBobRig(TeleportMode.Teleport, "Teleport (Normal) idle"), rig => BobPathStep(rig, "Teleport (Normal) idle"), 0),
+            ("Q6 Keep Space Drag active idle", () => NewBobRig(TeleportMode.Teleport, "Keep Space Drag active idle"), rig => BobPathStep(rig, "Keep Space Drag active idle"), 0),
         };
         foreach (var (name, make, path, command) in states)
         {
@@ -117,7 +117,7 @@ internal static partial class Program
             }
         Check(rig.Window.BobBlockerForTest(BobPath.None) is not null, "BobBlocker: no path, no driver");
         // 3D Space Drag with gravity 3D set keeps the bob with the app whatever the command is (as before the driver carried this path).
-        using var turn = new BobRig(TeleportMode.ControllerTurn);
+        using var turn = new BobRig(TeleportMode.SpaceDrag3D);
         turn.Tick(() => { });
         turn.Driver.View.Write(4, 3);
         bool free = turn.Window.BobBlockerForTest(BobPath.Turn3D) is null;
@@ -172,7 +172,7 @@ internal static partial class Program
         {
             ("Idle Bobbing off", r => { r.Window.Act(DashboardAction.IdleHoverBobbing); r.Window.ControllerTurnStepForTest(0, false); }, r => r.Driver.View.ReadInt32(4) == -1),
             ("dashboard open (CancelAction)", r => r.Window.CancelActionForTest(), r => r.Driver.View.ReadInt32(4) == 3),
-            ("mode switch", r => r.Window.SelectMode(TeleportMode.Normal), r => r.Driver.View.ReadInt32(4) == 3),
+            ("mode switch", r => r.Window.SelectMode(TeleportMode.Teleport), r => r.Driver.View.ReadInt32(4) == 3),
             ("Reset", r => r.Window.ResetPlaySpaceForTest(), r => !r.Window.BobServoForTest.Started),
         };
         foreach (var (name, stop, after) in stops)
@@ -195,8 +195,8 @@ internal static partial class Program
     {
         var cases = new (string Name, TeleportMode Mode, int Command, Func<BobRig, Action> Path)[]
         {
-            ("Turn3D with command -1", TeleportMode.ControllerTurn, -1, Turn3DStep),
-            ("Flight with command -101", TeleportMode.Fly, -101, rig => () => rig.Window.UpdateFlyForTest(0, false, rig.Now)),
+            ("Turn3D with command -1", TeleportMode.SpaceDrag3D, -1, Turn3DStep),
+            ("Flight with command -101", TeleportMode.Flight, -101, rig => () => rig.Window.UpdateFlyForTest(0, false, rig.Now)),
         };
         foreach (var (name, mode, command, makePath) in cases)
         {

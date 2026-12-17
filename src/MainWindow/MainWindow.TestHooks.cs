@@ -10,6 +10,13 @@ internal sealed partial class MainWindow
     internal void ApplySavedForTest(AppSettings saved) => ApplySaved(saved);
     /// <summary>Self-test hook: the Animate patterns setting without a click (the default is off).</summary>
     internal void SetAnimatePatternsForTest(bool on) => animatePatterns = on;
+    /// <summary>Self-test hook: puts Rubber Band, Smooth Reset, Snap Roll and Reset Offset's Offset from on the values they had before the V29 defaults (30 / 35 % band, 1x drag, no acceleration, Reset button not overridden, 50 m/s, 8 m/s2, 50 %, roll 500 ms, delay 0, Center), so the motion rigs do not depend on the built-in defaults.</summary>
+    internal void UseNeutralGimmickValuesForTest()
+    {
+        rubberBandSpringiness = 30; rubberBandStrength = 35; rubberBandDragSteps = 4; rubberBandAcceleration = 0m;
+        smoothResetOnController = false; smoothResetSpeed = 50; smoothResetAcceleration = 8; smoothResetSmoothness = 50;
+        snapRollMs = 500; snapRollDelayMs = 0; resetOffsetFromHeadset = false;
+    }
     internal void DisconnectForTest() => Disconnect();
     /// <summary>Self-test hooks: the dashboard setup as the tick runs it (at a fake time, with CreateDashboardForTest in place of SteamVR), the first try as ConnectAsync makes it, and what the panel shows.</summary>
     internal void RetryDashboardSetupForTest(long now) => RetryDashboardSetup(now);
@@ -40,6 +47,15 @@ internal sealed partial class MainWindow
         ApplySpaceDragBounce(Matrix34.FromBasis(System.Numerics.Vector3.UnitX, System.Numerics.Vector3.UnitY, System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero), ref movement, -9.80665f, 0, true, false, 70, 0, feetHeight: feetHeight);
         return (movement, verticalSpeed);
     }
+    /// <summary>Self-test hook: one fixed-floor bounce step (floor offset 70 cm, Floor bounce on, ceiling off) with the head at <paramref name="headHeight"/> in the shown frame, in place of SteamVR's head.</summary>
+    internal (float Movement, float Speed) FixedFloorBounceForTest(float movement, float speed, float headHeight)
+    {
+        (verticalSpeed, dragVelocity, bounceHeadForTest) = (speed, System.Numerics.Vector3.Zero, headHeight);
+        try { ApplySpaceDragBounce(Matrix34.FromBasis(System.Numerics.Vector3.UnitX, System.Numerics.Vector3.UnitY, System.Numerics.Vector3.UnitZ, System.Numerics.Vector3.Zero), ref movement, -9.80665f, 0, true, false, 70, 0); }
+        finally { bounceHeadForTest = null; }
+        return (movement, verticalSpeed);
+    }
+    private float? bounceHeadForTest;
     internal SavedPattern? OpenedPattern => activePattern;
     internal int SelectedPatternNow => selectedPattern;
     internal void OpenPatternForTest(SavedPattern pattern, int selected) => (activePattern, selectedPattern) = (pattern, selected);
@@ -58,13 +74,19 @@ internal sealed partial class MainWindow
     internal void UseSpaceForTest(PlaySpace playSpace) => space = playSpace;
     /// <summary>Self-test hook: what the tick does with the chaperone event flag the SteamVR event poll took (true = an event passed by).</summary>
     internal void ChaperoneEventForTest(bool taken) => PassChaperoneEvent(taken);
+    /// <summary>Self-test hooks: what the tick does when the dashboard closed, and on a new Action press.</summary>
+    internal void DashboardClosedForTest() => NoteDashboardClosed();
+    internal void ActionPressForTest() => NoteActionPress();
+    internal bool DragRunningForTest => drag.HasValue;
     internal bool StepFloorReturnForTest(long now, int gravityPercent) => StepFloorReturn(now, gravityPercent, false);
     internal void Act(DashboardAction action) => HandleAction(action);
     /// <summary>Self-test seam: the head the apps see (offset applied), in place of SteamVR's; null = the real one. The driver level and Upright paths read the head only through it.</summary>
     internal Func<TrackedPose>? HeadPoseForTest;
     /// <summary>Self-test hooks for the driver level / Upright turn: one StepDriverLevel at a fake time, the pending resume, the fold flag, and the running states a turn must refuse or yield to.</summary>
     internal void StepDriverLevelForTest(long now) => StepDriverLevel(now);
+    internal bool DriverLevellingNow => DriverLevelling;
     internal bool UprightResumePendingForTest => uprightResume;
+    internal void SetUprightResumeForTest(bool value) => uprightResume = value;
     internal bool LevelFoldForTest => levelFold;
     internal bool HoveringNow => hoverTick != 0;
     /// <summary>Self-test hooks: exactly the call Tick makes on every dashboard tick, and what the dashboard remembered as hovering.</summary>
@@ -91,6 +113,8 @@ internal sealed partial class MainWindow
     internal float BobStepForTest(long now) => AdvanceBob(now);
     /// <summary>Self-test hooks: the fall resumes (or not) as after the SteamVR dashboard closed, with the play space at this height; and whether a fall is running.</summary>
     internal bool ResumeFallForTest(float height, bool hovering = false) => TryResumeFall(AppClock.Ms, hovering, height);
+    /// <summary>Self-test hook: the fall the tick starts again when the dashboard closes (TickCore's call, with its height argument through ResumeFallHeight; the dashboardWasVisible branch itself is not run).</summary>
+    internal bool ResumeFallAfterDashboardForTest() => space is not null && TryResumeFall(AppClock.Ms, dashboardHovering, ResumeFallHeight(space));
     internal bool FallingNow => spaceDragFalling;
     /// <summary>Self-test hook: one Space Drag step as the tick takes it (the controller held with <paramref name="origin"/> not 0, or released with <paramref name="release"/>, or nothing held).</summary>
     internal void DragStepForTest(ulong origin, bool release) => UpdateDrag(origin, release);
@@ -175,6 +199,14 @@ internal sealed partial class MainWindow
     /// <summary>Self-test hooks: a settings file that is never written (no tick runs), whether a save is scheduled, and forgetting the schedule.</summary>
     internal void UseSettingsFileForTest(SettingsFile file) => settingsFile = file;
     internal bool SaveScheduledNow => saveSettingsAt is not null;
+    /// <summary>Self-test hook: the start of the constructor on a given settings file (the window then also saves to it).</summary>
+    internal void StartOnFileForTest(SettingsFile file)
+    {
+        settingsFile = file;
+        LoadSettingsAtStart(file);
+    }
+    /// <summary>Self-test hook: the scheduled settings save, at once.</summary>
+    internal void SaveScheduledSettingsForTest() => SaveSettings();
     internal void ClearSaveScheduleForTest() => saveSettingsAt = null;
     internal void UsePatternLibrary(PatternLibrary library)
     {
@@ -231,6 +263,64 @@ internal sealed partial class MainWindow
     internal bool PatternSavePendingNow => patternSavePending;
     /// <summary>Self-test hook: what the window closing does with a change that is still only in memory.</summary>
     internal void FlushPatternSaveForClose() => SavePendingPattern(force: true);
+
+    /// <summary>
+    /// Self-test hooks for the Smooth Reset: the phase and the plan, one step at a fake time, one tick (the step, then the controller input as UpdateInput takes it, through the shared tick wrapper so the bob flush runs;
+    /// <paramref name="stick"/> with <paramref name="turnActive"/> is a deflected turn stick), and what the tick does when the SteamVR dashboard is visible.
+    /// </summary>
+    internal string SmoothResetPhaseForTest => smoothResetPhase.ToString();
+    internal SmoothReturn? SmoothReturnForTest => smoothReturn;
+    internal int FlightMotionKindForTest => flightMotionKind;
+    /// <summary>Self-test hooks for the hand-over: the epoch it waits for, the preview glide the app itself runs (Space Drag 2D, or a 3D drag / flight without the driver's glide) and a running smooth transition (the test steps its calibration).</summary>
+    internal void SetSmoothResetValuesForTest(int speed, int acceleration, int smoothness, int maxSeconds) => (smoothResetSpeed, smoothResetAcceleration, smoothResetSmoothness, smoothResetMaxSeconds) = (speed, acceleration, smoothness, maxSeconds);
+    internal CarryBrake SmoothResetCalibrationCarryForTest => smoothResetCalibrationCarry;
+    internal int SmoothResetHandoverEpochForTest => smoothResetHandoverEpoch;
+    internal bool SmoothResetHandoverForTest => smoothResetHandover;
+    internal bool AppGlideForTest => spaceDragFalling;
+    internal void SetAppGlideForTest(System.Numerics.Vector3 velocity, float yawVelocity, System.Numerics.Vector3 yawPivot, float fallSpeed = 0) =>
+        (spaceDragFalling, dragVelocity, dragYawVelocity, dragYawPivot, verticalSpeed, gravityTick) = (true, velocity, yawVelocity, yawPivot, fallSpeed, AppClock.Ms);
+    internal void StartTransitionForTest(CalibrationSnapshot anchor, System.Numerics.Vector3 movement, int durationMs, long? startedMs = null) => normalTransition = (anchor, movement, startedMs ?? AppClock.Ms, durationMs);
+    internal void StepSmoothResetForTest(long now) => StepSmoothReset(now);
+    internal float FloorRaiseForTest => FloorRaiseNow;
+    internal float ResetRaiseAppliedForTest => resetRaiseApplied;
+    internal float SmoothResetRaiseForTest => smoothResetPose.Height;
+    internal ResetPose SmoothResetPoseForTest => smoothResetPose;
+    internal void SmoothResetInputForTest(long now, DigitalAction action, DigitalAction reset, float stick = 0, bool turnActive = false, bool dashboard = false) =>
+        RunTick(() =>
+        {
+            var visibleBefore = dashboardVisibleSource;
+            if (dashboard) dashboardVisibleSource = () => true; // the band block's pause flag follows the dashboard
+            try
+            {
+                StepDriverLevel(now);
+                StepSmoothReset(now);
+                UpdateSnapRoll();
+                UpdateRubberBand(); // as TickCore runs it (after UpdateAustralian, which a rig's tick leaves out)
+                if (dashboard) // TickCore's dashboard branch: no UpdateInput, the dashboard takes the tick over and Action is cancelled
+                {
+                    if (levelActive && !levelFold) DashboardTakesOverUpright(); // a running Upright turn: dropped, or kept for Rubber Band's own turn
+                    DashboardLandsSmoothReset();
+                    ReleaseRubberBandForDashboard();
+                    CancelAction();
+                    return;
+                }
+                UpdateInput(now, .011f, turnActive, action, reset, stick, turnActive);
+            }
+            finally { dashboardVisibleSource = visibleBefore; }
+        });
+    internal string SystemInfoForTest() => BuildSystemInfo();
+    internal (int Epoch, float FloorLimit, bool NeedsArm) RubberBandArmForTest => (rubberBandEpoch, rubberBandFloorLimit, rubberBandNeedsArm);
+    /// <summary>The next tick arms the band again with a new epoch, where the offset is (a tilt put into the driver model after the start becomes the anchor).</summary>
+    internal void RubberBandRearmForTest() => (rubberBandWritten, rubberBandNeedsArm) = (null, true);
+    internal void DashboardOpenedForTest()
+    {
+        DashboardLandsSmoothReset();
+        CancelAction();
+    }
+
+    internal (System.Numerics.Vector3 Translation, System.Numerics.Quaternion Rotation)? DriverOffsetForTest;
+    internal void BeginTickForTest() => flipWritten = false;
+    internal (System.Numerics.Vector3 Offset, System.Numerics.Vector3? Rotation) DisplayedPoseForTest() { UpdateDisplayedPose(); return (displayedOffset, displayedRotation); }
 
     /// <summary>Opens the Info page on its first topic when no settings file exists yet (the very first start). Independent of driverSetupAttempted.</summary>
     internal void ApplyFirstStart(string settingsPath)

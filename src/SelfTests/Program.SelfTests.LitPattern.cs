@@ -246,10 +246,10 @@ internal static partial class Program
         InterfaceStyle.SetAccent(InterfaceStyle.DefaultAccentRgb);
         int pad = WristMenu.OutlinePad;
         // An option keeps its pattern when it moves to another slot; two options have different patterns.
-        var first = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle"], 4, 1);
-        var second = WristLayout.Create(["Normal", "Circle", "Fly", "SpaceDrag"], 4, 1);
-        var flyHere = WristMenu.RenderButton(TeleportMode.Fly, first, 1, null, true, default);
-        var flyThere = WristMenu.RenderButton(TeleportMode.Fly, second, 2, null, true, default);
+        var first = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle"], 4, 1);
+        var second = WristLayout.Create(["Teleport", "Circle", "Flight", "SpaceDrag"], 4, 1);
+        var flyHere = WristMenu.RenderButton(TeleportMode.Flight, first, 1, null, true, default);
+        var flyThere = WristMenu.RenderButton(TeleportMode.Flight, second, 2, null, true, default);
         var dragLit = WristMenu.RenderButton(TeleportMode.SpaceDrag, first, 0, null, true, default);
         Check(flyHere.SequenceEqual(flyThere), "A lit wrist button keeps its pattern when it is moved to another slot");
         int differing = 0;
@@ -257,13 +257,13 @@ internal static partial class Program
         Check(differing > 800, $"Two lit wrist buttons have different patterns ({differing} pixels differ)");
 
         // The sprite of a lit button equals the button in the panel (toggle and mode).
-        var layout = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", "toggle:IdleBobbing"], 4, 1);
+        var layout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", "toggle:IdleBobbing"], 4, 1);
         var on = new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing), null);
-        var panel = WristMenu.Render(TeleportMode.Fly, layout, null, true, on, drawBackground: false);
+        var panel = WristMenu.Render(TeleportMode.Flight, layout, null, true, on, drawBackground: false);
         bool allEqual = true;
         foreach (int slot in new[] { 1, 3 })
         {
-            var sprite = WristMenu.RenderButton(TeleportMode.Fly, layout, slot, null, true, on);
+            var sprite = WristMenu.RenderButton(TeleportMode.Flight, layout, slot, null, true, on);
             var size = WristMenu.ButtonTextureSize(layout, slot);
             var b = layout.Bounds(slot);
             for (int y = pad + 6; y < size.Height - pad - 6 && allEqual; y++)

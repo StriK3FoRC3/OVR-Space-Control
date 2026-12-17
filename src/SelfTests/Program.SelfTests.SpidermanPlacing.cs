@@ -14,7 +14,7 @@ internal static partial class Program
         var cases = new (string Name, Func<PanelState, PanelRow> Row, PanelState Idle, PanelState Placing, PanelState Placed)[]
         {
             ("Space Drag", state => DashboardPanel.SpaceDragRows(state).First(row => row.Action == DashboardAction.DragWalls), drag, drag with { PlacingWalls = true }, drag with { WallCount = 2 }),
-            ("3D Space Drag", state => DashboardPanel.ModeRows(state).First(row => row.Action == DashboardAction.DragWalls), drag with { Mode = TeleportMode.ControllerTurn }, drag with { Mode = TeleportMode.ControllerTurn, PlacingWalls = true }, drag with { Mode = TeleportMode.ControllerTurn, WallCount = 2 }),
+            ("3D Space Drag", state => DashboardPanel.ModeRows(state).First(row => row.Action == DashboardAction.DragWalls), drag with { Mode = TeleportMode.SpaceDrag3D }, drag with { Mode = TeleportMode.SpaceDrag3D, PlacingWalls = true }, drag with { Mode = TeleportMode.SpaceDrag3D, WallCount = 2 }),
             ("Spiderman", state => DashboardPanel.GimmickRows(state).First(row => row.Action == DashboardAction.SpidermanWalls), spider, spider with { PlacingSpidermanWalls = true }, spider with { SpidermanWallCount = 2 })
         };
         foreach (var (name, rowOf, idle, placing, placed) in cases)

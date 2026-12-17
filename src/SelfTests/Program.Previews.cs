@@ -20,16 +20,16 @@ internal static partial class Program
         window.SavePanelPreview(Path.Combine(folder, "sweep.png"));
         window.SelectMode(TeleportMode.SpaceDrag);
         window.SavePanelPreview(Path.Combine(folder, "space-drag.png"));
-        window.SelectMode(TeleportMode.ControllerTurn);
+        window.SelectMode(TeleportMode.SpaceDrag3D);
         window.SavePanelPreview(Path.Combine(folder, "space-drag-3d.png"));
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         window.SavePanelPreview(Path.Combine(folder, "flight.png"));
-        window.SelectMode(TeleportMode.Normal);
+        window.SelectMode(TeleportMode.Teleport);
         window.SavePanelPreview(Path.Combine(folder, "normal.png"));
         window.SelectMode(TeleportMode.Custom);
         window.SavePanelPreview(Path.Combine(folder, "custom.png"));
         using var settingsPreview = new DashboardPanel();
-        settingsPreview.Render(new PanelState(true, TeleportMode.Normal, CircleControls.Default, "", false, SettingsOpen: true));
+        settingsPreview.Render(new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "", false, SettingsOpen: true));
         settingsPreview.SavePreview(Path.Combine(folder, "settings.png"));
         PreviewTeleportPages(settingsPreview, folder);
         PreviewPatternAnimation(folder);
@@ -52,28 +52,84 @@ internal static partial class Program
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-spiderman-placing.png"));
         settingsPreview.Render(spidermanPage with { SpidermanMode = true, SpidermanWallCount = 4, SpidermanFlipMs = 1250, SpidermanGravityDelayMs = 2500, SpidermanWallWalk = true, SpidermanWalkSpeed = 3.5f, SpidermanLockSticks = false, Status = "Spiderman mode on. Walk to a wall or press Next wall." });
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-spiderman-on.png"));
-        // Direct Walk (the third gimmick): off, and on with other values.
-        var directWalkPage = gimmicksPage with { Gimmick = 2, Status = "Direct Walk off." };
+        // Direct Walk (the fourth gimmick): off, and on with other values.
+        var directWalkPage = gimmicksPage with { Gimmick = Gimmicks.DirectWalkPage, Status = "Direct Walk off." };
         settingsPreview.Render(directWalkPage);
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-direct-walk.png"));
         settingsPreview.Render(directWalkPage with { DirectWalkMode = true, DirectWalkSpeed = 7.5f, DirectWalkTurnMultiplier = 2.25m, DirectWalkLockSticks = false, Status = "Direct Walk on. Left stick walks, right stick turns." });
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-direct-walk-on.png"));
-        // Idle Bobbing (the fourth entry, not a gimmick): off (steppers grey), then on with other values, and with Australian mode on.
-        var bobbingPage = gimmicksPage with { Gimmick = 3, Status = "Idle bobbing off." };
+        // Rubber Band (the third gimmick): the defaults, then other values (3D mode on, the floor off, the biggest multiplier).
+        var rubberBandPage = gimmicksPage with { Gimmick = Gimmicks.RubberBandPage, Status = "Rubber Band off." };
+        settingsPreview.Render(rubberBandPage);
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-rubber-band.png"));
+        settingsPreview.Render(rubberBandPage with { RubberBandSpringiness = 100, RubberBandStrength = 100, RubberBandResistance = 99, RubberBandTurnResistance = 100, RubberBandGravity = 100, RubberBandFloor = false, RubberBandDragSteps = 400, RubberBandAcceleration = 12.75m, RubberBand3D = true, RubberBandReturnRotation = false, Status = "Rubber Band on. You are anchored here." });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-rubber-band-custom.png"));
+        // Snap Roll (the last Gimmicks page, not a gimmick): the defaults, a tracker as the rotation point (named), and Instant rotation (Roll time dimmed).
+        var snapRollPage = gimmicksPage with { Gimmick = Gimmicks.SnapRollPage, Status = "Ready." };
+        settingsPreview.Render(snapRollPage);
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-page.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollDirection = SnapRollDirection.Sideways });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-direction-sideways.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollDirection = SnapRollDirection.Turn });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-direction-turn.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollPivot = DragPivot.FirstTracker + 1, TrackerNames = ["Vive Tracker 3.0 (LHR-0A1B2C3D)", "Tundra Tracker (LHR-9F8E7D6C)"], SnapRollMs = 1250 });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-tracker.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollPivot = DragPivot.LeftController, SnapRollInstant = true });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-instant.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollMs = 120000, SnapRollDelayMs = 250 });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-delay.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollAbsolute = true, SnapRollPivot = DragPivot.FirstTracker + 1 });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-absolute.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollAbsolute = true, SnapRollInstant = true, SnapRollDelayMs = 1500, SnapRollDirection = SnapRollDirection.Sideways });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-absolute-instant-delay.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollAbsolute = true, SnapRollOffsetCm = 80 });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-absolute-offset-80.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollOffsetCm = AppSettings.SnapRollOffsetFloor });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-offset-floor.png"));
+        settingsPreview.Render(snapRollPage with { SnapRollPivot = DragPivot.RightController, SnapRollOffsetCm = 120 });
+        settingsPreview.SavePreview(Path.Combine(folder, "snap-roll-controller-offset-dimmed.png"));
+        // Snap Roll on the wrist: the Roll buttons are usable in every mode and never lit; with a gimmick on they are greyed.
+        var snapRollWrist = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Australian", "toggle:Walls", "toggle:RollForward45", "toggle:RollBack45", "toggle:RollForward90", "toggle:RollBack90"], 4, 2, null);
+        SaveWrist(WristMenu.Render(TeleportMode.Flight, snapRollWrist, null, true, new WristToggleState(0, "Place walls")), snapRollWrist, "snap-roll-wrist-usable.png");
+        SaveWrist(WristMenu.Render(null, snapRollWrist, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Australian), "Place walls", WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.RollForward45) | WristToggleState.Bit(WristToggle.RollBack45) | WristToggleState.Bit(WristToggle.RollForward90) | WristToggleState.Bit(WristToggle.RollBack90))), snapRollWrist, "snap-roll-wrist-greyed.png");
+        // Idle Bobbing (the fifth entry, not a gimmick): off (steppers enabled), then on with other values, and with Australian mode on.
+        var bobbingPage = gimmicksPage with { Gimmick = Gimmicks.BobbingPage, Status = "Idle bobbing off." };
         settingsPreview.Render(bobbingPage);
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-bobbing-off.png"));
-        settingsPreview.Render(bobbingPage with { IdleHoverBobbing = true, HoverBobbingIntensity = 15, BobbingTimeTenths = 25, Status = "Idle bobbing on." });
+        settingsPreview.Render(bobbingPage with { IdleHoverBobbing = true, HoverBobbingIntensity = 1000, BobbingTimeTenths = 1000, Status = "Idle bobbing on." });
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-bobbing-on.png"));
+        // Smooth Reset (the sixth entry, not a gimmick): the defaults, then the override on with the biggest values and no time limit.
+        var smoothResetPage = gimmicksPage with { Gimmick = Gimmicks.SmoothResetPage, Status = "Ready." };
+        settingsPreview.Render(smoothResetPage);
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-smooth-reset.png"));
+        settingsPreview.Render(smoothResetPage with { SmoothResetOnController = true, SmoothResetSpeed = 1000, SmoothResetAcceleration = 50, SmoothResetSmoothness = 100, SmoothResetMaxSeconds = 0 });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-smooth-reset-custom.png"));
+        // Reset Offset (between Smooth Reset and Snap Roll): all Off, then four heights with the second one picked and the biggest value.
+        var resetOffsetPage = gimmicksPage with { Gimmick = Gimmicks.ResetOffsetPage, Status = "Ready." };
+        settingsPreview.Render(resetOffsetPage);
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset.png"));
+        settingsPreview.Render(resetOffsetPage with { ResetOffset1Cm = 150, ResetOffset2Cm = 35, ResetOffset3Cm = 0, ResetOffset4Cm = 1000, ResetOffsetSlot = 2 });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset-set.png"));
+        settingsPreview.Render(resetOffsetPage with { ResetOffset1Cm = -35, ResetOffset2Cm = 150, ResetOffset3Cm = 0, ResetOffset4Cm = -1000, ResetOffsetSlot = 1 });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset-negative.png"));
+        // Advanced: the button lit, the Edit offset chips (slot 2) and the six rows; then the widest values (-1000 cm, -180 degrees); the button also shows on the simple page above.
+        var advancedPage = resetOffsetPage with { ResetOffsetAdvanced = true, ResetOffsetEdit = 2, ResetOffsetSlot = 2, ResetOffset2Cm = 50, ResetOffsetEditValues = new ResetOffsetValues(30, 50, -40, -70, 25, 15) };
+        settingsPreview.Render(advancedPage);
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset-advanced.png"));
+        settingsPreview.Render(advancedPage with { ResetOffsetFromHeadset = true });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset-advanced-headset.png"));
+        settingsPreview.Render(advancedPage with { ResetOffsetEdit = 4, ResetOffsetEditValues = new ResetOffsetValues(-1000, -1000, -1000, -180, -180, -180) });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-reset-offset-advanced-widest.png"));
         // Huge flight speeds still fit their value boxes.
-        settingsPreview.Render(new PanelState(true, TeleportMode.Fly, CircleControls.Default, "", true, FlySpeed: 99999.75m, FlyTopSpeed: 1234567m, BoostSpeed: 2500000000m));
+        settingsPreview.Render(new PanelState(true, TeleportMode.Flight, CircleControls.Default, "", true, FlySpeed: 99999.75m, FlyTopSpeed: 1234567m, BoostSpeed: 2500000000m));
         settingsPreview.SavePreview(Path.Combine(folder, "flight-huge-speeds.png"));
         // 3D Space Drag with the resistance lock on (the main switch off) and off, walls placed; Flight with the headset steering (offsets unavailable) and with Direct flight and 3D Flight on.
-        var drag3D = new PanelState(true, TeleportMode.ControllerTurn, CircleControls.Default, "", true);
+        var drag3D = new PanelState(true, TeleportMode.SpaceDrag3D, CircleControls.Default, "", true);
         settingsPreview.Render(drag3D with { Enabled = false, ResistanceLocked = true });
         settingsPreview.SavePreview(Path.Combine(folder, "space-drag-3d-lock-on.png"));
         settingsPreview.Render(drag3D with { ResistanceLocked = false, WallCount = 4, Bounce = true });
         settingsPreview.SavePreview(Path.Combine(folder, "space-drag-3d-lock-off.png"));
-        var flightPage = new PanelState(true, TeleportMode.Fly, CircleControls.Default, "", true);
+        var flightPage = new PanelState(true, TeleportMode.Flight, CircleControls.Default, "", true);
         settingsPreview.Render(flightPage with { FlyDirection = DragPivot.Headset });
         settingsPreview.SavePreview(Path.Combine(folder, "flight-headset.png"));
         settingsPreview.Render(flightPage with { DirectFlight = true, Flight3D = true, FlyDirection = DragPivot.LeftController });
@@ -85,7 +141,7 @@ internal static partial class Program
         settingsPreview.SavePreview(Path.Combine(folder, "space-drag-australian.png"));
         settingsPreview.Render(new PanelState(true, TeleportMode.SpaceDrag, CircleControls.Default, "Spiderman mode on. You are standing on the wall.", true, GimmicksOpen: true, Gimmick: 1, SpidermanMode: true, SpidermanWallCount: 4));
         settingsPreview.SavePreview(Path.Combine(folder, "space-drag-spiderman.png"));
-        var pickerBase = new PanelState(true, TeleportMode.Normal, CircleControls.Default, "", true, SettingsOpen: true, PlaySpaceCenterColor: 0x00C0A0);
+        var pickerBase = new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "", true, SettingsOpen: true, PlaySpaceCenterColor: 0x00C0A0);
         settingsPreview.Render(pickerBase with { RotationPivot = DragPivot.FirstTracker + 1, TrackerNames = ["Vive Tracker 3.0 (LHR-ABCDEF12)", "Vive Tracker Pro MV (LHR-12345678)"] });
         settingsPreview.SavePreview(Path.Combine(folder, "settings-accent.png"));
         settingsPreview.Render(pickerBase with { CenterColorPickerOpen = true });
@@ -122,7 +178,7 @@ internal static partial class Program
         settingsPreview.Render(pickerBase with { WristSettingsOpen = true, WristMenu = WristMenuHand.Right });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-settings.png"));
         // Right controller on the Flight page (Fly direction) and the Settings page (rotation pivot): one line.
-        settingsPreview.Render(pickerBase with { SettingsOpen = false, Mode = TeleportMode.Fly, FlyDirection = DragPivot.RightController });
+        settingsPreview.Render(pickerBase with { SettingsOpen = false, Mode = TeleportMode.Flight, FlyDirection = DragPivot.RightController });
         settingsPreview.SavePreview(Path.Combine(folder, "flight-right-controller.png"));
         settingsPreview.Render(pickerBase with { RotationPivot = DragPivot.RightController });
         settingsPreview.SavePreview(Path.Combine(folder, "settings-right-controller.png"));
@@ -140,21 +196,21 @@ internal static partial class Program
         var australianWrist = WristLayout.Create(australianSlots, WristLayout.DefaultColumns, WristLayout.DefaultRows, null);
         SaveWrist(WristMenu.Render(null, australianWrist, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Australian), null)), australianWrist, "wrist-menu-australian-on.png");
         // Australian on with the feature toggles placed too: they are greyed (unavailable); the Australian button and Idle bobbing (global) stay usable and lit.
-        var greyed = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:Walls", "toggle:Boundaries", "toggle:Australian"], 4, 2, null);
+        var greyed = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:Walls", "toggle:Boundaries", "toggle:Australian"], 4, 2, null);
         int featureBits = WristToggleState.Bit(WristToggle.FloorBounce) | WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.Boundaries);
         SaveWrist(WristMenu.Render(null, greyed, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Australian) | WristToggleState.Bit(WristToggle.IdleBobbing), "Place walls", featureBits)), greyed, "wrist-menu-australian-toggles-greyed.png");
         // Lit pattern: a wrist menu with several lit buttons (each its own pattern) next to idle ones.
-        var litWrist = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle", "toggle:IdleBobbing", "toggle:Walls", "toggle:Boundaries", "toggle:Australian"], 4, 2, null);
+        var litWrist = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle", "toggle:IdleBobbing", "toggle:Walls", "toggle:Boundaries", "toggle:Australian"], 4, 2, null);
         int litBits = WristToggleState.Bit(WristToggle.IdleBobbing) | WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.Boundaries);
-        SaveWrist(WristMenu.Render(TeleportMode.Fly, litWrist, null, true, new WristToggleState(litBits, null)), litWrist, "wrist-menu-lit-pattern.png");
+        SaveWrist(WristMenu.Render(TeleportMode.Flight, litWrist, null, true, new WristToggleState(litBits, null)), litWrist, "wrist-menu-lit-pattern.png");
         // Spiderman mode on the wrist: its button is lit, Next wall is usable, the other toggles are greyed; off, Next wall is greyed.
-        var spidermanWrist = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:NextWall", null], 4, 2, null);
+        var spidermanWrist = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:NextWall", null], 4, 2, null);
         SaveWrist(WristMenu.Render(null, spidermanWrist, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Spiderman), "Place walls", WristToggleState.Bit(WristToggle.Boundaries))), spidermanWrist, "wrist-menu-spiderman-on.png");
-        SaveWrist(WristMenu.Render(TeleportMode.Fly, spidermanWrist, null, true, new WristToggleState(0, "Place walls", WristToggleState.Bit(WristToggle.NextWall))), spidermanWrist, "wrist-menu-spiderman-off.png");
+        SaveWrist(WristMenu.Render(TeleportMode.Flight, spidermanWrist, null, true, new WristToggleState(0, "Place walls", WristToggleState.Bit(WristToggle.NextWall))), spidermanWrist, "wrist-menu-spiderman-off.png");
         var editorWide = editorBase with { WristColumns = 5, WristRows = 3, WristSlots =
-            ["Fly", "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls",
+            ["Flight", "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls",
              null, "SpaceDrag", "toggle:Boundaries", null, null,
-             "ControllerTurn", null, "toggle:CeilingBounce", null, "Normal"] };
+             "SpaceDrag3D", null, "toggle:CeilingBounce", null, "Teleport"] };
         settingsPreview.Render(editorWide);
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-5x3.png"));
         static Point CellCenter(int cell, int columns, int rows) { var b = DashboardPanel.WristPictureCell(cell, columns, rows); return new Point(b.X + b.Width / 2, b.Y + b.Height / 2); }
@@ -162,26 +218,26 @@ internal static partial class Program
         static Point EdgePoint(int cell, int columns, int rows) { var a = DashboardPanel.WristPictureCell(cell, columns, rows); var b = DashboardPanel.WristPictureCell(cell + 1, columns, rows); return new Point((a.Right + b.Left) / 2, a.Y + a.Height / 2); }
         settingsPreview.Render(editorWide with { WristDrag = new WristDragState("toggle:FloorBounce", -1, CellCenter(2, 5, 3) + new Size(14, 8), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-drag-new.png"));
-        settingsPreview.Render(editorWide with { WristDrag = new WristDragState("Fly", 0, CellCenter(8, 5, 3) + new Size(-10, 6), true) });
+        settingsPreview.Render(editorWide with { WristDrag = new WristDragState("Flight", 0, CellCenter(8, 5, 3) + new Size(-10, 6), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-drag-move.png"));
         string?[] slots6x4 =
-            ["Fly", "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls", null,
+            ["Flight", "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls", null,
              null, "SpaceDrag", "toggle:Boundaries", null, null, null,
-             "ControllerTurn", null, "toggle:CeilingBounce", null, "Normal", "Circle",
+             "SpaceDrag3D", null, "toggle:CeilingBounce", null, "Teleport", "Circle",
              null, null, null, "Sweep", null, "pattern:Pattern 1.json"];
         settingsPreview.Render(editorWide with { WristColumns = 6, WristRows = 4, WristSlots = slots6x4,
             WristDrag = new WristDragState("pattern:Pattern 2.json", 3, new Point(820, 420), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-6x4-drag-off.png"));
         settingsPreview.Render(editorBase with { WristColumns = 1, WristRows = 1, WristSlots = [null] });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-1x1-empty.png"));
-        settingsPreview.Render(editorBase with { WristColumns = 2, WristRows = 1, WristSlots = ["SpaceDrag", "Fly"] });
+        settingsPreview.Render(editorBase with { WristColumns = 2, WristRows = 1, WristSlots = ["SpaceDrag", "Flight"] });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-2x1.png"));
         // Wide buttons: a full 6 x 4 grid with two of them, and a drag held over the line between two cells (both cells light up).
         string? span = WristLayout.SpanMarker;
         string?[] wideSlots6x4 =
-            ["Fly", span, "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls",
+            ["Flight", span, "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls",
              null, "SpaceDrag", "toggle:Boundaries", null, null, span,
-             "ControllerTurn", null, "toggle:CeilingBounce", null, "Normal", "Circle",
+             "SpaceDrag3D", null, "toggle:CeilingBounce", null, "Teleport", "Circle",
              null, null, null, "Sweep", null, "pattern:Pattern 1.json"];
         settingsPreview.Render(editorBase with { WristColumns = 6, WristRows = 4, WristSlots = wideSlots6x4 });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-6x4-wide.png"));
@@ -190,16 +246,16 @@ internal static partial class Program
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-6x4-drag-wide.png"));
         // The biggest grid (10 x 10): a mix of filled cells, one wide button, the rest empty.
         var slots10x10 = new string?[WristLayout.MaxItems];
-        slots10x10[0] = "SpaceDrag"; slots10x10[1] = "ControllerTurn"; slots10x10[2] = "Fly";
+        slots10x10[0] = "SpaceDrag"; slots10x10[1] = "SpaceDrag3D"; slots10x10[2] = "Flight";
         slots10x10[3] = "toggle:IdleBobbing"; slots10x10[4] = span;
-        slots10x10[10] = "Normal"; slots10x10[11] = "Circle"; slots10x10[12] = "Sweep";
+        slots10x10[10] = "Teleport"; slots10x10[11] = "Circle"; slots10x10[12] = "Sweep";
         slots10x10[25] = "toggle:Walls"; slots10x10[37] = "pattern:Pattern 1.json"; slots10x10[55] = "toggle:Boundaries";
         slots10x10[99] = "pattern:Pattern 2.json";
         settingsPreview.Render(editorBase with { WristColumns = 10, WristRows = 10, WristSlots = slots10x10 });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-10x10.png"));
         settingsPreview.Render(editorBase with { WristDrag = new WristDragState("toggle:FloorBounce", -1, EdgePoint(6, 4, 2) - new Size(8, 0), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-drag-wide.png"));
-        settingsPreview.Render(editorBase with { WristColumns = 4, WristRows = 2, WristSlots = ["SpaceDrag", span, "Fly", "Normal", "Circle", "Sweep", null, null],
+        settingsPreview.Render(editorBase with { WristColumns = 4, WristRows = 2, WristSlots = ["SpaceDrag", span, "Flight", "Teleport", "Circle", "Sweep", null, null],
             WristDrag = new WristDragState("SpaceDrag", 0, CellCenter(7, 4, 2), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-drag-wide-single.png"));
         settingsPreview.Render(pickerBase with { Mode = TeleportMode.Custom, SettingsOpen = false, Custom = new CustomEditorState(true, true, false, 3, 1000, Selected: -1) });
@@ -247,13 +303,13 @@ internal static partial class Program
             Offset: new Vector3(-12.34f, -1.23f, -12.34f), HeadRotation: new Vector3(-89.9f, -179.9f, -179.9f), BindingLabels: longLabels);
         settingsPreview.Render(headerState);
         settingsPreview.SavePreview(Path.Combine(folder, "header-live.png"));
-        settingsPreview.Render(headerState with { Mode = TeleportMode.Normal, Turn = new TurnControls(true, 1m) });
+        settingsPreview.Render(headerState with { Mode = TeleportMode.Teleport, Turn = new TurnControls(true, 1m) });
         settingsPreview.SavePreview(Path.Combine(folder, "header-turn.png"));
         // Header with typical one-hand binding names: two lines, and three in Flight Mode.
         var handLabels = new ControllerBindingLabels("Right Hand Joystick", "Left Hand Joystick", "Right Hand Trigger");
         settingsPreview.Render(headerState with { BindingLabels = handLabels });
         settingsPreview.SavePreview(Path.Combine(folder, "header-bindings.png"));
-        settingsPreview.Render(headerState with { Mode = TeleportMode.Fly, BindingLabels = handLabels });
+        settingsPreview.Render(headerState with { Mode = TeleportMode.Flight, BindingLabels = handLabels });
         settingsPreview.SavePreview(Path.Combine(folder, "header-bindings-flight.png"));
         using var guide = new Bitmap(CircleGuide.Size, CircleGuide.Size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         byte[] pixels = CircleGuide.MakeTexture(CircleControls.Default.Points);
@@ -274,20 +330,20 @@ internal static partial class Program
             wrist.Save(Path.Combine(folder, file));
         }
         SaveWrist(WristMenu.Render(TeleportMode.SpaceDrag, WristLayout.All), WristLayout.All, "wrist-menu.png");
-        var subsetGrid = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle"], 2, 2);
-        SaveWrist(WristMenu.Render(TeleportMode.Fly, subsetGrid), subsetGrid, "wrist-menu-subset.png");
+        var subsetGrid = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle"], 2, 2);
+        SaveWrist(WristMenu.Render(TeleportMode.Flight, subsetGrid), subsetGrid, "wrist-menu-subset.png");
         var previewPatterns = new[] { ("Pattern 1.json", "Pattern 1"), ("Corkscrew dive.json", "Corkscrew dive"), ("Very long recorded pattern name.json", "Very long recorded pattern name") };
         var patternGrid = WristLayout.Create(["pattern:Pattern 1.json", null, "pattern:Corkscrew dive.json", "pattern:Very long recorded pattern name.json"], 2, 2, previewPatterns);
         SaveWrist(WristMenu.Render(TeleportMode.Custom, patternGrid, "Corkscrew dive.json"), patternGrid, "wrist-menu-patterns.png");
-        string?[] wideSlots = ["SpaceDrag", "ControllerTurn", "Fly", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce",
-            "Normal", "Circle", "Sweep", null, "toggle:Walls", "toggle:Boundaries", null, null, null, null, null, null];
+        string?[] wideSlots = ["SpaceDrag", "SpaceDrag3D", "Flight", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce",
+            "Teleport", "Circle", "Sweep", null, "toggle:Walls", "toggle:Boundaries", null, null, null, null, null, null];
         var wideGrid = WristLayout.Create(wideSlots, 6, 3);
         SaveWrist(WristMenu.Render(TeleportMode.SpaceDrag, wideGrid, null, true, new WristToggleState(0, "Place walls")), wideGrid, "wrist-menu-wide-off.png");
         SaveWrist(WristMenu.Render(TeleportMode.SpaceDrag, wideGrid, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing) | WristToggleState.Bit(WristToggle.CeilingBounce) | WristToggleState.Bit(WristToggle.Boundaries), "Place walls")), wideGrid, "wrist-menu-wide-on.png");
-        SaveWrist(WristMenu.Render(TeleportMode.Fly, wideGrid, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.FloorBounce), "Cancel")), wideGrid, "wrist-menu-wide-placing.png");
-        var tallGrid = WristLayout.Create(["SpaceDrag", null, "Fly", null, null, null, null, "Normal"], 2, 4);
-        SaveWrist(WristMenu.Render(TeleportMode.Normal, tallGrid), tallGrid, "wrist-menu-tall.png");
-        var spanGrid = WristLayout.Create(["SpaceDrag", span, "Fly", "Normal", null, span, "Circle", "Sweep"], 4, 2);
+        SaveWrist(WristMenu.Render(TeleportMode.Flight, wideGrid, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.FloorBounce), "Cancel")), wideGrid, "wrist-menu-wide-placing.png");
+        var tallGrid = WristLayout.Create(["SpaceDrag", null, "Flight", null, null, null, null, "Teleport"], 2, 4);
+        SaveWrist(WristMenu.Render(TeleportMode.Teleport, tallGrid), tallGrid, "wrist-menu-tall.png");
+        var spanGrid = WristLayout.Create(["SpaceDrag", span, "Flight", "Teleport", null, span, "Circle", "Sweep"], 4, 2);
         SaveWrist(WristMenu.Render(TeleportMode.Custom, spanGrid), spanGrid, "wrist-menu-wide-card.png");
         // A 10 x 10 menu is drawn scaled down to fit the 2048 pixel upload limit.
         var fullGrid = WristLayout.Create(slots10x10, 10, 10, [("Pattern 1.json", "Pattern 1"), ("Pattern 2.json", "Pattern 2")]);
@@ -341,11 +397,11 @@ internal static partial class Program
             }
             return scene;
         }
-        int FlightSlot(WristLayout flightGrid) => Enumerable.Range(0, flightGrid.Entries.Count).First(i => flightGrid.Entries[i].Mode == TeleportMode.Fly && !flightGrid.Entries[i].IsToggle);
+        int FlightSlot(WristLayout flightGrid) => Enumerable.Range(0, flightGrid.Entries.Count).First(i => flightGrid.Entries[i].Mode == TeleportMode.Flight && !flightGrid.Entries[i].IsToggle);
         var darkScene = Color.FromArgb(0x20, 0x24, 0x2C);
         using (var scene = WristScene(WristLayout.All, TeleportMode.SpaceDrag, default, FlightSlot(WristLayout.All), darkScene, 1))
             scene.Save(Path.Combine(folder, "wrist-vr-default.png"));
-        string?[] toggleSlots = ["SpaceDrag", "Fly", "Normal", "Circle", "toggle:IdleBobbing", "toggle:Walls", "toggle:NextWall", "toggle:Boundaries",
+        string?[] toggleSlots = ["SpaceDrag", "Flight", "Teleport", "Circle", "toggle:IdleBobbing", "toggle:Walls", "toggle:NextWall", "toggle:Boundaries",
             "toggle:Australian", span, "toggle:FloorBounce", "toggle:CeilingBounce"];
         var toggleGrid = WristLayout.Create(toggleSlots, 4, 3);
         var toggleState = new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing) | WristToggleState.Bit(WristToggle.Boundaries) | WristToggleState.Bit(WristToggle.FloorBounce), "Place walls", WristToggleState.Bit(WristToggle.FloorBounce));
@@ -383,12 +439,12 @@ internal static partial class Program
         settingsPreview.Render(pickerBase with { WristSettingsOpen = true, WristLayoutOpen = true, WristScroll = 110, WristPatterns = Enumerable.Range(1, 12).Select(i => ($"Pattern {i}.json", i == 4 ? "Very long recorded pattern name" : $"Pattern {i}")).ToArray() });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-scrolled.png"));
         using var wristSettingsPreview = new DashboardPanel();
-        wristSettingsPreview.Render(new PanelState(true, TeleportMode.Normal, CircleControls.Default, "", true, SettingsOpen: true,
+        wristSettingsPreview.Render(new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "", true, SettingsOpen: true,
             DriverRegistered: true, WristMenu: WristMenuHand.Left, WristMenuSizePercent: 120, WristSettingsOpen: true,
-            WristMenuTransparency: 40, WristMenuHideAngle: 45, WristSlots: ["SpaceDrag", "Fly", "Normal", "Circle", "toggle:Walls", null, null, null]));
+            WristMenuTransparency: 40, WristMenuHideAngle: 45, WristSlots: ["SpaceDrag", "Flight", "Teleport", "Circle", "toggle:Walls", null, null, null]));
         wristSettingsPreview.SavePreview(Path.Combine(folder, "settings-wrist.png"));
         // VR pointer hovering "Uninstall driver" (red button, white text).
-        var uninstallState = new PanelState(true, TeleportMode.Normal, CircleControls.Default, "", true, SettingsOpen: true, DriverRegistered: true);
+        var uninstallState = new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "", true, SettingsOpen: true, DriverRegistered: true);
         wristSettingsPreview.Render(uninstallState);
         var uninstallTarget = DashboardPanel.SettingsRows(uninstallState).First(row => row.Label == "Uninstall driver").Tile;
         byte[] hoverPixels = wristSettingsPreview.CopyBgra(new DashboardPointerFrame(new Point(uninstallTarget.X + uninstallTarget.Width / 2, uninstallTarget.Y + uninstallTarget.Height / 2), uninstallTarget, 220));

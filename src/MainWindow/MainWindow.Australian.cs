@@ -174,7 +174,7 @@ internal sealed partial class MainWindow : Form
     private void StartModeGravity(long now)
     {
         if (!IsDragMode || drag.HasValue) return;
-        if (mode == TeleportMode.ControllerTurn && (driverReadyForTests ?? rotationDriver.Ready))
+        if (mode == TeleportMode.SpaceDrag3D && (driverReadyForTests ?? rotationDriver.Ready))
         {
             if (!rotationDriver.Holding) ReleaseSpaceDrag(fromRest: true);
             return;

@@ -323,10 +323,11 @@ internal sealed partial class MainWindow : Form
         bool? own = toggle switch
         {
             WristToggle.IdleBobbing => idleBobbing,
-            WristToggle.FloorBounce => (WristShownMode ?? mode) switch { TeleportMode.SpaceDrag => spaceDragFloorBounce, TeleportMode.ControllerTurn => floorBounce, _ => null },
-            WristToggle.CeilingBounce => (WristShownMode ?? mode) switch { TeleportMode.SpaceDrag => spaceDragCeilingBounce, TeleportMode.ControllerTurn => ceilingBounce, _ => null },
+            WristToggle.FloorBounce => (WristShownMode ?? mode) switch { TeleportMode.SpaceDrag => spaceDragFloorBounce, TeleportMode.SpaceDrag3D => floorBounce, _ => null },
+            WristToggle.CeilingBounce => (WristShownMode ?? mode) switch { TeleportMode.SpaceDrag => spaceDragCeilingBounce, TeleportMode.SpaceDrag3D => ceilingBounce, _ => null },
             WristToggle.Walls => PlacingAnyWalls || walls.Count > 0,
-            WristToggle.NextWall or WristToggle.Upright => false, // buttons: never "on"
+            WristToggle.ResetOffset => resetOffsetSlot != 0, // lit while a slot is picked (the default arm below would light it with Show boundaries)
+            WristToggle.NextWall or WristToggle.Upright or WristToggle.SmoothReset or WristToggle.RollForward45 or WristToggle.RollBack45 or WristToggle.RollForward90 or WristToggle.RollBack90 => false, // buttons: never "on"
             _ => showDragGrids
         };
         return own ?? toggle switch
@@ -341,18 +342,18 @@ internal sealed partial class MainWindow : Form
     {
         if (!wristLayout.HasToggles) return default;
         int on = 0, unavailable = 0;
-        bool gimmick = IsGimmickOn;
-        bool wallsMode = WristShownMode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn;
+        bool gimmick = IsGimmickOn, flipOn = ResetOffsetFlipOn, bandOn = SmoothResetBandOk;
+        bool wallsMode = WristShownMode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D;
         foreach (var (toggle, _, _) in WristMenu.Toggles)
         {
             if (WristToggleOn(toggle)) on |= WristToggleState.Bit(toggle);
             // A gimmick that is on ignores every other toggle: they are shown unavailable and do nothing. "Next wall" works only while Spiderman mode is on
             // (with no gimmick on that only matters when it is on the menu, so the mask stays empty otherwise).
-            if (!Gimmicks.IsUsable(toggle, gimmick, spidermanMode, wallsMode, PlacingAnyWalls) && (gimmick || wristLayout.Entries.Any(entry => entry.Toggle == toggle))) unavailable |= WristToggleState.Bit(toggle);
+            if (!Gimmicks.IsUsable(toggle, gimmick, spidermanMode, wallsMode, PlacingAnyWalls, DashboardPanel.IsTeleportCategory(mode), flipOn, bandOn) && (gimmick || wristLayout.Entries.Any(entry => entry.Toggle == toggle))) unavailable |= WristToggleState.Bit(toggle);
         }
         // "Remove walls" (edit blocked) only shows where the button works; a greyed button shows what it would do in a mode without walls.
         bool editBlocked = GimmickSettling && Gimmicks.IsUsable(WristToggle.Walls, gimmick, spidermanMode, wallsMode, PlacingAnyWalls);
-        return new(on, DashboardPanel.WallButtonText(PlacingAnyWalls, walls.Count, EditingWalls, editBlocked), unavailable);
+        return new(on, DashboardPanel.WallButtonText(PlacingAnyWalls, walls.Count, EditingWalls, editBlocked), unavailable, ResetOffsetLabel);
     }
 
     // Cached so the panel state compares equal between ticks (a fresh array made it re-render 100x per second).
@@ -518,6 +519,12 @@ internal sealed partial class MainWindow : Form
                 WristToggle.Walls => DashboardAction.DragWalls,
                 WristToggle.NextWall => DashboardAction.SpidermanNextWall,
                 WristToggle.Upright => DashboardAction.WristUpright,
+                WristToggle.SmoothReset => DashboardAction.WristSmoothReset,
+                WristToggle.ResetOffset => DashboardAction.WristResetOffset,
+                WristToggle.RollForward45 => DashboardAction.WristRollForward45,
+                WristToggle.RollBack45 => DashboardAction.WristRollBack45,
+                WristToggle.RollForward90 => DashboardAction.WristRollForward90,
+                WristToggle.RollBack90 => DashboardAction.WristRollBack90,
                 _ => DashboardAction.ShowDragGrids
             });
             RefreshPanel();

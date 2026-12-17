@@ -64,7 +64,7 @@ internal static partial class Program
         {
             var state = window.PanelStateNow;
             var drag = DashboardPanel.SpaceDragRows(state with { Mode = TeleportMode.SpaceDrag }).First(row => row.Action == DashboardAction.DragWalls);
-            var turn = DashboardPanel.ModeRows(state with { Mode = TeleportMode.ControllerTurn }).First(row => row.Action == DashboardAction.DragWalls);
+            var turn = DashboardPanel.ModeRows(state with { Mode = TeleportMode.SpaceDrag3D }).First(row => row.Action == DashboardAction.DragWalls);
             var spider = DashboardPanel.GimmickRows(state with { GimmicksOpen = true, Gimmick = 1 }).First(row => row.Action == DashboardAction.SpidermanWalls);
             return [(drag.Label, drag.On, drag.Pending, drag.PendingWord), (turn.Label, turn.On, turn.Pending, turn.PendingWord), (spider.Label, spider.On, spider.Pending, spider.PendingWord), (window.WristToggles().WallsLabel ?? "", window.WristToggleOn(WristToggle.Walls), false, "")];
         }
@@ -330,7 +330,7 @@ internal static partial class Program
 
         // Modes where Space Drag's own placing laser never runs (Teleport, Flight): the Space Drag button and the wrist item edit as Spiderman's placing (its laser runs in any mode),
         // so the Edit walls status is never false; one more press removes all.
-        foreach (var offMode in new[] { TeleportMode.Normal, TeleportMode.Fly })
+        foreach (var offMode in new[] { TeleportMode.Teleport, TeleportMode.Flight })
         {
             using var m = NewWindow(room[..2]);
             m.SelectMode(offMode);
@@ -350,7 +350,7 @@ internal static partial class Program
             DashboardPanel.BindingLines(headerBase with { PlacingSpidermanWalls = true, GimmicksOpen = true, Gimmick = 1 }) is [_, _, "Boost: A"] &&
             DashboardPanel.BindingLines(headerBase with { PlacingWalls = true, EditingWalls = true, WallCount = 2 }).Count == 3 &&
             DashboardPanel.BindingLines(headerBase with { PlacingWalls = true, SettingsOpen = true }).Count == 2;
-        bool flightHeader = DashboardPanel.BindingLines(headerBase with { Mode = TeleportMode.Fly }) is [_, _, "Boost: A"] && DashboardPanel.BindingLines(headerBase with { Mode = TeleportMode.Fly, GimmicksOpen = true }).Count == 2;
+        bool flightHeader = DashboardPanel.BindingLines(headerBase with { Mode = TeleportMode.Flight }) is [_, _, "Boost: A"] && DashboardPanel.BindingLines(headerBase with { Mode = TeleportMode.Flight, GimmicksOpen = true }).Count == 2;
         bool windowHeader = DashboardPanel.BindingLines(f.PanelStateNow with { BindingLabels = labels }).Count == 2;
         f.SetWalls(room[..2]);
         f.Act(DashboardAction.DragWalls);
@@ -365,9 +365,9 @@ internal static partial class Program
         }
 
         // (12) While walls are placed, the tick draws them when the placing code does not: dashboard open, no drag mode, and Flight Mode (placing stays on there, nobody else draws or hides the walls).
-        bool placedDrawn = MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.Fly) && MainWindow.TickDrawsPlacedWalls(true, true, TeleportMode.SpaceDrag) &&
-            MainWindow.TickDrawsPlacedWalls(false, false, TeleportMode.Normal);
-        bool placingDrawsItself = !MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.SpaceDrag) && !MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.ControllerTurn);
+        bool placedDrawn = MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.Flight) && MainWindow.TickDrawsPlacedWalls(true, true, TeleportMode.SpaceDrag) &&
+            MainWindow.TickDrawsPlacedWalls(false, false, TeleportMode.Teleport);
+        bool placingDrawsItself = !MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.SpaceDrag) && !MainWindow.TickDrawsPlacedWalls(false, true, TeleportMode.SpaceDrag3D);
         Check(placedDrawn && placingDrawsItself, "Placed walls: the tick draws them in Flight Mode, with the dashboard open and outside the drag modes, and leaves them to the placing code in Space Drag and Controller turn");
     }
 }

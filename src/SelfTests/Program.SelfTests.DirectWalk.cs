@@ -6,21 +6,21 @@ internal static partial class Program
     private static void TestDirectWalk(SelfTestContext ctx)
     {
         int page = Gimmicks.DirectWalkPage;
-        Check(page == 2 && Gimmicks.All[page].Toggle == WristToggle.DirectWalk && Gimmicks.All[page].Name == "Direct Walk" && Gimmicks.All[page].WristLabel == "Direct walk" &&
+        Check(page == 3 && Gimmicks.All[page].Toggle == WristToggle.DirectWalk && Gimmicks.All[page].Name == "Direct Walk" && Gimmicks.All[page].WristLabel == "Direct walk" &&
             Gimmicks.All[page].StandInMode == TeleportMode.SpaceDrag && Gimmicks.All[page].CannotStart is not null &&
-            Gimmicks.Pages.Length == Gimmicks.All.Length + 1 && Gimmicks.BobbingPage == 3 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" &&
+            Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.BobbingPage == 4 && Gimmicks.SnapRollPage == Gimmicks.Pages.Length - 1 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" &&
             Gimmicks.For(WristToggle.DirectWalk) == Gimmicks.All[page] && Gimmicks.IsUsable(WristToggle.DirectWalk, true, false),
-            "Direct Walk is the third gimmick (after Spiderman Mode), Idle Bobbing is the page after it, and its wrist toggle is a gimmick toggle");
+            "Direct Walk is the fourth gimmick (after Rubber Band), Idle Bobbing is the page after the gimmicks (Snap Roll is the last page), and its wrist toggle is a gimmick toggle");
         Check(WristMenu.Toggles.Any(item => item.Toggle == WristToggle.DirectWalk && item.Label == "Direct walk") &&
             WristEntry.ForToggle(Array.FindIndex(WristMenu.Toggles, item => item.Toggle == WristToggle.DirectWalk)).Key == "toggle:DirectWalk" &&
-            Enum.GetValues<WristToggle>().Last() == WristToggle.Upright && (int)WristToggle.DirectWalk == 8 && (int)WristToggle.NextWall == 7,
+            Enum.GetValues<WristToggle>().Last() == WristToggle.ResetOffset && (int)WristToggle.DirectWalk == 8 && (int)WristToggle.NextWall == 7,
             "Direct Walk is in the wrist menu editor's catalog, saved by name, and was appended to the toggle list");
 
         // Defaults, steppers and lock sticks from the page.
         using var window = new MainWindow(connectOnShow: false);
         window.Act(DashboardAction.Gimmicks);
         window.Act(DashboardAction.GimmickItem + page);
-        bool defaults = window.PanelStateNow is { DirectWalkSpeed: 6f, DirectWalkTurnMultiplier: 1m, DirectWalkLockSticks: true, DirectWalkMode: false, Gimmick: 2 } &&
+        bool defaults = window.PanelStateNow is { DirectWalkSpeed: 6f, DirectWalkTurnMultiplier: 1m, DirectWalkLockSticks: true, DirectWalkMode: false, Gimmick: 3 } &&
             AppSettings.FreshDefaults is { DirectWalkSpeed: 6f, DirectWalkTurnMultiplier: 1m, DirectWalkLockSticks: true };
         window.Act(DashboardAction.DirectWalkSpeedUp);
         window.Act(DashboardAction.DirectWalkTurnUp);
@@ -77,7 +77,7 @@ internal static partial class Program
         var lockTile = TargetOf(shown, DashboardAction.DirectWalkLockSticks);
         var turnUp = TargetOf(shown, DashboardAction.DirectWalkTurnUp);
         bool hits = new[] { DashboardAction.DirectWalkSpeedDown, DashboardAction.DirectWalkSpeedUp, DashboardAction.DirectWalkTurnDown, DashboardAction.DirectWalkTurnUp,
-                DashboardAction.DirectWalkLockSticks, DashboardAction.GimmickItem + 2 }.All(action => ClickCentreGives(shown, action)) &&
+                DashboardAction.DirectWalkLockSticks, DashboardAction.GimmickItem + Gimmicks.DirectWalkPage }.All(action => ClickCentreGives(shown, action)) &&
             DashboardPanel.StepperValueAt(GimmickValuePoint(shown, DashboardAction.DirectWalkSpeedDown), shown) == DashboardAction.DirectWalkSpeedDown &&
             DashboardPanel.StepperValueAt(GimmickValuePoint(shown, DashboardAction.DirectWalkTurnDown), shown) == DashboardAction.DirectWalkTurnDown &&
             DashboardPanel.HitTest(new PointF(lockTile.Right + 70, lockTile.Y + 29), shown) == DashboardAction.None && DashboardPanel.HitTest(new PointF(390, 600), shown) == DashboardAction.None &&
@@ -115,17 +115,17 @@ internal static partial class Program
 
         // On and off: the Action button is ignored while it is on, Reset is not part of that, and turning it off brings the selected mode back.
         using var run = new MainWindow(connectOnShow: false);
-        run.SelectMode(TeleportMode.Fly);
-        bool before = !run.ActionIgnoredNow && !run.DirectWalkSwitchedOn && run.SettingsNow.Mode == TeleportMode.Fly;
+        run.SelectMode(TeleportMode.Flight);
+        bool before = !run.ActionIgnoredNow && !run.DirectWalkSwitchedOn && run.SettingsNow.Mode == TeleportMode.Flight;
         run.Act(DashboardAction.GimmickToggle + page);
         bool on = run.DirectWalkSwitchedOn && run.ActionIgnoredNow && run.IsGimmickOn && run.ActiveGimmick == Gimmicks.All[page] && run.PanelStateNow.DirectWalkMode &&
-            run.SettingsNow.Mode == TeleportMode.Fly && run.PanelStateNow.Mode == TeleportMode.SpaceDrag && !run.ShowDragGridsNow && !run.PageDragNow;
+            run.SettingsNow.Mode == TeleportMode.Flight && run.PanelStateNow.Mode == TeleportMode.SpaceDrag && !run.ShowDragGridsNow && !run.PageDragNow;
         run.Act(DashboardAction.GimmickToggle + page);
-        bool off = !run.DirectWalkSwitchedOn && !run.ActionIgnoredNow && !run.IsGimmickOn && run.PanelStateNow.Mode == TeleportMode.Fly && run.SettingsNow.Mode == TeleportMode.Fly;
+        bool off = !run.DirectWalkSwitchedOn && !run.ActionIgnoredNow && !run.IsGimmickOn && run.PanelStateNow.Mode == TeleportMode.Flight && run.SettingsNow.Mode == TeleportMode.Flight;
         // The page with the gimmick off works like the selected mode (like the Idle Bobbing page): no Space Drag is forced there.
         run.Act(DashboardAction.Gimmicks);
         run.Act(DashboardAction.GimmickItem + page);
-        bool pageLikeMode = !run.PageDragNow && run.PanelStateNow.Mode == TeleportMode.Fly;
+        bool pageLikeMode = !run.PageDragNow && run.PanelStateNow.Mode == TeleportMode.Flight;
         Check(before && on && off && pageLikeMode, "Direct Walk ignores the Action button while it is on, stands in as Space Drag, and turning it off brings the previous mode back; its page leaves the selected mode in charge");
 
         // Review fixes: Direct Walk's gravity is Space Drag's (fresh values, not the Australian setting), an open Custom pattern survives a gimmick, pages come from the registry.

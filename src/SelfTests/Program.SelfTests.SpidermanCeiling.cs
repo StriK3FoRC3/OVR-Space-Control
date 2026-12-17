@@ -244,12 +244,12 @@ internal static partial class Program
         // every 3D drag below 100% brake ran in the yaw-only app fallback, no pitch or roll, until a reset). Without the driver, and in Space Drag, the app's own fall takes over.
         foreach (int gimmick in new[] { 1, 0, 2 }) // Spiderman, Australian, Direct Walk
         {
-            foreach (var (picked, driverAfter, appFalls) in new[] { (TeleportMode.ControllerTurn, true, false), (TeleportMode.ControllerTurn, false, true), (TeleportMode.SpaceDrag, true, true) })
+            foreach (var (picked, driverAfter, appFalls) in new[] { (TeleportMode.SpaceDrag3D, true, false), (TeleportMode.SpaceDrag3D, false, true), (TeleportMode.SpaceDrag, true, true) })
             {
                 using var ended = new MainWindow(connectOnShow: false);
                 ended.AssumeDriverReady(true);
                 ended.SetSpidermanWalls(room);
-                ended.SelectMode(TeleportMode.ControllerTurn);
+                ended.SelectMode(TeleportMode.SpaceDrag3D);
                 ended.Act(DashboardAction.GimmickToggle + gimmick);
                 bool wasOn = ended.ActiveGimmick == Gimmicks.All[gimmick] && ended.PanelStateNow.Mode == TeleportMode.SpaceDrag;
                 ended.SelectMode(picked);

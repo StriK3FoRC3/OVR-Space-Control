@@ -28,13 +28,7 @@ internal sealed partial class DashboardPanel
             new(RowKind.Stepper, Right(1), "Flight direction line", state.FlightDirectionLineCm > 0 ? $"{state.FlightDirectionLineCm} cm" : "Off", DashboardAction.FlightLineDown, DashboardAction.FlightLineUp),
             new(RowKind.Switch, Right(2), "Show play space center", "", DashboardAction.PlaySpaceCenter, On: state.ShowPlaySpaceCenter),
             new(RowKind.Link, Right(3), "Accent color", "Choose color", DashboardAction.PickCenterColor, Swatch: state.PlaySpaceCenterColor),
-            ControllerChoice(Right(4), "Space Drag rotation pivot", state.RotationPivot switch
-            {
-                DragPivot.LeftController => "Left controller",
-                DragPivot.Headset => "Headset",
-                DragPivot.RightController => "Right controller",
-                _ => $"Tracker {(int)state.RotationPivot - (int)DragPivot.FirstTracker + 1}"
-            }, DashboardAction.RotationPivot)
+            ControllerChoice(Right(4), "Space Drag rotation pivot", PivotText(state.RotationPivot), DashboardAction.RotationPivot)
         ];
     }
 

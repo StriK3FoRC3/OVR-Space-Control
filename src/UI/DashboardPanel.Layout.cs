@@ -12,7 +12,7 @@ internal enum RowKind { Stepper, Switch, Choice, Link, Button, Main, IconButton,
 /// A disabled row is drawn dimmed and does not answer. A stepper <see cref="AtMin"/> / <see cref="AtMax"/> has only that one button dimmed and silent (the other still answers). A field shows its <see cref="Value"/> (or <see cref="Placeholder"/> when empty); <see cref="On"/> means it is being typed in. <see cref="LabelReserve"/> keeps that many px left of a stepper's pill free of its label (for an icon button). A Link may show a colour <see cref="Swatch"/> (RGB, -1 = none) left of its chip; an unavailable Switch shows its <see cref="Value"/> (e.g. "Offline") as the word. A <see cref="Pending"/> switch (wall placing) is drawn on with the knob in the middle of a plain orange track and its <see cref="PendingWord"/> ("Cancel"; "Editing" in Edit walls mode, where a press removes all walls). <see cref="PatternKey"/> is the stable key of a lit Switch / Main row's pattern (null = the label), so a row whose label changes with its state keeps one pattern. A Choice row's <see cref="FitWith"/> is the widest option it shares its chip text size with (see ControllerFit): the option is drawn on one line at the size where that one fits.
 /// </summary>
 internal readonly record struct PanelRow(RowKind Kind, Rectangle Tile, string Label, string Value, DashboardAction Action, DashboardAction Up = DashboardAction.None,
-    bool On = false, bool Enabled = true, GlassIcon? Icon = null, int LabelReserve = 0, string Placeholder = "", int Swatch = -1, bool AtMin = false, bool AtMax = false, bool Pending = false, string PendingWord = "Cancel", string? PatternKey = null, string? FitWith = null)
+    bool On = false, bool Enabled = true, GlassIcon? Icon = null, int LabelReserve = 0, string Placeholder = "", int Swatch = -1, bool AtMin = false, bool AtMax = false, bool Pending = false, string PendingWord = "Cancel", string? PatternKey = null, string? FitWith = null, int Chips = 2, int Picked = -1)
 {
     public const int PillHeight = 50, PillInset = 6, ButtonSize = 50;
     /// <summary>The stepper pill (and the choice / link chip): always <see cref="DashboardPanel.ControlWidth"/> wide.</summary>
@@ -26,8 +26,14 @@ internal readonly record struct PanelRow(RowKind Kind, Rectangle Tile, string La
     }
     public Rectangle Minus => new(Pill.X, Pill.Y, ButtonSize, PillHeight);
     public Rectangle Plus => new(Pill.Right - ButtonSize, Pill.Y, ButtonSize, PillHeight);
-    /// <summary>One of the two chips of a Segment row: the left half (0) or the right half (1) of the pill area, 4 px apart.</summary>
-    public Rectangle Chip(int index) => new(Pill.X + index * (Pill.Width / 2 + 2), Pill.Y, Pill.Width / 2 - 2, PillHeight);
+    /// <summary>One of the chips of a Segment row, side by side in the pill area, 4 px apart: with the usual two the left half (0) or the right half (1).</summary>
+    public Rectangle Chip(int index)
+    {
+        int width = (Pill.Width - 4 * (Chips - 1)) / Chips;
+        return new(Pill.X + index * (width + 4), Pill.Y, width, PillHeight);
+    }
+    /// <summary>The picked chip of a Segment row: <see cref="Picked"/>, or with the usual two chips the one <see cref="On"/> says.</summary>
+    public int PickedChip => Picked >= 0 ? Picked : On ? 1 : 0;
     public Rectangle ValueBox => new(Pill.X + ButtonSize, Pill.Y, DashboardPanel.ControlWidth - 2 * ButtonSize, PillHeight);
 }
 
@@ -134,7 +140,7 @@ internal sealed partial class DashboardPanel
                 WarningBadge(g, row.Tile, row.Label);
                 break;
             case RowKind.Segment:
-                SegmentTile(g, row.Tile, row.Label, row.Value, row.On, labelSize);
+                SegmentTile(g, row.Tile, row.Label, row.Value, row.On, labelSize, row.Chips, row.Picked);
                 break;
             case RowKind.Field:
                 FieldTile(g, row.Tile, row.Label, row.Value, row.Placeholder, row.On, labelSize);
@@ -155,12 +161,12 @@ internal sealed partial class DashboardPanel
             }
             else if (row.Kind == RowKind.Segment)
             {
-                for (int i = 0; i < 2; i++)
+                for (int i = 0; i < row.Chips; i++)
                 {
-                    if (!hitDrawn && i != (row.On ? 0 : 1)) continue; // only the chip that is not picked answers (DrawnTargetAt: both); its target is as high as the tile
+                    if (!hitDrawn && i == row.PickedChip) continue; // only a chip that is not picked answers (DrawnTargetAt: all); its target is as high as the tile
                     var chip = row.Chip(i);
                     var other = new Rectangle(chip.X, row.Tile.Y, chip.Width, row.Tile.Height);
-                    if (other.Contains(p)) return (row.Action, other);
+                    if (other.Contains(p)) return (row.Chips > 2 ? row.Action + i : row.Action, other); // more than two chips: the action is the first one's plus the index
                 }
             }
             else if (row.Tile.Contains(p)) return (row.Action, row.Tile);
@@ -170,5 +176,5 @@ internal sealed partial class DashboardPanel
 
     /// <summary>True while a soft glass mode page (Space Drag, 3D Space Drag or Flight Mode) is shown: no Settings, Gimmicks or Info view covers it.</summary>
     private static bool ModePageShown(PanelState state) =>
-        state.Mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn or TeleportMode.Fly && !state.SettingsOpen && !GimmicksShown(state) && !state.InfoOpen;
+        state.Mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D or TeleportMode.Flight && !state.SettingsOpen && !GimmicksShown(state) && !state.InfoOpen;
 }

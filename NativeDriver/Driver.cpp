@@ -59,8 +59,33 @@ struct Channel {volatile LONG server, command, heartbeat, active, displayFrame, 
  // heartbeat is alive, every thumbstick axis (both axes of every device) is forwarded as 0, so the game and all other apps see centered sticks. stickRaw holds, for up to 8 devices, the value the apps would
  // get without the block (stickInvert's negation of x already applied); the app reads its own sticks from there while it holds the lock. device is the tracked device index + 1 (0 = entry unused),
  // x is left/right and y is up/down (-1..1). The driver writes stickRaw between an odd and the next even stickRawSequence.
- volatile LONG stickLockVersion, stickBlock, stickRawSequence; StickRaw stickRaw[8];};
-static_assert(offsetof(Channel,smoothing)==192 && offsetof(Channel,diagVersion)==196 && offsetof(Channel,flipVersion)==376 && offsetof(Channel,stickInvert)==412 && offsetof(Channel,flightVersion)==420 && offsetof(Channel,flightOffsetSequence)==464 && offsetof(Channel,flightFloorAxis)==480 && offsetof(Channel,flightEpoch)==500 && offsetof(Channel,alive)==524 && offsetof(Channel,stickLockVersion)==528 && offsetof(Channel,stickBlock)==532 && offsetof(Channel,stickRawSequence)==536 && offsetof(Channel,stickRaw)==540 && sizeof(Channel)==636,"Channel layout is shared with RotationDriver.cs");
+ volatile LONG stickLockVersion, stickBlock, stickRawSequence; StickRaw stickRaw[8];
+ // Hand-over block (offset 636, flightVersion 3 and up). The app writes handoverAcceleration (m/s^2; above 0 = take over), handoverTurnAcceleration (rad/s^2) and handoverMaxSeconds (0 = 600 s) inside the
+ // same flightSequence pair as a flight update with a NEW flightEpoch. On the next valid headset pose the driver advances all its own motion (glide with spin and gravity, flight, an older carry) to that
+ // pose, sums it into one twist at the seen head, clears the glide and carries the twist on: it brakes it to rest on a smooth curve at those accelerations, on its own clock. What is still to come
+ // is published for the app (carryLeft: translation, carryTurnLeft: rotation vector, both in the frame of the pose offset; carrySecondsLeft; carryVelocity / carrySpin: the twist now at the head),
+ // inside the poseSequence pair with the pose offset. carryEpoch is the flightEpoch it was captured for (0 = never).
+ float handoverAcceleration, handoverTurnAcceleration, handoverMaxSeconds; volatile LONG carryEpoch; float carryLeft[3], carryTurnLeft[3], carrySecondsLeft, carryVelocity[3], carrySpin[3];
+ // Turn block (offset 704, turnVersion 1 and up; Snap Roll; version 2 adds turnPoint at offset 748, 760 bytes in all; version 3 = a JOIN: the same epoch with another turnAngle or turnSeconds, which are then the new totals of that epoch, and the roll carries on from the angle and speed it has to the new total, ending at the new total time on its own clock; no new fields). turnVersion is set by the driver. The app writes turnPivot (device index + 1, 0 = the headset,
+ // 65 = the fixed raw point turnPoint, version 2: no pose is needed for it; the point is read only with pivot 65 and must be finite and within +-100000 m, else the block is ignored), turnAxis (unit, the RAW tracking frame), turnAngle
+ // (radians, the total of this epoch) and turnSeconds (<= 0 = at once) between an odd and the next even turnSequence, with a NEW non-zero turnEpoch for every roll (turnEpoch 0 = no roll). The driver eases the
+ // angle itself (smoothstep on its own clock) and turns `applied` about the pivot's raw position: applied.rotation = applied.rotation * turn, the pivot's seen point stays. It works with every command except 0
+ // and a hold (16 and up) and never waits for them: a block read in such a state (or with a dead app) counts as done. A pivot with no pose of the last 300 ms makes the driver wait, there is no fallback to
+ // the headset. turnAckEpoch / turnAckAngle (the driver's) say what has been applied; they are written inside the poseSequence pair, next to the pose offset.
+ // Version 4 = SET (turnPivot 66, no new fields): turnPoint is read and checked as with 65. On the first pose that sees the epoch (with the roll's may-run rules: app alive, command not 0 and below 16, else the epoch just ends) the driver clears all motion
+ // (glide, spin, gravity, flight, carry, hold, band motion, as a command 0 pose does) and `applied` becomes the turn of turnAngle about turnAxis through turnPoint, started from the IDENTITY (the old offset is dropped), all inside that one pose.
+ // turnSeconds is ignored, the ack is epoch and angle as usual, nothing turns after it, and a changed angle or seconds on the same epoch does nothing.
+ volatile LONG turnVersion, turnSequence, turnEpoch, turnPivot; float turnAxis[3], turnAngle, turnSeconds; volatile LONG turnAckEpoch; float turnAckAngle; float turnPoint[3];
+ // Band block (offset 760, bandVersion 3 and up; Rubber Band; 840 bytes in all). bandVersion is set by the driver. The app writes bandEpoch (0 = band off, a changed epoch = anchor here, now), bandFlags
+ // (bit 0: a hold may rotate, bit 1: the floor is on, bit 2: the turn stays: the band pulls only the position back, the rotation it has now becomes the anchor's and no spin is left, bit 3: the turn is free: no rotational spring,
+ // the spin carries on and only bandTurnDamping slows it (bit 2 wins), bit 4: paused, the band stands still while it is set (the SteamVR dashboard is open)), bandOmega (rad/s, .01..50), bandDamping (total C in 1/s, 0..200, the position's),
+ // bandGravity (m/s^2 along -bandFloorAxis, 0..200), bandFloorAxis (up in the raw tracking frame, length .5..2, needed with gravity or the floor), bandFloorLimit (the head may not sink below this displacement along up, +-100000)
+ // and bandTurnDamping (total C in 1/s, 0..200, the rotation's: the spring's damping in return mode, the spin's slowing in free mode) between an odd and the next even bandSequence; only 768..803 and 812 are read.
+ // With the band on (epoch != 0, the app alive) the hold works as usual but nothing glides after it: a spring pulls `applied` back to the anchor, position (of the head) and rotation, with the released motion carried on.
+ // The floor never bounces and a hold cannot drag the head through it. A block that is torn or has a bad value is ignored (the previous values stay), epoch 0 always counts.
+ // bandAckEpoch / bandState (0 off, 1 held, 2 returning, 3 at rest, 4 paused) are the driver's, written inside the poseSequence pair.
+ volatile LONG bandVersion, bandSequence, bandEpoch, bandFlags; float bandOmega, bandDamping, bandGravity, bandFloorAxis[3], bandFloorLimit; volatile LONG bandAckEpoch, bandState; float bandTurnDamping, bandReserved[6];};
+static_assert(offsetof(Channel,smoothing)==192 && offsetof(Channel,diagVersion)==196 && offsetof(Channel,flipVersion)==376 && offsetof(Channel,stickInvert)==412 && offsetof(Channel,flightVersion)==420 && offsetof(Channel,flightOffsetSequence)==464 && offsetof(Channel,flightFloorAxis)==480 && offsetof(Channel,flightEpoch)==500 && offsetof(Channel,alive)==524 && offsetof(Channel,stickLockVersion)==528 && offsetof(Channel,stickBlock)==532 && offsetof(Channel,stickRawSequence)==536 && offsetof(Channel,stickRaw)==540 && offsetof(Channel,handoverAcceleration)==636 && offsetof(Channel,handoverTurnAcceleration)==640 && offsetof(Channel,handoverMaxSeconds)==644 && offsetof(Channel,carryEpoch)==648 && offsetof(Channel,carryLeft)==652 && offsetof(Channel,carryTurnLeft)==664 && offsetof(Channel,carrySecondsLeft)==676 && offsetof(Channel,carryVelocity)==680 && offsetof(Channel,carrySpin)==692 && offsetof(Channel,turnVersion)==704 && offsetof(Channel,turnSequence)==708 && offsetof(Channel,turnEpoch)==712 && offsetof(Channel,turnPivot)==716 && offsetof(Channel,turnAxis)==720 && offsetof(Channel,turnAngle)==732 && offsetof(Channel,turnSeconds)==736 && offsetof(Channel,turnAckEpoch)==740 && offsetof(Channel,turnAckAngle)==744 && offsetof(Channel,turnPoint)==748 && offsetof(Channel,bandVersion)==760 && offsetof(Channel,bandSequence)==764 && offsetof(Channel,bandEpoch)==768 && offsetof(Channel,bandFlags)==772 && offsetof(Channel,bandOmega)==776 && offsetof(Channel,bandDamping)==780 && offsetof(Channel,bandGravity)==784 && offsetof(Channel,bandFloorAxis)==788 && offsetof(Channel,bandFloorLimit)==800 && offsetof(Channel,bandAckEpoch)==804 && offsetof(Channel,bandState)==808 && offsetof(Channel,bandTurnDamping)==812 && offsetof(Channel,bandReserved)==816 && sizeof(Channel)==840,"Channel layout is shared with RotationDriver.cs");
 HANDLE mapping{};
 Channel* channel{};
 std::mutex poseLock;
@@ -151,12 +176,179 @@ double flightSpeed{}, flightSpin{}, flightFall{}, flightTargetSpeed{}, flightDec
 constexpr double staleFlightMs=250, deadFlightMs=1500, staleFade=8;
 V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 double clampTo(double v,double low,double high){return (std::min)((std::max)(v,low),high);}
+void stepFlight(DWORD now);
+void bandStepToPose(int cmd); // Rubber Band's part of the hand-over capture, in two calls (defined with the band below)
+void bandHandOver(V& velocity,V& spin,bool& floorOn,V& floorNormal,double& floorGap);
+// Smooth Reset's hand-over (see Channel.handoverAcceleration). The twist the space had at the capture pose (v at the seen head, w about it, in the frame of `applied`) is braked to rest on a smooth
+// curve: v(t)=v0*(1-S(t/tau)) with S the smoother step 10x^3-15x^4+6x^5, so the way gone is v0*tau*H(t/tau) with H(x)=x-P(x), P(x)=2.5x^4-3x^5+x^6, H(1)=.5 and a peak deceleration of 1.875|v0|/tau. The
+// translation has up to two parts (the part into a floor stops sooner), the spin one; every part has its own tau. It runs on this driver's clock, whatever the app does.
+struct CarryPart{V velocity{};double seconds{};V reported{};}; // reported: the share of velocity SteamVR was already told about (the flight block's), braked with it
+CarryPart carryParts[2];
+V carrySpinVector{},carrySpinReported{};
+double carrySpinSeconds{},carryElapsed{},carryLast=-1;
+bool carryActive{},glideTaken{}; // glideTaken: the command glide (cmd < 0) was taken into the carry; its block does nothing until the command leaves the glide
+LONG carryEpochNow{};
+constexpr double carrySmootherPeak=1.875,carryDefaultSeconds=600;
+double brakeIntegral(double x){ // H
+ if(!(x>0))return 0;
+ if(x>=1)return .5;
+ const double x4=x*x*x*x;
+ return x-x4*(2.5+x*(-3+x));
+}
+double brakeLeft(double x){return .5-brakeIntegral(x);} // what is still to come, in units of v0*tau
+double brakeSpeed(double x){ // 1-S
+ x=clampTo(x,0,1);
+ return 1-x*x*x*(10+x*(-15+6*x));
+}
+double carryEnd(){return (std::max)((std::max)(carryParts[0].seconds,carryParts[1].seconds),carrySpinSeconds);}
+void clearCarry(){carryParts[0]={};carryParts[1]={};carrySpinVector={};carrySpinReported={};carrySpinSeconds=0;carryElapsed=0;carryActive=false;}
+V carryVelocityNow(){
+ V sum{};
+ if(!carryActive)return sum;
+ for(const CarryPart& part:carryParts)if(part.seconds>0)sum=sum+scaled(part.velocity,brakeSpeed(carryElapsed/part.seconds));
+ return sum;
+}
+V carrySpinNow(){return carryActive && carrySpinSeconds>0 ? scaled(carrySpinVector,brakeSpeed(carryElapsed/carrySpinSeconds)) : V{};}
+// The part of the carry's twist that SteamVR was already told about before the capture (the flight block's); only this is reported while it brakes.
+V carryReportedVelocityNow(){
+ V sum{};
+ if(!carryActive)return sum;
+ for(const CarryPart& part:carryParts)if(part.seconds>0)sum=sum+scaled(part.reported,brakeSpeed(carryElapsed/part.seconds));
+ return sum;
+}
+V carryReportedSpinNow(){return carryActive && carrySpinSeconds>0 ? scaled(carrySpinReported,brakeSpeed(carryElapsed/carrySpinSeconds)) : V{};}
+// Moves `applied` along the carry by the time since the last pose of any device (at most 100 ms). The spin turns the space about the headset, which stays where it is.
+void stepCarry(DWORD now){
+ const double t=flightClock();
+ if(!carryActive){carryLast=t;return;}
+ const double last=carryLast;
+ carryLast=t;
+ const double seconds=clampTo(t-last,0,.1);
+ if(!(seconds>0))return;
+ const double e=carryElapsed,e2=e+seconds;
+ V move{};
+ for(const CarryPart& part:carryParts)if(part.seconds>0)move=move+scaled(part.velocity,part.seconds*(brakeIntegral(e2/part.seconds)-brakeIntegral(e/part.seconds)));
+ applied.translation=applied.translation+move;
+ if(carrySpinSeconds>0 && headTime && now-headTime<=300){
+   const double spin=std::sqrt(dot(carrySpinVector,carrySpinVector));
+   const double angle=spin*carrySpinSeconds*(brakeIntegral(e2/carrySpinSeconds)-brakeIntegral(e/carrySpinSeconds));
+   if(spin>0 && angle!=0){
+     const Q turn=fromVector(scaled(carrySpinVector,angle/spin));
+     const Transform previous=applied;
+     applied.rotation=unit(mul(turn,previous.rotation));
+     applied.translation=previous.translation+rotate(previous.rotation,headset)-rotate(applied.rotation,headset);
+   }
+ }
+ carryElapsed=e2;
+ if(carryElapsed>=carryEnd())carryActive=false;
+}
+double carryTime(V velocity,double acceleration,double cap){
+ const double speed=std::sqrt(dot(velocity,velocity));
+ return speed<1e-3 ? 0 : (std::min)(carrySmootherPeak*speed/acceleration,cap);
+}
+// The hand-over: advances the old motion to this pose, sums all of it at the seen head and starts the carry (steps 1-6 of the design). Called by readFlight before it loads the new update.
+void captureCarry(DWORD now,int cmd,LONG epoch,double acceleration,double turnAcceleration,double maxSeconds){
+ stepCarry(now);
+ stepFlight(now);
+ bandStepToPose(cmd); // the band's share of this pose first (it normally steps last, after this): its velocity and spin below are those at this pose, and no pose of the band's motion is lost at the capture
+ const Q undo=inverse(flipFrame.rotation);
+ const V head=rotate(applied.rotation,headset)+applied.translation;
+ V v{},w{},reportedV{},reportedW{};
+ const V normal{channel->floorX,channel->floorY,channel->floorZ};
+ if(cmd<0 && !glideTaken){
+   v=v+glideVelocity+scaled(normal,gravitySpeed)+cross(angularVelocity,head-(rotate(applied.rotation,rotationPivot)+applied.translation));
+   w=w+angularVelocity;
+ }
+ if(flightMoving){
+   reportedV=reportedV+rotate(undo,flightVelocity);
+   if(flightHasPivot){
+     const V spin=scaled(rotate(undo,flightAxis),flightSpin);
+     reportedV=reportedV+cross(spin,head-(rotate(applied.rotation,flightPivot)+applied.translation));
+     reportedW=reportedW+spin;
+   }
+ }
+ v=v+reportedV;w=w+reportedW;
+ if(carryActive){v=v+carryVelocityNow();w=w+carrySpinNow();reportedV=reportedV+carryReportedVelocityNow();reportedW=reportedW+carryReportedSpinNow();}
+ bool bandFloor=false;V bandNormal{};double bandGap=0;
+ bandHandOver(v,w,bandFloor,bandNormal,bandGap); // Rubber Band on: the band's own motion joins the sum (SteamVR was never told about it: nothing is added to the reported shares), its armed floor goes to the guard below, and the band yields
+ const double accel=(std::max)(acceleration,.01),cap=maxSeconds>0 ? (std::min)(maxSeconds,carryDefaultSeconds) : carryDefaultSeconds;
+ CarryPart parts[2]{{v,carryTime(v,accel,cap),reportedV},{}};
+ // Floor guard: a carry that would sink the head through an active floor stops its way down at the floor instead (harder than the set acceleration).
+ V floorNormal{};double gap=0;bool floorActive=false;
+ if(bandFloor){floorNormal=bandNormal;gap=bandGap;floorActive=true;} // the band's armed floor (the band is on only with command 2: no glide, no flight block)
+ else if(cmd<0 && (channel->bounce || channel->gravity>0)){
+   const double length=std::sqrt(dot(normal,normal));
+   if(length>.5){
+     floorNormal=scaled(normal,1/length);
+     const double height=dot(head,floorNormal)-channel->floorOffset;
+     const double floor=channel->bounce ? channel->bounceOffset : dot(headset,floorNormal)-channel->floorOffset;
+     gap=height-floor;floorActive=true;
+   }
+ }
+ else if(flightFloorOn){
+   floorNormal=rotate(undo,flightFloorAxis);
+   gap=dot(flightTotal,flightFloorAxis)-flightFloorLimit;floorActive=true;
+ }
+ if(floorActive && std::isfinite(gap)){
+   const double along=dot(v,floorNormal);
+   if(along<0 && parts[0].seconds>0 && .5*-along*parts[0].seconds>gap){
+     const V vertical=scaled(floorNormal,along),flat=v-vertical;
+     parts[0]={flat,carryTime(flat,accel,cap)};
+     const V reportedVertical=scaled(floorNormal,dot(reportedV,floorNormal));
+     parts[0].reported=reportedV-reportedVertical;
+     // The downward part travels exactly `gap`: 0.5*speed*seconds. No gap (or less than 0.02 s of it): the speed is scaled down, the time stays at 0.02 s; a gap of 0 or less drops the part.
+     if(gap>0){
+       const double seconds=(std::min)((std::max)(.02,2*gap/-along),cap);
+       const double scale=2*gap/-along<.02 ? 2*gap/.02/-along : 1;
+       parts[1]={scaled(vertical,scale),seconds,scaled(reportedVertical,scale)};
+     }
+   }
+ }
+ const double spinSpeed=std::sqrt(dot(w,w));
+ clearCarry();
+ carryParts[0]=parts[0];carryParts[1]=parts[1];
+ carrySpinVector=w;carrySpinReported=reportedW;
+ carrySpinSeconds=spinSpeed<1e-4 ? 0 : (std::min)(carrySmootherPeak*spinSpeed/(std::max)(turnAcceleration,.01),cap);
+ carryActive=carryEnd()>0;
+ carryEpochNow=epoch;
+ carryLast=flightClock();
+ glideVelocity={};angularVelocity={};previousGlide={};previousSpin={};gravitySpeed=0;
+ glideTaken=cmd<0;
+}
+// What is still to come, written inside the pose offset's sequence pair (so the app reads it with the offset it belongs to): the translation and the rotation vector not yet applied, the seconds
+// left, and the twist now at the head. Zeros once the carry is over; carryEpoch stays.
+void publishCarry(){
+ V left{},turnLeft{},velocity{},spin{};
+ double secondsLeft=0;
+ if(carryActive){
+   for(const CarryPart& part:carryParts)if(part.seconds>0)left=left+scaled(part.velocity,part.seconds*brakeLeft(carryElapsed/part.seconds));
+   if(carrySpinSeconds>0){
+     const double speed=std::sqrt(dot(carrySpinVector,carrySpinVector));
+     if(speed>0)turnLeft=scaled(carrySpinVector,carrySpinSeconds*brakeLeft(carryElapsed/carrySpinSeconds));
+   }
+   velocity=carryVelocityNow();spin=carrySpinNow();
+   secondsLeft=(std::max)(0.0,carryEnd()-carryElapsed);
+ }
+ channel->carryEpoch=carryEpochNow;
+ channel->carryLeft[0]=static_cast<float>(left.x);channel->carryLeft[1]=static_cast<float>(left.y);channel->carryLeft[2]=static_cast<float>(left.z);
+ channel->carryTurnLeft[0]=static_cast<float>(turnLeft.x);channel->carryTurnLeft[1]=static_cast<float>(turnLeft.y);channel->carryTurnLeft[2]=static_cast<float>(turnLeft.z);
+ channel->carrySecondsLeft=static_cast<float>(secondsLeft);
+ channel->carryVelocity[0]=static_cast<float>(velocity.x);channel->carryVelocity[1]=static_cast<float>(velocity.y);channel->carryVelocity[2]=static_cast<float>(velocity.z);
+ channel->carrySpin[0]=static_cast<float>(spin.x);channel->carrySpin[1]=static_cast<float>(spin.y);channel->carrySpin[2]=static_cast<float>(spin.z);
+}
 // Reads what the app asked for (every float is checked and clamped) and whether it counts now: only with a live app and a command that keeps the offset. An app that
 // stops updating does not stop the motion at once: it goes on with the last parameters (its decay included) and fades out when the update is older than 250 ms.
-void readFlight(DWORD now,int cmd){
+// An update with a new epoch and handoverAcceleration above 0 is a hand-over (Channel.handoverAcceleration): it is loaded only on a valid headset pose (`headsetPose`), after the old motion has been
+// advanced to that pose and taken into the carry; on any other pose it stays unread.
+void readFlight(DWORD now,int cmd,bool headsetPose){
+ const bool wasMoving=flightMoving;
  flightMoving=false;
  if(cmd==0 || !appAlive(now)){
-   flightLast=-1;flightSpeed=flightSpin=flightFall=flightRate=0;flightVelocity={};flightSeqSeen=0;flightLoaded=false;return;
+   flightLast=-1;flightSpeed=flightSpin=flightFall=flightRate=0;flightVelocity={};flightSeqSeen=0;flightLoaded=false;
+   clearCarry();carryEpochNow=0;glideTaken=false;
+   // An app that is gone leaves its hand-over fields behind: an old app (never writes them) must not find them. A live app (cmd 0 only) writes them with every update, so it is left alone.
+   if(!appAlive(now)){channel->handoverAcceleration=0;channel->handoverTurnAcceleration=0;channel->handoverMaxSeconds=0;}
+   return;
  }
  LONG seq=channel->flightSequence;
  if(seq!=0 && !(seq&1) && seq!=flightSeqSeen){
@@ -165,9 +357,17 @@ void readFlight(DWORD now,int cmd){
    LONG stamp=channel->flightStamp,pivot=channel->flightPivot,floorOn=channel->flightFloorOn,epoch=channel->flightEpoch;
    float g[4];for(int i=0;i<3;++i)g[i]=channel->flightFloorAxis[i];g[3]=channel->flightFloorLimit;
    float q[5]={channel->flightTargetSpeed,channel->flightDecay,channel->flightTurnDecay,channel->flightFall,channel->flightGravity};
+   float h[3]={channel->handoverAcceleration,channel->handoverTurnAcceleration,channel->handoverMaxSeconds};
    MemoryBarrier();
-   if(seq==channel->flightSequence){
+   const bool handover=(epoch!=flightEpoch || !flightLoaded) && std::isfinite(h[0]) && h[0]>0;
+   if(seq==channel->flightSequence && (!handover || headsetPose)){
      flightSeqSeen=seq;
+     if(handover){
+       flightMoving=wasMoving;
+       captureCarry(now,cmd,epoch,h[0],std::isfinite(h[1]) ? h[1] : 0,std::isfinite(h[2]) ? h[2] : 0);
+       flightMoving=false;
+     }
+     else if(epoch!=flightEpoch || !flightLoaded)clearCarry(); // another kind of motion took over: a carry is not kept under it
      bool valid=true;for(float x:f)valid=valid && std::isfinite(x);
      for(float x:q)valid=valid && std::isfinite(x);
      V velocity=valid ? V{f[0],f[1],f[2]} : V{},axis=valid ? V{f[3],f[4],f[5]} : V{};
@@ -326,6 +526,388 @@ void rewriteDevice(vr::DriverPose_t& p,const Transform& offset,V flightLinear={}
  p.vecWorldFromDriverTranslation[0]=t.x;p.vecWorldFromDriverTranslation[1]=t.y;p.vecWorldFromDriverTranslation[2]=t.z;
 }
 
+// Snap Roll (Channel turn block). State is global so the tests can reset it.
+LONG turnEpochSeen{};
+double turnFrom{}, turnSpeed{}, turnStart{}, turnGoal{}, turnEnd{}; // the running segment (see turnPos): angle and rad/s at its start, the roll clock at its start, the block's angle and seconds (a changed pair = a join)
+double turnApplied{}, turnClock{}, turnLast{}; // angle applied so far for turnEpochSeen; the roll's own clock (seconds of roll: each pose adds at most .1, none while the pivot is gone); flightClock() at the last pose
+bool turnEnded{}; // the epoch met a state where it may not run: no more steps, the ack keeps what was really applied
+bool turnSet{},turnSetPending{}; // the epoch is a SET (turnPivot 66): it acts once, on the first pose that may run it
+void bandTurnSet(); // Rubber Band's part of a SET (defined with the band below)
+void(*turnReadHook)()=nullptr; void(*poseClosingHook)()=nullptr; // test seams: between readTurn's field reads and its recheck; right before the closing poseSequence increment
+double turnRate{}; V turnAxisNow{}, turnPivotNow{}; // what the last step reported for pose prediction: rad/s about the raw axis through the raw pivot (0 = not turning)
+double smoothstep3(double t){t=clampTo(t,0,1);return t*t*(3-2*t);}
+// The segment's angle and speed (rad/s) on the roll clock: from -> goal over turnStart..turnEnd, leaving with speed turnSpeed. With from = speed = start = 0 this is the plain smoothstep.
+double turnPos(double clock){
+ const double span=turnEnd-turnStart;
+ if(span<=0 || clock>=turnEnd)return turnGoal;
+ const double u=clampTo((clock-turnStart)/span,0,1);
+ return turnFrom+(turnGoal-turnFrom)*smoothstep3(u)+turnSpeed*span*u*(1-u)*(1-u);
+}
+double turnSpeedAt(double clock){
+ const double span=turnEnd-turnStart;
+ if(span<=0 || clock>=turnEnd)return 0;
+ const double u=clampTo((clock-turnStart)/span,0,1);
+ return (turnGoal-turnFrom)*6*u*(1-u)/span+turnSpeed*(1-u)*(1-3*u);
+}
+// Reads the block like readFlip does: false when the read is not consistent (nothing happens this pose).
+constexpr LONG turnPointPivot=65; // turnPivot: the fixed raw point turnPoint
+constexpr LONG turnSetPivot=66; // turnPivot (turnVersion 4): SET, the offset becomes the turn about the fixed raw point turnPoint, from the identity
+constexpr float maxTurnPoint=100000;
+bool readTurn(LONG& epoch,LONG& pivot,V& axis,double& angle,double& seconds,V& point){
+ LONG seq=channel->turnSequence;
+ if(seq==0 || (seq&1))return false;
+ MemoryBarrier();
+ epoch=channel->turnEpoch;pivot=channel->turnPivot;
+ float a[3]={channel->turnAxis[0],channel->turnAxis[1],channel->turnAxis[2]},ang=channel->turnAngle,sec=channel->turnSeconds;
+ float pt[3]={channel->turnPoint[0],channel->turnPoint[1],channel->turnPoint[2]};
+ if(turnReadHook)turnReadHook();
+ MemoryBarrier();
+ if(seq!=channel->turnSequence)return false;
+ bool valid=true;for(float x:a)valid=valid && std::isfinite(x);
+ valid=valid && std::isfinite(ang) && std::isfinite(sec);
+ if(pivot==turnPointPivot || pivot==turnSetPivot){for(float x:pt)valid=valid && std::isfinite(x) && std::abs(x)<=maxTurnPoint;} // the point only counts with its own pivots
+ if(!valid)return false;
+ point=pivot==turnPointPivot || pivot==turnSetPivot ? V{pt[0],pt[1],pt[2]} : V{};
+ V v{a[0],a[1],a[2]};const double length=std::sqrt(dot(v,v));
+ if(epoch!=0 && length<=.5)return false;
+ axis=length>.5 ? scaled(v,1/length) : V{};angle=ang;seconds=sec;
+ return true;
+}
+// SET (turnVersion 4): all motion stops as a command 0 pose stops it (glide, spin, gravity speed, flight and its fall, the carry, the hold, the band's motion), and `applied` is the turn of `angle` about `axis`
+// through the raw `point` from the IDENTITY: seen = rotate(q,raw)+point-rotate(q,point). The flight block that is written now is taken as read (a new update starts it again) and its stamp is dropped.
+void applyTurnSet(V axis,double angle,V point){
+ previousGlide={};previousSpin={};heldDevice=-1;suppress=false;glideVelocity={};angularVelocity={};gravitySpeed=0;flightTotal={};
+ flightLast=-1;flightSpeed=flightSpin=flightFall=flightRate=0;flightGravity=0;flightVelocity={};flightHasPivot=false;flightMoving=false;flightStamp=0;flightLoaded=false;
+ {const LONG seq=channel->flightSequence;flightSeqSeen=(seq&1) ? 0 : seq;}
+ clearCarry();carryEpochNow=0;glideTaken=false;
+ const double half=angle*.5,s=std::sin(half);
+ const Q q=unit(Q{std::cos(half),axis.x*s,axis.y*s,axis.z*s});
+ applied.rotation=q;
+ applied.translation=point-rotate(q,point);
+ turnApplied=angle;turnRate=0;
+ bandTurnSet();
+}
+// One pose's share of the roll (see the Channel comment). Runs after the hold block, before the offset is published.
+void stepTurn(DWORD now){
+ turnRate=0;
+ LONG epoch{},pivot{};V axis{},point{};double angle{},seconds{};
+ if(!readTurn(epoch,pivot,axis,angle,seconds,point))return;
+ if(epoch==0){turnEpochSeen=0;turnApplied=0;turnEnded=false;turnSet=turnSetPending=false;turnFrom=turnSpeed=turnStart=turnGoal=turnEnd=0;return;}
+ const double t=flightClock();
+ if(epoch!=turnEpochSeen){turnEpochSeen=epoch;turnApplied=0;turnClock=0;turnLast=t;turnEnded=false;turnFrom=0;turnSpeed=0;turnStart=0;turnGoal=angle;turnEnd=seconds;turnSet=pivot==turnSetPivot;turnSetPending=turnSet;}
+ else if(!turnSet && (angle!=turnGoal || seconds!=turnEnd)){ // a join (turnVersion 3): the totals of this epoch changed; carry on from the angle and speed it has
+   turnSpeed=turnSpeedAt(turnClock);turnFrom=turnApplied;turnStart=turnClock;turnGoal=angle;turnEnd=seconds;
+ }
+ // The command is read again: the app writes it before the block, and process() read it before this block may have landed.
+ MemoryBarrier();
+ const int cmd=channel->command;
+ if(!appAlive(now) || cmd==0 || cmd>=16){turnEnded=true;turnSetPending=false;return;} // never later: a roll that may not run now is over, and the ack keeps the angle really applied
+ if(turnSet){ // SET: once, in this very pose; a later pose, or a changed angle or seconds on the same epoch, does nothing
+   if(turnSetPending && !turnEnded){turnSetPending=false;applyTurnSet(axis,angle,point);}
+   return;
+ }
+ if(turnEnded)return;
+ const double dt=clampTo(t-turnLast,0,.1);turnLast=t;
+ V pivotRaw{};
+ const int device=pivot>=1 && pivot<=64 ? static_cast<int>(pivot)-1 : -1; // no signed overflow for LONG_MIN
+ if(pivot==turnPointPivot){
+   pivotRaw=point; // a fixed raw point: no pose needed
+ }else if(pivot==0){
+   if(!headTime || now-headTime>300)return;
+   pivotRaw=headset;
+ }else{
+   if(device<0 || !rawPositionTimes[device] || now-rawPositionTimes[device]>300)return;
+   pivotRaw=rawPositions[device];
+ }
+ turnClock+=dt; // a pose gap or a missing pivot stretches the roll instead of releasing the missed share at once
+ if(seconds>0)turnClock=std::min(turnClock,turnEnd); // capped: a join after the finish gets its full added time
+ const double wanted=turnPos(turnClock);
+ const double delta=wanted-turnApplied;
+ if(std::abs(delta)<=1e-7)return;
+ const Q old=applied.rotation;
+ const double half=delta*.5,s=std::sin(half);
+ const Q q{std::cos(half),axis.x*s,axis.y*s,axis.z*s};
+ const Q next=unit(mul(old,q));
+ const V oldT=applied.translation;
+ const V newT=oldT+rotate(old,pivotRaw)-rotate(next,pivotRaw);
+ // The glide's spin pivots are raw points: move them so the point they mean in the seen space stays.
+ const Q back=inverse(next);
+ rotationPivot=rotate(back,rotate(old,rotationPivot)+oldT-newT);
+ previousPivot=rotate(back,rotate(old,previousPivot)+oldT-newT);
+ applied.rotation=next;applied.translation=newT;turnApplied=wanted;
+ if(seconds>0 && turnClock<turnEnd){turnRate=turnSpeedAt(turnClock);turnAxisNow=axis;turnPivotNow=pivotRaw;}
+}
+
+// Rubber Band (Channel band block, see the comment there). State is global so the tests can reset it with resetBand(). Everything here is behind bandOn: with the band off the offset paths above are untouched.
+// The band works on `applied` only. A seen-frame (left) turn is mul(turn, rotation), as in coastRotation: E = mul(R, inverse(Ra)), R1 = mul(fromVector(e1), Ra).
+constexpr LONG bandRotateFlag=1,bandFloorFlag=2,bandKeepTurnFlag=4,bandFreeTurnFlag=8,bandPauseFlag=16; // bit 2: the turn the user made stays (no spin), bit 3: free turn (the spin carries on, slowed by turnDamping only), bit 4: paused (the dashboard is open)
+constexpr double bandFloorTolerance=.005; // the floor arms from this far below the limit (the limit is a float made from other floats), and then the head is put on the limit
+struct BandParams{LONG epoch{},flags{};double omega{},damping{},gravity{},limit{};V up{};double turnDamping{};};
+BandParams bandNow; // the last valid block (epoch 0 = off); never default or zero parameters while the epoch is not 0
+bool bandOn{}; // the app is alive and the last valid epoch is not 0 (set by readBand once per pose)
+Transform bandAnchor,bandWritten; // the pose the band pulls back to; the last transform the band itself wrote to `applied`
+V bandVelocity{},bandE{},bandERate{},bandCaptureSpin{}; // the head's seen velocity; the rotation-vector error and its rate (the band's own continuous state, may pass pi); the hold's spin at its release
+bool bandCapture{},bandFloorArmed{},bandFreeSeen{}; // bandFreeSeen: the last step ran in free turn mode
+LONG bandSeqAtDeath{}; // the band sequence at the last pose the app was dead: a block with this sequence was left by an app that is gone
+LONG bandYieldEpoch{}; // the epoch of the block that yielded to a hand-over (Smooth Reset): bandOn stays false while the block has this epoch; readBand forgets it when the epoch changes (0 and a dead app included)
+double bandLast=-1;LONG bandEpochSeen{};int bandStateNow{}; // flightClock() at the last step; the epoch anchored for; 0 off, 1 held, 2 returning, 3 at rest, 4 paused
+void(*bandReadHook)()=nullptr; // test seam: between readBand's field reads and its recheck
+void resetBand(){bandNow={};bandOn=false;bandAnchor={};bandWritten={};bandVelocity={};bandE={};bandERate={};bandCaptureSpin={};bandCapture=false;bandFloorArmed=false;bandFreeSeen=false;bandLast=-1;bandEpochSeen=0;bandStateNow=0;bandSeqAtDeath=0;bandYieldEpoch=0;bandReadHook=nullptr;}
+void clearBandMotion(){bandVelocity={};bandE={};bandERate={};bandCapture=false;}
+void bandTurnSet(){ // a SET: the band's motion is over and, with the band on, it holds the new offset as its anchor (the same pose: it must not pull back to the old one)
+ clearBandMotion();
+ if(bandOn){bandAnchor=applied;bandWritten=applied;bandFloorArmed=false;bandFreeSeen=false;}
+}
+double bandNorm(V a){return std::sqrt(dot(a,a));}
+bool bandFinite(V a){return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z);}
+bool bandSame(const Transform& a,const Transform& b){
+ return a.rotation.w==b.rotation.w && a.rotation.x==b.rotation.x && a.rotation.y==b.rotation.y && a.rotation.z==b.rotation.z &&
+   a.translation.x==b.translation.x && a.translation.y==b.translation.y && a.translation.z==b.translation.z;
+}
+// The exact step of x'' + C x' + omega^2 x = 0 (x1 = a x0 + b v0, v1 = c x0 + d v0), the same law as Core/RubberBand.cs Transition, with the same relative critical band.
+struct BandStep{double a,b,c,d;};
+BandStep bandTransition(double omega,double damping,double dt){
+ const double alpha=damping/2,w2=omega*omega,disc=alpha*alpha-w2,band=1e-6*w2;
+ if(disc<-band){
+   const double wd=std::sqrt(-disc),e=std::exp(-alpha*dt),s=std::sin(wd*dt),c=std::cos(wd*dt);
+   return {e*(c+alpha/wd*s),e*s/wd,-e*w2/wd*s,e*(c-alpha/wd*s)};
+ }
+ if(disc<=band){
+   const double e=std::exp(-alpha*dt);
+   return {e*(1+alpha*dt),e*dt,-e*alpha*alpha*dt,e*(1-alpha*dt)};
+ }
+ const double root=std::sqrt(disc),r1=-alpha+root,r2=-alpha-root,e1=std::exp(r1*dt),e2=std::exp(r2*dt),gap=r1-r2;
+ return {(r1*e2-r2*e1)/gap,(e1-e2)/gap,r1*r2*(e2-e1)/gap,(r1*e1-r2*e2)/gap};
+}
+// Reads the band block once per pose, like readTurn: a torn read keeps the previous values, epoch 0 always means off, and a block with any bad value is ignored as a whole.
+void readBand(DWORD now){
+ const bool alive=appAlive(now);
+ if(!alive){ // a dead app's block is forgotten: an app that comes back only gets a band it writes itself (a new write changes the sequence), never one a crashed app left behind
+   bandNow={};bandSeqAtDeath=channel->bandSequence;
+   bandYieldEpoch=0;
+   bandOn=false;
+   return;
+ }
+ const LONG seq=channel->bandSequence;
+ if(seq!=0 && !(seq&1) && seq!=bandSeqAtDeath){
+   MemoryBarrier();
+   const LONG epoch=channel->bandEpoch,flags=channel->bandFlags;
+   const float omega=channel->bandOmega,damping=channel->bandDamping,gravity=channel->bandGravity,limit=channel->bandFloorLimit,turnDamping=channel->bandTurnDamping;
+   const float axis[3]={channel->bandFloorAxis[0],channel->bandFloorAxis[1],channel->bandFloorAxis[2]};
+   if(bandReadHook)bandReadHook();
+   MemoryBarrier();
+   if(seq==channel->bandSequence){
+     if(epoch==0)bandNow.epoch=0;
+     else{
+       bool valid=std::isfinite(omega) && std::isfinite(damping) && std::isfinite(gravity) && std::isfinite(limit) && std::isfinite(turnDamping);
+       for(float x:axis)valid=valid && std::isfinite(x);
+       valid=valid && omega>=.01f && omega<=50.f && damping>=0.f && damping<=200.f && turnDamping>=0.f && turnDamping<=200.f && gravity>=0.f && gravity<=200.f && std::abs(limit)<=100000.f;
+       const V up{axis[0],axis[1],axis[2]};
+       const double length=valid ? std::sqrt(dot(up,up)) : 0;
+       const bool usable=length>=.5 && length<=2;
+       if(valid && (gravity>0.f || (flags&bandFloorFlag)) && !usable)valid=false; // the axis is needed for gravity and for the floor
+       if(valid){
+         const BandParams next{epoch,flags,omega,damping,gravity,limit,usable ? scaled(up,1/length) : V{},turnDamping};
+         // the same epoch with another floor limit, axis or floor flag: the floor arms again where the head is (a changed limit must never move the head by the difference in one pose)
+         if(next.epoch==bandNow.epoch && (next.limit!=bandNow.limit || (next.flags&bandFloorFlag)!=(bandNow.flags&bandFloorFlag) || next.up.x!=bandNow.up.x || next.up.y!=bandNow.up.y || next.up.z!=bandNow.up.z))bandFloorArmed=false;
+         bandNow=next;
+       }
+     }
+   }
+ }
+ if(bandNow.epoch!=bandYieldEpoch)bandYieldEpoch=0; // another epoch (0 too): the yield is over
+ bandOn=alive && bandNow.epoch!=0 && bandNow.epoch!=bandYieldEpoch;
+}
+// Smooth Reset's hand-over capture (called by captureCarry, on a valid headset pose): the band first steps to this pose (bandStepToPose; the pose's own stepBand comes after the capture and finds the band yielded).
+void stepBand(double clockNow,int cmd,bool validHeadsetPose);
+void bandStepToPose(int cmd){
+ if(bandOn)stepBand(flightClock(),cmd,true);
+}
+// The second part: while the band is returning (state 2, its block anchored) its head velocity joins `velocity` and its spin `spin`, both in the frame of `applied` like the glide's.
+// The spin is the world-frame angular velocity of the band's rotation R = mul(fromVector(bandE), anchor rotation), from a 1 ms step of bandE / bandERate (the rate is not the spin when bandE is large); not finite = 0, at most 50 rad/s,
+// and 0 with the keep-turn flag. Then the band yields in this very pose, whatever its state: bandOn is false while the block has this epoch (stepBand clears the band's motion), so the band never fights the carry or the flight.
+V bandWorldSpin(V e,V rate,Q Ra){ // the spin of the rotation R = mul(fromVector(e), Ra) moving at `rate` (a 1 ms step); not finite = 0, at most 50 rad/s
+ const Q R0=unit(mul(fromVector(e),Ra)),R1=unit(mul(fromVector(e+scaled(rate,1e-3)),Ra));
+ V w=scaled(angularStep(unit(mul(R1,inverse(R0)))),1e3);
+ const double speed=bandNorm(w);
+ if(!bandFinite(w) || !std::isfinite(speed))return V{};
+ return speed>50 ? scaled(w,50/speed) : w;
+}
+void bandHandOver(V& velocity,V& spin,bool& floorOn,V& floorNormal,double& floorGap){
+ if(!bandOn)return;
+ if((bandNow.flags&bandFloorFlag) && bandFloorArmed && bandNow.epoch==bandEpochSeen){ // the armed floor goes to the carry's floor guard (the band yields below): the gap is what stepBand compares, the head's displacement along the axis minus the limit
+   const V head=rotate(applied.rotation,headset)+applied.translation;
+   floorNormal=bandNow.up;floorGap=dot(head-headset,bandNow.up)-bandNow.limit;floorOn=true;
+ }
+ if(bandStateNow==2 && bandNow.epoch==bandEpochSeen && bandFinite(bandVelocity)){
+   velocity=velocity+bandVelocity;
+   if(!(bandNow.flags&bandKeepTurnFlag))spin=spin+bandWorldSpin(bandE,bandERate,bandAnchor.rotation); // also the free turn's spin (bandE is 0 there)
+ }
+ bandYieldEpoch=bandNow.epoch;
+ bandOn=false;
+}
+// The hold's release: the first command < 16 pose after a hold, before the glide state is cleared. The head's seen velocity and the hold's spin carry on in the band.
+void captureBandRelease(int cmd,DWORD now,double clockNow){
+ if(heldDevice<0)return;
+ if(cmd==3)bandFloorArmed=false; // a cancel puts the offset from before the hold back: the floor arms again from there. A normal release keeps the floor armed
+ bandVelocity={};bandCaptureSpin={};
+ if(cmd!=3 && clockNow-handSample<=.12){ // a cancel (3) keeps no motion
+   const V w=angularVelocity;
+   V velocity=glideVelocity;
+   if(headTime && now-headTime<=300)velocity=velocity+cross(w,rotate(applied.rotation,headset-rotationPivot));
+   if(bandFinite(w) && bandFinite(velocity)){bandCaptureSpin=w;bandVelocity=velocity;}
+ }
+ bandCapture=true; // stepBand converts the spin once `applied` is final for this pose
+}
+// The rotation `cur` has becomes the anchor's, with the anchor's head point (for the head h) kept; returns the anchor's rotation.
+Q bandAdoptRotation(const Transform& cur,V h){
+ Q Ra=bandAnchor.rotation;
+ if(cur.rotation.w!=Ra.w || cur.rotation.x!=Ra.x || cur.rotation.y!=Ra.y || cur.rotation.z!=Ra.z){
+   const V Ha=rotate(Ra,h)+bandAnchor.translation;
+   Ra=cur.rotation;bandAnchor.rotation=Ra;bandAnchor.translation=Ha-rotate(Ra,h);
+ }
+ return Ra;
+}
+// One pose's share of the band (see the Channel comment). Runs after stepTurn, before the offset is published, on every pose; integrates only on a valid headset pose.
+void stepBand(double clockNow,int cmd,bool validHeadsetPose){
+ if(!bandOn){
+   clearBandMotion();bandStateNow=0;bandLast=-1;bandEpochSeen=0;bandFloorArmed=false;bandFreeSeen=false;
+   return;
+ }
+ if(cmd==0){ // `applied` was just cleared: the band rests at the identity, nothing is integrated
+   bandAnchor={};bandWritten={};bandEpochSeen=bandNow.epoch;clearBandMotion();bandLast=-1;bandFloorArmed=false;bandFreeSeen=false;bandStateNow=3;
+   return;
+ }
+ if(bandNow.epoch!=bandEpochSeen){ // a new epoch: anchor here, now (after every other block of this pose)
+   bandAnchor=applied;bandWritten=applied;bandEpochSeen=bandNow.epoch;clearBandMotion();bandFloorArmed=false;bandFreeSeen=false;bandStateNow=2;
+ }
+ if(cmd>=16){
+   bandStateNow=1;bandLast=clockNow;
+   if((bandNow.flags&bandFloorFlag) && headTime){ // a drag cannot go through the floor: after the hold's move of this pose the head is lifted back onto the limit (the hold is incremental, so moving up works at once)
+     const double height=dot(rotate(applied.rotation,headset)+applied.translation-headset,bandNow.up);
+     if(!bandFloorArmed && height>=bandNow.limit-bandFloorTolerance)bandFloorArmed=true;
+     if(bandFloorArmed && height<bandNow.limit)applied.translation=applied.translation+scaled(bandNow.up,bandNow.limit-height);
+   }
+   return;
+ }
+ if(bandNow.flags&bandPauseFlag){ // the dashboard is open: stand still in this very pose (any device's), keep the anchor, the epoch and the armed floor; the first step after it wakes from speed 0
+   // the last step was a free turn's: the anchor's rotation is one step older than the offset's, so adopt it now (a switch to return mode during the pause must not turn that step back)
+   if(bandFreeSeen)bandAdoptRotation(applied,headset);
+   clearBandMotion();bandLast=-1;bandWritten=applied;bandFreeSeen=false;bandStateNow=4;
+   return;
+ }
+ if(bandStateNow==4)bandStateNow=2; // the pause is over: it pulls again (never straight to "at rest")
+ if(!validHeadsetPose)return;
+ const double dt=bandLast<0 ? 0 : clampTo(clockNow-bandLast,0,.1);
+ const bool wake=bandLast<0;
+ bandLast=clockNow;
+ const V h=headset;
+ Q Ra=bandAnchor.rotation;
+ const V Ha=rotate(Ra,h)+bandAnchor.translation;
+ const Transform cur=applied;
+ const bool keepTurn=(bandNow.flags&bandKeepTurnFlag)!=0;
+ const bool freeTurn=!keepTurn && (bandNow.flags&bandFreeTurnFlag)!=0; // the turn is free: no spring on the rotation, the spin carries on
+ const bool toFree=freeTurn && !bandFreeSeen && !bandCapture; // from return mode: the spin goes on without a jump
+ const V carriedSpin=toFree ? bandWorldSpin(bandE,bandERate,Ra) : V{};
+ if(keepTurn || freeTurn || bandFreeSeen){ // the rotation `applied` has now becomes the anchor's, with this pose's anchor head point kept: only the position is pulled back, the turn left is the spin (free) or nothing (keep). Free -> return does it once more, so nothing turns back
+   Ra=bandAdoptRotation(cur,h);
+   bandE={};
+   if(toFree)bandERate=carriedSpin;
+ }
+ bandFreeSeen=freeTurn;
+ if(keepTurn)bandCaptureSpin={};
+ const V p=(rotate(cur.rotation,h)+cur.translation)-Ha; // from `applied` on every step: real head walking is absorbed
+ const bool moved=!bandSame(cur,bandWritten);
+ if(bandCapture){
+   if(freeTurn){bandE={};bandERate=bandCaptureSpin;} // the release keeps the hold's spin
+   else{
+     const Q E=unit(mul(cur.rotation,inverse(Ra)));
+     bandE=angularStep(E);
+     if(bandNorm(bandE)>3.14159265358979-.05)bandERate=bandCaptureSpin;
+     else bandERate=scaled(angularStep(unit(mul(fromVector(scaled(bandCaptureSpin,1e-3)),E)))-bandE,1e3);
+   }
+   const double rate=bandNorm(bandERate);
+   if(!(rate<=50))bandERate=std::isfinite(rate) ? scaled(bandERate,50/rate) : V{};
+   bandCapture=false;bandStateNow=2;
+ }else if(wake || moved){
+   bandE=angularStep(unit(mul(cur.rotation,inverse(Ra))));
+   if(moved){bandVelocity={};bandERate={};bandStateNow=2;} // something else moved the offset: start from there
+ }
+ if(keepTurn){bandE={};bandERate={};} // the rotation error is zero by the adoption above
+ else if(freeTurn)bandE={}; // the spin is all there is (bandERate: left turn in the frame of `applied`)
+ const V up=bandNow.up;
+ const bool floorOn=(bandNow.flags&bandFloorFlag)!=0;
+ const double omega=bandNow.omega,omega2=omega*omega,damping=bandNow.damping,gravity=bandNow.gravity,limit=bandNow.limit;
+ // The floor arms on where the head is NOW (before the rest check and the step), so gravity works after a Reset and a fall that crosses the limit on its first step is caught. Below the limit it stays unarmed: no snap.
+ if(floorOn && !bandFloorArmed && dot(Ha+p-h,up)>=limit-bandFloorTolerance)bandFloorArmed=true;
+ // gravity only while the floor is off or armed: the sag the spring settles at
+ auto sagFor=[&](bool armed){return gravity>0 && (!floorOn || armed) ? scaled(up,-gravity/omega2) : V{};};
+ // 0 = moving, 1 = at rest in the air (at the sag), 2 = at rest on the floor
+ auto restKind=[&](V pp,V vv,V ee,V ss,bool armed,double position){
+   if(bandNorm(vv)>=.002 || bandNorm(ss)>=.002 || bandNorm(ee)>=.0005)return 0;
+   const V sag=sagFor(armed);
+   if(bandNorm(pp-sag)<position)return 1;
+   if(floorOn && armed){
+     const V side=pp-scaled(up,dot(pp,up));
+     if(dot(Ha+pp-h,up)-limit<position && dot(scaled(pp-sag,-omega2),up)<0 && bandNorm(side)<position)return 2;
+   }
+   return 0;
+ };
+ if(bandStateNow==3){ // at rest: stay without writing while it still holds (doubled position limit: no flicker)
+   if(restKind(p,V{},bandE,V{},bandFloorArmed,.001)!=0)return;
+   bandStateNow=2;
+ }
+ if(dt<=0)return;
+ const V sag=sagFor(bandFloorArmed);
+ const V q=p-sag;
+ const BandStep step=bandTransition(omega,damping,dt);
+ const V q1=scaled(q,step.a)+scaled(bandVelocity,step.b);
+ V v1=scaled(q,step.c)+scaled(bandVelocity,step.d);
+ V p1=q1+sag;
+ V e1,s1; // the rotation: the spring on the rotation vector error with the turn damping (return), or the spin slowed by the turn damping alone (free: e1 = the turn made this step, bandE is 0)
+ if(freeTurn){
+   const double slow=bandNow.turnDamping,gain=slow>0 ? -std::expm1(-slow*dt)/slow : dt;
+   e1=scaled(bandERate,gain);s1=scaled(bandERate,std::exp(-slow*dt));
+ }else{
+   // A turn damping of 0 in return mode is an older app (it never writes 812, the mapping is zero there): an undamped spring would swing forever, so the position's damping is used.
+   const BandStep turn=bandTransition(omega,bandNow.turnDamping>0 ? bandNow.turnDamping : damping,dt);
+   e1=scaled(bandE,turn.a)+scaled(bandERate,turn.b);
+   s1=scaled(bandE,turn.c)+scaled(bandERate,turn.d);
+ }
+ bool armed=bandFloorArmed;
+ if(floorOn && bandFinite(p1) && bandFinite(v1)){
+   const double height=dot(Ha+p1-h,up);
+   if(!armed && height>=limit-bandFloorTolerance)armed=true;
+   if(armed && height<limit){
+     // The head came through the floor: put it on it. The floor never bounces: the speed along up that went into it is 0, the sideways speed stays.
+     const double vn=dot(v1,up);
+     p1=p1+scaled(up,limit-height);
+     if(vn<0)v1=v1-scaled(up,vn);
+   }
+ }
+ const Q R1=unit(mul(fromVector(e1),Ra));
+ const V T1=Ha+p1-rotate(R1,h);
+ if(!bandFinite(p1) || !bandFinite(v1) || !bandFinite(e1) || !bandFinite(s1) || !bandFinite(T1) || !std::isfinite(R1.w) || !std::isfinite(R1.x) || !std::isfinite(R1.y) || !std::isfinite(R1.z)){
+   clearBandMotion(); // never a NaN into `applied`
+   return;
+ }
+ bandFloorArmed=armed;
+ const int kind=restKind(p1,v1,freeTurn ? V{} : e1,s1,armed,.0005);
+ if(kind!=0){ // at rest: snap exactly (the rotation to the anchor's, the position to the sag, or on the floor to the floor), never through the floor
+   V settled=kind==1 ? sagFor(armed) : scaled(up,dot(p1,up));
+   if(floorOn && armed){const double below=limit-dot(Ha+settled-h,up);if(below>0)settled=settled+scaled(up,below);} // an air rest never ends below the floor
+   applied.rotation=Ra;applied.translation=Ha+settled-rotate(Ra,h);
+   bandWritten=applied;
+   bandVelocity={};bandE={};bandERate={};
+   bandStateNow=3;
+   return;
+ }
+ applied.rotation=R1;applied.translation=T1;
+ bandWritten=applied;
+ bandVelocity=v1;bandE=freeTurn ? V{} : e1;bandERate=s1; // free: the next step adopts this rotation
+ bandStateNow=2;
+}
+
 void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSource* source=nullptr,ResendBatch* resend=nullptr){
  if(resend)resend->count=0;
  std::lock_guard<std::mutex> guard(poseLock);
@@ -339,16 +921,19 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
  }
  const int cmd=channel->command;
  readFlip(now);
- if(cmd==0 || !appAlive(now)){previousGlide={};previousSpin={};applied={};heldDevice=-1;suppress=false;glideVelocity={};angularVelocity={};gravitySpeed=0;flightTotal={};}
+ readBand(now); // once per pose, so the release capture, the hold and the step all see this pose's values
+ if(cmd==0 || !appAlive(now)){previousGlide={};previousSpin={};applied={};heldDevice=-1;suppress=false;glideVelocity={};angularVelocity={};gravitySpeed=0;flightTotal={};clearBandMotion();}
  else if(cmd<16){
+   if(bandOn)captureBandRelease(cmd,now,clockNow); // the hold's motion goes to the band, before anything below clears it
+   if(cmd>=0)glideTaken=false;
    if(cmd==3 && heldDevice>=0)applied=beforeHold;
-   if(cmd>=0 || (heldDevice>=0 && clockNow-handSample>.12)){glideVelocity={};angularVelocity={};gravitySpeed=0;}
-   if(cmd<0 && heldDevice>=0 && clockNow-handSample<=.12){
+   if(bandOn || cmd>=0 || (heldDevice>=0 && clockNow-handSample>.12)){glideVelocity={};angularVelocity={};gravitySpeed=0;} // with the band on nothing glides, also under a negative command
+   if(!bandOn && cmd<0 && heldDevice>=0 && clockNow-handSample<=.12){
      glideVelocity=glideVelocity+previousGlide;
      angularVelocity=angularVelocity+previousSpin;
    }
    previousGlide={};previousSpin={};
-   if(cmd<0 && index==0 && p.poseIsValid && p.deviceIsConnected){
+   if(!bandOn && cmd<0 && index==0 && p.poseIsValid && p.deviceIsConnected && !glideTaken){
      double seconds=clampTo(clockNow-glideTime,0,.1);
      coastRotation(applied,rotationPivot,angularVelocity,channel->spinResistance,seconds);
      coast(applied,glideVelocity,-1-cmd,seconds);
@@ -416,8 +1001,10 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
      }
    }
  }
- readFlight(now,cmd);
+ if(cmd>=16){clearCarry();glideTaken=false;} // a hold takes over: the carry and a taken glide are over
+ readFlight(now,cmd,index==0 && p.poseIsValid && p.deviceIsConnected);
  stepFlight(now);
+ stepCarry(now);
  if(cmd>=16 && appAlive(now) && index==static_cast<unsigned>((cmd-16)%64)){
    if(!p.poseIsValid || !p.deviceIsConnected || !headTime || now-headTime>300){
      heldDevice=-1;suppress=true;glideVelocity={};angularVelocity={};gravitySpeed=0;previousGlide={};previousSpin={};
@@ -433,6 +1020,7 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
        previousPivot=rotationPivot;
        initial=physical;beforeHold=applied;heldDevice=int(index);previousHand=hand;
        glideVelocity={};angularVelocity={};gravitySpeed=0;sampledHandRotation=physical;handSample=clockNow;planeRate={};rotationDebt={1,0,0,0};
+       if(bandOn){bandVelocity={};bandERate={};bandCapture=false;bandFreeSeen=false;} // a new hold: the band's own motion is over (the floor stays armed)
      }
      double driftSeconds=clampTo(clockNow-glideTime,0,.1);
      if(driftSeconds>0){
@@ -442,6 +1030,8 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
        if(brake>0 && dot(previousSpin,previousSpin)<=.0004)previousSpin={};
      }
      Q delta=unit(mul(physical,inverse(initial)));
+     const bool bandMovesOnly=bandOn && !(bandNow.flags&bandRotateFlag); // Rubber Band without 3D mode: the hold only moves
+     if(bandMovesOnly)delta={1,0,0,0};
      const bool rotationOnly=(cmd-16)>=32768;
      const bool planeSteering=(cmd-16)>=65536;
      // Flight's Rotation smoothing (0-100, 0 = none) low-passes the turn with tau = .004*smoothing seconds.
@@ -490,6 +1080,7 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
        // Momentum follows the rotation actually applied. With plane steering (3D Flight) a steady tilt keeps turning while
        // the hand barely moves, so measuring the hand's own rotation would leave no momentum to coast with on release.
        V spin=rotate(previous.rotation,angularStep(smoothedTurn ? delta : unit(mul(physical,inverse(sampledHandRotation)))));
+       if(bandMovesOnly)spin={};
        angularVelocity=scaled(angularVelocity,1-blend)+scaled(spin,scale);
        sampledHandRotation=physical;
        handSample=clockNow;
@@ -498,12 +1089,18 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
      previousHand=hand;glideTime=clockNow;
    }
  }
+ stepTurn(now);
+ stepBand(clockNow,cmd,index==0 && p.poseIsValid && p.deviceIsConnected);
 
  if(index==0 && p.poseIsValid && p.deviceIsConnected){
    InterlockedIncrement(&channel->poseSequence);
    const double values[]={applied.translation.x,applied.translation.y,applied.translation.z,
                           applied.rotation.x,applied.rotation.y,applied.rotation.z,applied.rotation.w};
    for(int i=0;i<7;++i)channel->poseOffset[i]=static_cast<float>(values[i]);
+   publishCarry();
+   channel->turnAckEpoch=turnEpochSeen;channel->turnAckAngle=static_cast<float>(turnApplied);
+   channel->bandAckEpoch=bandEpochSeen;channel->bandState=bandStateNow;
+   if(poseClosingHook)poseClosingHook();
    InterlockedIncrement(&channel->poseSequence);
    InterlockedIncrement(&channel->flightOffsetSequence);
    channel->flightOffset[0]=static_cast<float>(flightTotal.x);channel->flightOffset[1]=static_cast<float>(flightTotal.y);channel->flightOffset[2]=static_cast<float>(flightTotal.z);
@@ -541,7 +1138,7 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
      r.applied=latched;
    }
  }
- if(!flightMoving && offset.rotation.w==1 && offset.rotation.x==0 && offset.rotation.y==0 && offset.rotation.z==0 &&
+ if(!flightMoving && !carryActive && turnRate==0 && offset.rotation.w==1 && offset.rotation.x==0 && offset.rotation.y==0 && offset.rotation.z==0 &&
     offset.translation.x==0 && offset.translation.y==0 && offset.translation.z==0)return;
  // What Flight Mode adds to this device's motion in the frame the apps see: the space's velocity plus the turn about the pivot. SteamVR predicts a pose from the
  // velocity it is given (and never derives one from the offset changing), so without this a frame drawn between two poses is drawn where the device was.
@@ -549,11 +1146,23 @@ void process(uint32_t index,vr::DriverPose_t& p,bool capture=false,const PoseSou
  // the display correction remembers (no frame is corrected, the runtime warps the uncorrected pose, and with no frame matched the app switches the driver features off).
  // Without it the frame is drawn for the pose of the last update, which the correction restores exactly; the picture then just trails by the update's age, evenly.
  V flightLinear{},flightAngular{};
- if(flightMoving && p.poseIsValid && !channel->requiresDisplayCorrection){
+ if((flightMoving || carryActive || turnRate!=0) && p.poseIsValid && !channel->requiresDisplayCorrection){
    V point=rotate(scene.rotation,index==0 ? headset : translation+rotate(world,readVec(p.vecPosition)))+scene.translation;
-   flightAngular=scaled(flightAxis,flightRate);
-   flightLinear=flightVelocity;
-   if(flightHasPivot)flightLinear=flightLinear+cross(flightAngular,point-(rotate(scene.rotation,flightPivot)+scene.translation));
+   if(flightMoving){
+     flightAngular=scaled(flightAxis,flightRate);
+     flightLinear=flightVelocity;
+     if(flightHasPivot)flightLinear=flightLinear+cross(flightAngular,point-(rotate(scene.rotation,flightPivot)+scene.translation));
+   }
+   if(turnRate!=0){ // a Snap Roll in progress: its turn about its pivot, in the frame the apps see (the flip included)
+     const V spin=scaled(rotate(scene.rotation,turnAxisNow),turnRate);
+     flightAngular=flightAngular+spin;
+     flightLinear=flightLinear+cross(spin,point-(rotate(scene.rotation,turnPivotNow)+scene.translation));
+   }
+   if(carryActive){ // the hand-over's carry, only the share SteamVR was already told about before the capture (the flight block's; the glide was never reported): its twist at the head, in the frame the apps see
+     const V spin=rotate(flipFrame.rotation,carryReportedSpinNow());
+     flightAngular=flightAngular+spin;
+     flightLinear=flightLinear+rotate(flipFrame.rotation,carryReportedVelocityNow())+cross(spin,point-(rotate(scene.rotation,headset)+scene.translation));
+   }
  }
  if(index==0){
    if(!p.poseIsValid || !p.deviceIsConnected)return;
@@ -1054,7 +1663,9 @@ public:
    std::memset(const_cast<LONG*>(&channel->diagVersion),0,sizeof(Channel)-offsetof(Channel,diagVersion));
    channel->diagVersion=1;
    channel->flipVersion=1;
-   channel->flightVersion=2;
+   channel->flightVersion=3;
+   channel->turnVersion=4;
+   channel->bandVersion=3;
    resetSticks();
    const char* versions[]={"IVRServerDriverHost_006","IVRServerDriverHost_005"};
    PoseFn callbacks[]={submit<0>,submit<1>};

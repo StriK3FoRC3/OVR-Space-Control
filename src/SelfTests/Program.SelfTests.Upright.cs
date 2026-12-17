@@ -24,15 +24,15 @@ internal static partial class Program
         int uprightSlot = Array.FindIndex(window.WristSlotsNow, key => key == "toggle:Upright");
         DragWall[] room = [new(new(0, 4, -2), new(0, 0, 1)), new(new(2, 4, 0), new(-1, 0, 0))];
         window.SetWalls(room);
-        foreach (var mode in new[] { TeleportMode.Normal, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.Fly, TeleportMode.SpaceDrag, TeleportMode.ControllerTurn })
+        foreach (var mode in new[] { TeleportMode.Teleport, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.Flight, TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D })
         {
             window.SelectMode(mode);
             var toggles = window.WristToggles();
-            bool wallMode = mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn;
+            bool wallMode = mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D;
             Check(toggles.IsUnavailable(WristToggle.Walls) == !wallMode && toggles.IsOn(WristToggle.Walls) == wallMode && (window.WristHoverable(wallsSlot, toggles) == -1) == !wallMode,
                 $"The walls button is {(wallMode ? "usable and lit" : "greyed, not lit and not hoverable")} in {mode} with walls placed");
         }
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         int wallCount = window.PanelStateNow.WallCount;
         string statusBefore = window.PanelStateNow.Status;
         window.ClickWristSlotForTest(wallsSlot);
@@ -43,22 +43,22 @@ internal static partial class Program
         placing.SelectMode(TeleportMode.SpaceDrag);
         placing.Act(DashboardAction.DragWalls); // no walls: start placing
         bool started = placing.PlacingWallsNow && !placing.WristToggles().IsUnavailable(WristToggle.Walls);
-        placing.SelectMode(TeleportMode.Fly); // a placement can always be cancelled from the wrist, whatever the mode
+        placing.SelectMode(TeleportMode.Flight); // a placement can always be cancelled from the wrist, whatever the mode
         bool stillPlacing = placing.PlacingWallsNow, stillUsable = !placing.WristToggles().IsUnavailable(WristToggle.Walls);
         placing.ClickWristSlotForTest(Array.FindIndex(placing.WristSlotsNow, key => key == "toggle:Walls"));
         Check(started && stillPlacing && stillUsable && !placing.PlacingWallsNow, "While walls are being placed the walls button stays usable in any mode, and a click on it cancels the placement");
         WristWallsGimmickChecks(room);
 
         // Change B: catalog, layout, never on, greyed with a gimmick.
-        Check(WristMenu.Toggles[^1].Toggle == WristToggle.Upright && Enum.GetValues<WristToggle>().Last() == WristToggle.Upright && WristEntry.ForToggle(WristMenu.Toggles.Length - 1).Key == "toggle:Upright" &&
+        Check(WristMenu.Toggles[^7].Toggle == WristToggle.Upright && Enum.GetValues<WristToggle>()[^8] == WristToggle.Upright && WristEntry.ForToggle(WristMenu.Toggles.Length - 7).Key == "toggle:Upright" &&
             !WristLayout.DefaultSlots().Contains("toggle:Upright") && WristLayout.Palette(WristLayout.DefaultSlots(), null).Any(entry => entry.Toggle == WristToggle.Upright),
-            "Upright is the last toggle of the catalog, optional (not in the default layout) and in the editor list");
-        var oldLayout = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", null], 2, 2);
+            "Upright is the toggle before Smooth reset in the catalog (Smooth reset, Offset and the four Roll buttons follow), optional (not in the default layout) and in the editor list");
+        var oldLayout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", null], 2, 2);
         var newLayout = WristLayout.Create(["SpaceDrag", "toggle:Upright", null, null], 2, 2);
         Check(oldLayout.Entries.Count == 3 && newLayout.Entries.Count == 2 && newLayout.Entries[1].Toggle == WristToggle.Upright &&
-            WristLayout.Normalize(["Fly", "toggle:Upright", null, null], 2, 2, null).SequenceEqual(["Fly", "toggle:Upright", null, null]),
+            WristLayout.Normalize(["Flight", "toggle:Upright", null, null], 2, 2, null).SequenceEqual(["Flight", "toggle:Upright", null, null]),
             "An old layout without Upright loads and a layout with it keeps it");
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         var shown = window.WristToggles();
         Check(!window.WristToggleOn(WristToggle.Upright) && !shown.IsOn(WristToggle.Upright) && !shown.IsUnavailable(WristToggle.Upright) && window.WristHoverable(uprightSlot, shown) == uprightSlot,
             "Upright is a button: never on, usable in a mode with no gimmick");
@@ -149,7 +149,7 @@ internal static partial class Program
         using var flight = new MainWindow(connectOnShow: false);
         flight.AssumeDriverReady(true);
         flight.SetWristGrid(5, 2, slots);
-        flight.SelectMode(TeleportMode.Fly);
+        flight.SelectMode(TeleportMode.Flight);
         flight.SetWalls(room[..2]);
         var flightToggles = flight.WristToggles();
         bool flightSame = !flight.IsGimmickOn && flightToggles.IsUnavailable(WristToggle.Walls) && flightToggles.WallsLabel == "Edit walls";

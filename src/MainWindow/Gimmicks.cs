@@ -1,6 +1,7 @@
 // The gimmick registry and the runtime override layer. A gimmick is a special mode of its own that is only turned on and off on the wrist menu.
 // Idle Bobbing is not one of them (it can be on with any gimmick): see Gimmicks.Pages.
 // Add one: a WristToggle value, an entry in Gimmicks.All (the Gimmicks list, the wrist menu editor and the wrist button all read it) and its page drawing/hit test.
+// All holds four: Australian, Spiderman, Rubber Band, Direct Walk. With Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll the list is exactly full (DashboardPanel.MaxGimmicks = 8).
 using System.Numerics;
 
 /// <summary>
@@ -30,6 +31,12 @@ internal static class Gimmicks
             TeleportMode.SpaceDrag, "Spiderman mode on. Walk to a wall or press Next wall.", "Spiderman mode off.",
             window => window.SpidermanSwitchedOn, window => window.SpidermanCannotStart, window => window.StartSpiderman(), window => window.StopSpiderman(),
             DashboardPanel.HitSpidermanPage, DashboardPanel.DrawSpidermanPage),
+        new("Rubber Band", WristToggle.RubberBand, "Rubber band",
+            "Anchors you where you are. Drag away with Action, let go and the band pulls you back.",
+            TeleportMode.SpaceDrag, "Rubber Band on. You are anchored here.", "Rubber Band off.",
+            window => window.RubberBandSwitchedOn, window => window.RubberBandCannotStart, window => window.StartRubberBand(), window => window.StopRubberBand(),
+            DashboardPanel.HitRubberBandPage, DashboardPanel.DrawRubberBandPage,
+            "Turn it on or off with the Rubber band button on the wrist menu. Add it in Edit layout."), // shortened: the default path wording ends its first line too far right and is cut off
         new("Direct Walk", WristToggle.DirectWalk, "Direct walk",
             "Walk with the left stick and turn with the right stick. Moves your play space, so it works in every game. The Action button does nothing while it's on.",
             TeleportMode.SpaceDrag, "Direct Walk on. Left stick walks, right stick turns.", "Direct Walk off.",
@@ -38,9 +45,10 @@ internal static class Gimmicks
     ];
 
     /// <summary>
-    /// The Gimmicks list: every gimmick of <see cref="All"/> plus the Idle Bobbing page. Idle Bobbing is a global feature, not an exclusive gimmick: it is not in
-    /// <see cref="All"/>, so nothing that loops over the gimmicks (ActiveGimmick, SetGimmick, the wrist catalog) sees it, and it can be on with any gimmick. Its
-    /// entries here are only the page (name, description, drawing, hit test); its on/off switch is the wrist toggle and the page's own button.
+    /// The Gimmicks list: every gimmick of <see cref="All"/> plus four non-exclusive pages, Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll. None is in
+    /// <see cref="All"/>, so nothing that loops over the gimmicks (ActiveGimmick, SetGimmick, the wrist catalog) sees them, and Idle Bobbing can be on with any gimmick.
+    /// Their entries here are only the page (name, description, drawing, hit test); Idle Bobbing's on/off switch is the wrist toggle and the page's own button, Smooth Reset has
+    /// no on/off (its wrist button starts a flight), Reset Offset has none either (its wrist button picks a saved height), Snap Roll has none either (its four wrist Roll buttons work in every mode).
     /// </summary>
     public static readonly Gimmick[] Pages =
     [
@@ -50,11 +58,35 @@ internal static class Gimmicks
             TeleportMode.SpaceDrag, "Idle bobbing on.", "Idle bobbing off.",
             window => window.BobbingNow, window => null, window => { }, window => { },
             DashboardPanel.HitBobbingPage, DashboardPanel.DrawBobbingPage,
-            "Turn it on or off here or with the Idle bobbing button on the wrist menu.")
+            "Turn it on or off here or with the Idle bobbing button on the wrist menu."),
+        new("Smooth Reset", WristToggle.SmoothReset, "Smooth reset",
+            "Flies you back to where you started, like a plane coming in to land: a slow start, a steady flight and a soft touchdown. It turns you back around on the way. It works in Space Drag, 3D Space Drag, Flight Mode and with Rubber Band on, not in the teleport modes.",
+            TeleportMode.SpaceDrag, "", "", window => false, window => null, window => { }, window => { },
+            DashboardPanel.HitSmoothResetPage, DashboardPanel.DrawSmoothResetPage,
+            "Start it with the Smooth reset button on the wrist menu (add it in Settings > Wrist menu settings > Customize > Edit layout), or turn on Override Reset button."),
+        new("Reset Offset", WristToggle.ResetOffset, "Offset",
+            "Reset and Smooth Reset bring you to a set height instead of the floor. The wrist Offset button picks which one. 0 = off, below 0 = under the floor.",
+            TeleportMode.SpaceDrag, "", "", window => false, window => null, window => { }, window => { },
+            DashboardPanel.HitResetOffsetPage, DashboardPanel.DrawResetOffsetPage,
+            "Pick an offset with the Offset button on the wrist menu (add it in Settings > Wrist menu settings > Customize > Edit layout)."),
+        new("Snap Roll", WristToggle.RollForward90, "Roll",
+            "Rotates you around your headset, a controller or a tracker: 45° or 90° per press of a wrist + / − button. Works in every mode, and presses add up. Reset or the wrist Upright button puts you level again.",
+            TeleportMode.SpaceDrag, "", "", window => false, window => null, window => { }, window => { },
+            DashboardPanel.HitSnapRollPage, DashboardPanel.DrawSnapRollPage,
+            "Add the +45°, −45°, +90° and −90° buttons in Settings > Wrist menu settings > Customize > Edit layout.")
     ];
 
     /// <summary>The index of the Idle Bobbing page in <see cref="Pages"/> (right after the gimmicks).</summary>
     public static int BobbingPage => All.Length;
+
+    /// <summary>The index of the Smooth Reset page in <see cref="Pages"/> (the page after Idle Bobbing).</summary>
+    public static int SmoothResetPage => All.Length + 1;
+
+    /// <summary>The index of the Reset Offset page in <see cref="Pages"/> (after Smooth Reset, before Snap Roll).</summary>
+    public static int ResetOffsetPage => All.Length + 2;
+
+    /// <summary>The index of the Snap Roll page in <see cref="Pages"/> (the last one).</summary>
+    public static int SnapRollPage => All.Length + 3;
 
     /// <summary>The gimmick behind a wrist toggle, or null for the ordinary toggles.</summary>
     public static Gimmick? For(WristToggle toggle) => Array.Find(All, gimmick => gimmick.Toggle == toggle);
@@ -64,8 +96,14 @@ internal static class Gimmicks
     /// <summary>The index of Direct Walk's page (it, like the Idle Bobbing page, leaves input to the selected mode while its gimmick is off: it has no Space Drag of its own to show).</summary>
     public static int DirectWalkPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.DirectWalk);
 
+    /// <summary>The index of Rubber Band's page (it has no Space Drag surfaces of its own either: the band is anchored where you are, the selected mode's boundaries stay).</summary>
+    public static int RubberBandPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.RubberBand);
+
     public static int AustralianPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Australian);
     public static int SpidermanPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Spiderman);
+
+    /// <summary>The four wrist Roll buttons of Snap Roll (never on, not gimmicks).</summary>
+    public static bool IsRollToggle(WristToggle toggle) => toggle is WristToggle.RollForward45 or WristToggle.RollBack45 or WristToggle.RollForward90 or WristToggle.RollBack90;
 
     /// <summary>The wrist toggles that are gimmicks (the ones that stay usable while a gimmick is on).</summary>
     public static bool IsGimmickToggle(WristToggle toggle) => For(toggle) is not null;
@@ -75,10 +113,15 @@ internal static class Gimmicks
     /// gimmicks' own buttons, "Show boundaries" (it draws the gimmick's surfaces) and "Idle bobbing" (global, works with every gimmick) do, plus "Next wall" while Spiderman mode is on.
     /// The walls button is for modes where walls have an effect: with no gimmick on it needs a mode that uses walls (<paramref name="wallsMode"/>: Space Drag, 3D Space Drag), with a gimmick on
     /// only Spiderman mode (it walks on them and places them). Walls do nothing in Australian mode and Direct Walk, so there it is unavailable. While walls are being placed
-    /// (<paramref name="placing"/>) it always works: a placement can be cancelled.
+    /// (<paramref name="placing"/>) it always works: a placement can be cancelled. The Smooth reset button works with no gimmick on and not in a teleport mode (<paramref name="teleportMode"/>).
+    /// The four Roll buttons work in every mode, with no gimmick on. The Offset button works in every mode and with every gimmick but the flip ones (<paramref name="flipOn"/>: Australian or Spiderman mode on, active or settling).
+    /// Smooth reset also works while Rubber Band runs (<paramref name="bandOn"/>: the gimmick is on, no flip gimmick turns back, the driver carries the band): the only gimmick it works with.
     /// </summary>
-    public static bool IsUsable(WristToggle toggle, bool gimmickOn, bool spidermanOn, bool wallsMode = true, bool placing = false) =>
+    public static bool IsUsable(WristToggle toggle, bool gimmickOn, bool spidermanOn, bool wallsMode = true, bool placing = false, bool teleportMode = false, bool flipOn = false, bool bandOn = false) =>
+        IsRollToggle(toggle) ? !gimmickOn :
+        toggle == WristToggle.ResetOffset ? !flipOn :
         toggle == WristToggle.Walls ? placing || (gimmickOn ? spidermanOn : wallsMode) :
+        toggle == WristToggle.SmoothReset ? (!gimmickOn || bandOn) && !teleportMode :
         toggle == WristToggle.NextWall ? spidermanOn : toggle is WristToggle.Boundaries or WristToggle.IdleBobbing || !gimmickOn || IsGimmickToggle(toggle);
 }
 
@@ -125,11 +168,12 @@ internal sealed partial class MainWindow
     private bool GimmicksViewOpen => gimmicksOpen || IsGimmickOn;
 
     /// <summary>
-    /// A gimmick is on and the saved "Keep Space Drag active" is on: the gimmick then uses the user's Space Drag tab settings (drag feel, strength, brake, resistance,
+    /// A gimmick other than Rubber Band is on and the saved "Keep Space Drag active" is on: the gimmick then uses the user's Space Drag tab settings (drag feel, strength, brake, resistance,
     /// floor bounce, height lock, rotate), all along the user's own up (see <see cref="UpAxis"/>). Off, plain Space Drag with a fresh install's values.
+    /// Rubber Band never uses the Space Drag tab's values (its own settings do the work), so it always counts as plain Space Drag here.
     /// </summary>
-    internal bool GimmickUsesDragTab => IsGimmickOn && keepSpaceDragActive;
-    private bool FreshDragNow => IsGimmickOn && !keepSpaceDragActive;
+    internal bool GimmickUsesDragTab => IsGimmickOn && keepSpaceDragActive && !rubberBandMode;
+    private bool FreshDragNow => IsGimmickOn && (!keepSpaceDragActive || rubberBandMode);
 
     internal DragControls DragNow => FreshDragNow ? DragControls.Default : dragSettings;
     internal int BrakeNow => FreshDragNow ? Fresh.SpaceDragBrakeStrength ?? AppSettings.DefaultBrakeStrength : BrakeStrengthForMode;
@@ -161,8 +205,8 @@ internal sealed partial class MainWindow
     /// whatever mode is selected (the saved mode never changes).
     /// </summary>
     internal bool PageDragNow => gimmicksOpen && !IsGimmickOn && keepSpaceDragActive && !settingsOpen && !infoOpen && HasOwnSurfacePage;
-    /// <summary>The picked Gimmicks page belongs to a gimmick that works in Space Drag (Direct Walk's and the Idle Bobbing page do not: the selected mode keeps working there).</summary>
-    private bool HasOwnSurfacePage => gimmickIndex < Gimmicks.All.Length && gimmickIndex != Gimmicks.DirectWalkPage;
+    /// <summary>The picked Gimmicks page belongs to a gimmick that works in Space Drag (Direct Walk's, Rubber Band's and the Idle Bobbing page do not: the selected mode keeps working there).</summary>
+    private bool HasOwnSurfacePage => gimmickIndex < Gimmicks.All.Length && gimmickIndex != Gimmicks.DirectWalkPage && gimmickIndex != Gimmicks.RubberBandPage;
     /// <summary>The mode the boundaries are drawn for: Space Drag on a gimmick page with Keep active (Flight Mode has none).</summary>
     private TeleportMode GridMode => PageDragNow ? TeleportMode.SpaceDrag : mode;
     /// <summary>
@@ -190,7 +234,11 @@ internal sealed partial class MainWindow
             ready = status = reason;
             return;
         }
+        bool bandRolling = on && gimmick.Toggle == WristToggle.RubberBand && snapRoller.Busy && !snapRoller.Waiting; // before the cancel: Rubber Band's turn upright waits for fresh publishes after a roll that wrote
+        if (on) CancelSnapRoll(); // a running Snap Roll ends before anything else writes the driver (the gimmick's level folds what the roll has turned so far)
         EndSpaceTurn();
+        // A hold that is still down when Rubber Band ends (it, or another gimmick taking over) is let go into nothing first: CancelAction then must not restore the offset from before the hold (a dead stop).
+        if (rubberBandMode && (gimmick.Toggle == WristToggle.RubberBand ? !on : on)) StopRubberBand();
         CancelAction();
         if (on)
         {
@@ -200,8 +248,11 @@ internal sealed partial class MainWindow
                 if (other != gimmick && other.IsOn(this)) other.Stop(this);
             gimmickPreviousMode = back;
             gimmick.Start(this);
+            if (gimmick.Toggle is WristToggle.Australian or WristToggle.Spiderman) resetRaiseApplied = 0; // the flip gimmicks fall to the real floor: a raised floor does not come back after them
             // 3D Space Drag keeps its tilt and lift in the driver: turn it upright and fold it into the play space first (the gimmick's own start waits for it).
-            BeginDriverLevel(gimmick.Toggle switch { WristToggle.Spiderman => spidermanFlipMs, WristToggle.Australian => australianFlipMs, _ => 1000 });
+            // Rubber Band anchors where you are: a tilted offset (3D drag, Snap Roll ...) is first turned upright about the head, nothing is folded; the band arms when that is over. No tilt: it arms at once.
+            if (gimmick.Toggle == WristToggle.RubberBand) BeginBandUpright(bandRolling);
+            else BeginDriverLevel(gimmick.Toggle switch { WristToggle.Spiderman => spidermanFlipMs, WristToggle.Australian => australianFlipMs, _ => 1000 });
             gimmickIndex = Gimmicks.IndexOf(gimmick);
             // Walls and the boundary grids are ignored now: fade out what is showing (they come back by themselves when it is off).
             long now = AppClock.Ms;

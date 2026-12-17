@@ -25,17 +25,143 @@ internal static partial class Program
         Check(flightDriver.Ready && flightDriver.Outdated && flightDriver.StateNote is { } oldNote && oldNote.Contains("older") && !absentDriver.Outdated && absentDriver.StateNote is null,
             "A connected driver without the stick lock block is reported as older than the app; no driver is not");
         string hooksChannel = Channel();
-        using var hooksShared = MemoryMappedFile.CreateNew(hooksChannel, 636);
-        using var hooksView = hooksShared.CreateViewAccessor(0, 636);
+        using var hooksShared = MemoryMappedFile.CreateNew(hooksChannel, 840);
+        using var hooksView = hooksShared.CreateViewAccessor(0, 840);
         hooksView.Write(0, 1234);
         hooksView.Write(12, Environment.TickCount);
         hooksView.Write(376, 1);
-        hooksView.Write(420, 2);
+        hooksView.Write(420, 3);
+        hooksView.Write(704, 4);
+        hooksView.Write(760, 3);
         hooksView.Write(524, Environment.TickCount);
         using var hooksDriver = new RotationDriver(hooksChannel);
         hooksDriver.Poll();
-        Check(hooksDriver.Ready && !hooksDriver.SupportsStickBlock && !hooksDriver.Outdated && hooksDriver.StateNote is null,
-            "A current driver whose optional stick hooks failed (flip version 1, no stick lock, liveness stamp written) is not reported as older than the app");
+        Check(hooksDriver.Ready && hooksDriver.SupportsHandover && !hooksDriver.SupportsStickBlock && !hooksDriver.Outdated && hooksDriver.StateNote is null,
+            "A current driver whose optional stick hooks failed (840 bytes, flight version 3, turn version 2, band version 3, flip version 1, no stick lock, liveness stamp written) is not reported as older than the app");
+        // The earlier turn version 1 driver (748 bytes, no turn point): older than the app, but every roll that does not use a point works.
+        string turnV1Channel = Channel();
+        using var turnV1Shared = MemoryMappedFile.CreateNew(turnV1Channel, 748);
+        using var turnV1View = turnV1Shared.CreateViewAccessor(0, 748);
+        turnV1View.Write(0, 1234);
+        turnV1View.Write(12, Environment.TickCount);
+        turnV1View.Write(376, 1);
+        turnV1View.Write(420, 3);
+        turnV1View.Write(704, 1);
+        turnV1View.Write(524, Environment.TickCount);
+        using var turnV1Driver = new RotationDriver(turnV1Channel);
+        turnV1Driver.Poll();
+        Check(turnV1Driver.Ready && turnV1Driver.SupportsTurn && !turnV1Driver.SupportsTurnPoint && turnV1Driver.Outdated && turnV1Driver.StateNote is { } turnV1Note && turnV1Note.Contains("older"),
+            "A turn version 1 driver (748 bytes) supports the turn block but not the turn point, and is reported as older than the app");
+        int v1Sequence = turnV1View.ReadInt32(708);
+        turnV1View.Write(4, 0);
+        Check(!turnV1Driver.SetTurn(5, 0, Vector3.UnitY, 1, 0, new Vector3(1, 2, 3)) && turnV1View.ReadInt32(708) == v1Sequence && turnV1View.ReadInt32(712) == 0 && turnV1View.ReadInt32(4) == 0,
+            "SetTurn with a point writes nothing to a turn version 1 driver (not even command 2)");
+        Check(turnV1Driver.SetTurn(6, 3, Vector3.UnitY, -1, .5f) && turnV1View.ReadInt32(4) == 2 && turnV1View.ReadInt32(708) == v1Sequence + 2 && turnV1View.ReadInt32(712) == 6 && turnV1View.ReadInt32(716) == 3 && turnV1View.ReadSingle(732) == -1 && turnV1View.ReadSingle(736) == .5f,
+            "SetTurn without a point still rolls on a turn version 1 driver");
+        turnV1Driver.StopTurn();
+        Check(turnV1View.ReadInt32(712) == 0 && turnV1View.ReadInt32(708) == v1Sequence + 4, "StopTurn works on a turn version 1 driver");
+        // A driver from before the turn block (704 bytes, flight version 3, everything else current) is older than the app: no Snap Roll from it.
+        string noTurnChannel = Channel();
+        using var noTurnShared = MemoryMappedFile.CreateNew(noTurnChannel, 704);
+        using var noTurnView = noTurnShared.CreateViewAccessor(0, 704);
+        noTurnView.Write(0, 1234);
+        noTurnView.Write(12, Environment.TickCount);
+        noTurnView.Write(376, 1);
+        noTurnView.Write(420, 3);
+        noTurnView.Write(524, Environment.TickCount);
+        using var noTurnDriver = new RotationDriver(noTurnChannel);
+        noTurnDriver.Poll();
+        Check(noTurnDriver.Ready && noTurnDriver.SupportsHandover && !noTurnDriver.SupportsTurn && noTurnDriver.Outdated && noTurnDriver.StateNote is { } noTurnNote && noTurnNote.Contains("older") &&
+            !noTurnDriver.SetTurn(1, 0, Vector3.UnitY, 1, 0.5f) && noTurnView.ReadInt32(4) == 0,
+            "A driver with the hand-over but no turn block (704 bytes, flight version 3) is reported as older than the app, and SetTurn writes nothing to it");
+        noTurnDriver.StopTurn();
+        // The turn block: SetTurn writes the roll inside its sequence pair (command 0 -> 2 first), StopTurn takes it back, the ack comes with the offset, the channel opening and closing writes epoch 0.
+        Check(hooksDriver.SupportsTurn && hooksDriver.SupportsTurnPoint && hooksDriver.ViewSize == 840 && hooksDriver.Generation == 1 && hooksView.ReadInt32(712) == 0, "A driver with the turn block (840 bytes, turn version 2) supports it and the turn point; the first open counts as generation 1 and leaves epoch 0");
+        hooksView.Write(4, 0);
+        hooksView.Write(712, 99); hooksView.Write(708, 4); // a roll an earlier app left behind
+        Check(hooksDriver.SetTurn(7, 4, new Vector3(0, 3, 0), -1.25f, 0.5f) && hooksView.ReadInt32(4) == 2 && hooksView.ReadInt32(708) == 6 &&
+            hooksView.ReadInt32(712) == 7 && hooksView.ReadInt32(716) == 4 && hooksView.ReadSingle(720) == 0 && hooksView.ReadSingle(724) == 1 && hooksView.ReadSingle(728) == 0 &&
+            hooksView.ReadSingle(732) == -1.25f && hooksView.ReadSingle(736) == .5f,
+            "SetTurn writes the epoch, pivot (+1), unit axis, total angle and seconds between even sequence numbers, and command 2 when the command was 0");
+        hooksView.Write(4, 16 + 3);
+        Check(hooksDriver.SetTurn(8, 0, Vector3.UnitX, 9, 1000) && hooksView.ReadInt32(4) == 19 && hooksView.ReadInt32(712) == 8 && hooksView.ReadSingle(736) == 600 && hooksView.ReadInt32(708) == 8,
+            "SetTurn leaves a hold command alone and limits the seconds to 600");
+        hooksView.Write(4, 2);
+        int turnSequenceBefore = hooksView.ReadInt32(708);
+        Check(!hooksDriver.SetTurn(0, 0, Vector3.UnitX, 1, 0) && !hooksDriver.SetTurn(9, 65, Vector3.UnitX, 1, 0) && !hooksDriver.SetTurn(9, 0, Vector3.Zero, 1, 0) && !hooksDriver.SetTurn(9, 0, new Vector3(float.NaN, 0, 0), 1, 0) &&
+            !hooksDriver.SetTurn(9, 0, Vector3.UnitX, float.PositiveInfinity, 0) && !hooksDriver.SetTurn(9, 0, Vector3.UnitX, 1, float.NaN) && hooksView.ReadInt32(708) == turnSequenceBefore && hooksView.ReadInt32(712) == 8,
+            "SetTurn refuses epoch 0, a pivot beyond 64, a zero or NaN axis and a non-finite angle or time: nothing is written");
+        hooksDriver.StopTurn();
+        Check(hooksView.ReadInt32(712) == 0 && hooksView.ReadSingle(732) == 0 && (hooksView.ReadInt32(708) & 1) == 0 && hooksView.ReadInt32(708) == turnSequenceBefore + 2, "StopTurn writes epoch 0 inside the sequence pair");
+        // The turn point (offset 748, version 2): pivot 65 and the point go in the same sequence pair as the rest; no point = zeros there; a bad point writes nothing.
+        hooksView.Write(4, 0);
+        int pointSequence = hooksView.ReadInt32(708);
+        Check(hooksDriver.SetTurn(12, 7, new Vector3(0, 2, 0), .75f, 1.5f, new Vector3(1.5f, .25f, -2.5f)) && hooksView.ReadInt32(4) == 2 && hooksView.ReadInt32(708) == pointSequence + 2 && hooksView.ReadInt32(712) == 12 && hooksView.ReadInt32(716) == 65 &&
+            hooksView.ReadSingle(724) == 1 && hooksView.ReadSingle(732) == .75f && hooksView.ReadSingle(736) == 1.5f && hooksView.ReadSingle(748) == 1.5f && hooksView.ReadSingle(752) == .25f && hooksView.ReadSingle(756) == -2.5f,
+            "SetTurn with a point writes pivot 65 (the device argument is ignored) and the point at offset 748 inside one sequence pair");
+        Check(hooksDriver.SetTurn(13, 4, Vector3.UnitX, 1, 0) && hooksView.ReadInt32(716) == 4 && hooksView.ReadSingle(748) == 0 && hooksView.ReadSingle(752) == 0 && hooksView.ReadSingle(756) == 0 && hooksView.ReadInt32(708) == pointSequence + 4,
+            "SetTurn without a point writes the point field as zeros on a version 2 channel");
+        Check(hooksDriver.SetTurn(14, 0, Vector3.UnitX, 1, 0, new Vector3(100000, -100000, 0)) && hooksView.ReadSingle(748) == 100000 && hooksView.ReadSingle(752) == -100000 && hooksView.ReadInt32(708) == pointSequence + 6, "A point on the limit (+-100000 m) is accepted");
+        Vector3[] badPoints = [new(float.NaN, 0, 0), new(0, float.PositiveInfinity, 0), new(0, 0, float.NegativeInfinity), new(100001, 0, 0), new(0, -100001, 0), new(0, 0, 1e30f)];
+        bool badRefused = true;
+        foreach (var bad in badPoints) badRefused &= !hooksDriver.SetTurn(15, 0, Vector3.UnitX, 1, 0, bad);
+        Check(badRefused && hooksView.ReadInt32(708) == pointSequence + 6 && hooksView.ReadInt32(712) == 14 && hooksView.ReadSingle(748) == 100000,
+            "SetTurn refuses a point that is not finite or beyond 100000 m: nothing is written");
+        hooksDriver.StopTurn();
+        Check(hooksView.ReadInt32(712) == 0 && hooksView.ReadSingle(748) == 0 && hooksView.ReadSingle(752) == 0 && hooksView.ReadSingle(756) == 0 && hooksView.ReadInt32(708) == pointSequence + 8, "StopTurn clears the point too");
+        // The ack (turn ack epoch 740, angle 744) is read with the offset from the same poseSequence copy.
+        hooksView.Write(60, 10); hooksView.Write(64, 1f); hooksView.Write(76, 0f); hooksView.Write(80, 0f); hooksView.Write(84, 0f); hooksView.Write(88, 1f); hooksView.Write(740, 7); hooksView.Write(744, -1.25f);
+        var ack = hooksDriver.ReadMotion(out bool ackConsistent);
+        Check(ackConsistent && ack.TurnAckEpoch == 7 && ack.TurnAckAngle == -1.25f && ack.Translation.X == 1, "ReadMotion returns the turn ack with the offset");
+        hooksView.Write(60, 11); hooksView.Write(740, 8);
+        var tornAck = hooksDriver.ReadMotion(out bool tornConsistent);
+        Check(!tornConsistent && tornAck.TurnAckEpoch == 7, "A half-written pose pair (odd sequence) gives the last consistent ack, not the new one");
+        hooksView.Write(60, 12);
+        // Opening the channel (also again for the same driver) takes a roll left behind back and counts a generation; closing with a reset does the same.
+        string reopenChannel = Channel();
+        using var reopenShared = MemoryMappedFile.CreateNew(reopenChannel, 748);
+        using var reopenView = reopenShared.CreateViewAccessor(0, 748);
+        reopenView.Write(0, 1234);
+        reopenView.Write(12, Environment.TickCount);
+        reopenView.Write(376, 1);
+        reopenView.Write(420, 3);
+        reopenView.Write(524, Environment.TickCount);
+        reopenView.Write(704, 1);
+        reopenView.Write(712, 55); // a roll an app left behind
+        var closing = new RotationDriver(reopenChannel);
+        closing.Poll();
+        Check(closing.SupportsTurn && closing.Generation == 1 && reopenView.ReadInt32(712) == 0, "Opening the channel clears a roll left in it (epoch 0) and counts generation 1");
+        reopenView.Write(712, 56);
+        closing.PollNow();
+        Check(reopenView.ReadInt32(712) == 56 && closing.Generation == 1, "A normal poll does not touch the block and does not count a generation");
+        closing.Dispose();
+        Check(reopenView.ReadInt32(712) == 0 && reopenView.ReadInt32(4) == 0, "Closing the channel with a reset writes epoch 0 (and command 0)");
+        reopenView.Write(712, 57);
+        using var reopened = new RotationDriver(reopenChannel);
+        reopened.Poll();
+        Check(reopened.SupportsTurn && reopenView.ReadInt32(712) == 0, "Opening the channel again (same driver) clears a roll left in it");
+        reopened.Dispose();
+        // An earlier driver (636 bytes, flight version 2) lacks the hand-over: it is older than the app, and no hand-over is asked of it.
+        string earlierChannel = Channel();
+        using var earlierShared = MemoryMappedFile.CreateNew(earlierChannel, 636);
+        using var earlierView = earlierShared.CreateViewAccessor(0, 636);
+        earlierView.Write(0, 1234);
+        earlierView.Write(12, Environment.TickCount);
+        earlierView.Write(376, 1);
+        earlierView.Write(420, 2);
+        earlierView.Write(524, Environment.TickCount);
+        using var earlierDriver = new RotationDriver(earlierChannel);
+        earlierDriver.Poll();
+        earlierDriver.SetFlight(new RotationDriver.FlightMotion(new Vector3(1, 0, 0), 0, Vector3.UnitY, 0, Epoch: 5, HandoverAcceleration: 8, HandoverTurnAcceleration: 3, HandoverMaxSeconds: 30));
+        Check(earlierDriver.Ready && !earlierDriver.SupportsHandover && earlierDriver.SupportsFlightGlide && earlierDriver.Outdated && earlierDriver.StateNote is { } earlierNote && earlierNote.Contains("older"),
+            "A driver with flight version 2 (636 bytes) is reported as older than the app and has no hand-over");
+        Check(earlierView.ReadSingle(436) == 1 && earlierView.ReadInt32(500) == 5, "An earlier driver still takes the flight update (the hand-over fields are not asked of it)");
+        hooksDriver.SetFlight(new RotationDriver.FlightMotion(Vector3.Zero, 0, Vector3.UnitY, 0, Epoch: 6, HandoverAcceleration: 8, HandoverTurnAcceleration: 3.5f, HandoverMaxSeconds: 700));
+        Check(hooksView.ReadSingle(636) == 8 && hooksView.ReadSingle(640) == 3.5f && hooksView.ReadSingle(644) == 600 && hooksView.ReadInt32(500) == 6, "The hand-over fields are written with the flight update (the max seconds are limited to 600)");
+        hooksDriver.SetFlight(new RotationDriver.FlightMotion(Vector3.Zero, 0, Vector3.UnitY, 0, Epoch: 6, HandoverAcceleration: float.NaN, HandoverTurnAcceleration: -4, HandoverMaxSeconds: float.PositiveInfinity));
+        Check(hooksView.ReadSingle(636) == 0 && hooksView.ReadSingle(640) == 0 && hooksView.ReadSingle(644) == 0, "A hand-over value that is not finite, or negative, is written as 0 (no hand-over)");
+        hooksDriver.StopFlight();
+        Check(hooksView.ReadSingle(636) == 0 && hooksView.ReadInt32(500) == 0, "Stopping the flight clears the hand-over fields");
         flightDriver.SetFlight(new Vector3(1.5f, -2, 25), -.75f, new Vector3(0, 2, 0), 2);
         Check(flightView.ReadInt32(4) == 2 && flightView.ReadInt32(424) == 4 && (flightView.ReadInt32(424) & 1) == 0 &&
             unchecked((uint)(Environment.TickCount - flightView.ReadInt32(428))) < 1000 && flightView.ReadInt32(432) == 3 &&
@@ -181,9 +307,9 @@ internal static partial class Program
             "The wall, floor and ceiling grids each have their own color");
 
         // After the SteamVR dashboard closes, a fall it cancelled starts again in the regular drag modes only with gravity, no drag, no hovering and the space above its rest height.
-        Check(MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, false, 50, false, 1.2f) && MainWindow.FallShouldResume(TeleportMode.Fly, false, false, false, 10, false, .5f) &&
-            MainWindow.FallShouldResume(TeleportMode.ControllerTurn, false, false, false, 10, false, .5f) &&
-            !MainWindow.FallShouldResume(TeleportMode.Normal, false, false, false, 50, false, 1.2f) && !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, true, false, false, 50, false, 1.2f) &&
+        Check(MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, false, 50, false, 1.2f) && MainWindow.FallShouldResume(TeleportMode.Flight, false, false, false, 10, false, .5f) &&
+            MainWindow.FallShouldResume(TeleportMode.SpaceDrag3D, false, false, false, 10, false, .5f) &&
+            !MainWindow.FallShouldResume(TeleportMode.Teleport, false, false, false, 50, false, 1.2f) && !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, true, false, false, 50, false, 1.2f) &&
             !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, true, false, 50, false, 1.2f) && !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, true, 50, false, 1.2f) &&
             !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, false, 0, false, 1.2f) && !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, false, 50, true, 1.2f) &&
             !MainWindow.FallShouldResume(TeleportMode.SpaceDrag, false, false, false, 50, false, 0),
@@ -195,9 +321,257 @@ internal static partial class Program
             fallWindow.Act(DashboardAction.GravityUp);
             bool blocked = !fallWindow.ResumeFallForTest(1.2f, hovering: true) && !fallWindow.ResumeFallForTest(0) && !fallWindow.FallingNow;
             bool resumed = fallWindow.ResumeFallForTest(1.2f) && fallWindow.FallingNow;
-            fallWindow.SelectMode(TeleportMode.Fly);
+            fallWindow.SelectMode(TeleportMode.Flight);
             Check(noGravity && blocked && resumed, "The window re-arms the fall after the dashboard closed only above the rest height with gravity above 0");
         }
+        BandChannelChecks();
+    }
+
+    // The band block (offset 760, Rubber Band): the 840-byte channel of the current driver, the 760-byte one before it (older than the app, no band), the writes of SetBand / StopBand,
+    // the command helpers (ReleaseToBand, KeepOffsetForBand with the Reset bookkeeping) and the ack read with the offset.
+    private static void BandChannelChecks()
+    {
+        string Channel() => @"Local\OVRSpaceControl.Poses.test" + Guid.NewGuid().ToString("N");
+        string current = Channel();
+        using var shared = MemoryMappedFile.CreateNew(current, 840);
+        using var view = shared.CreateViewAccessor(0, 840);
+        view.Write(0, 1234);
+        view.Write(12, Environment.TickCount);
+        view.Write(376, 1);
+        view.Write(420, 3);
+        view.Write(704, 4);
+        view.Write(760, 3);
+        view.Write(524, Environment.TickCount);
+        using var driver = new RotationDriver(current);
+        driver.Poll();
+        Check(driver.Ready && driver.SupportsBand && driver.ViewSize == 840 && !driver.Outdated && driver.StateNote is null && view.ReadInt32(768) == 0 && view.ReadInt32(764) == 2,
+            "The current driver's channel (840 bytes, band version 3) supports the band and is not older than the app; the first open writes epoch 0 inside a sequence pair");
+
+        // The earlier driver (760 bytes, before the band block): older than the app, no band; nothing is written to the band area (its mapping is rounded up to a page, so the 840-byte view opens: the version at 760 decides).
+        string earlier = Channel();
+        using var earlierShared = MemoryMappedFile.CreateNew(earlier, 760);
+        using var earlierView = earlierShared.CreateViewAccessor(0, 760);
+        using var earlierBeyond = earlierShared.CreateViewAccessor(0, 840);
+        earlierView.Write(0, 1234);
+        earlierView.Write(12, Environment.TickCount);
+        earlierView.Write(376, 1);
+        earlierView.Write(420, 3);
+        earlierView.Write(704, 2);
+        earlierView.Write(524, Environment.TickCount);
+        using var earlierDriver = new RotationDriver(earlier);
+        earlierDriver.Poll();
+        Check(earlierDriver.Ready && earlierDriver.SupportsTurnPoint && !earlierDriver.SupportsBand && earlierDriver.Outdated && earlierDriver.StateNote is { } earlierNote && earlierNote.Contains("older"),
+            "A driver from before the band block (760 bytes) is reported as older than the app and has no band");
+        Check(!earlierDriver.SetBand(1, true, true, 5, 3, 9.8f, Vector3.UnitY, 0, 3) && earlierDriver.ReadBand() == (0, 0), "SetBand refuses on a 760-byte driver and ReadBand says (0, 0)");
+        earlierDriver.StopBand();
+        bool beyondClean = true;
+        for (int at = 760; at < 840; at += 4) beyondClean &= earlierBeyond.ReadInt32(at) == 0;
+        earlierDriver.Dispose();
+        Check(beyondClean && earlierBeyond.ReadInt32(4) == 0, "SetBand, StopBand and the open / close of a 760-byte driver write nothing at 760..839");
+
+        // A band version 1 driver (840 bytes, before the "turn stays" flag): older than the app, no band, nothing written in the band block.
+        string version1 = Channel();
+        using var version1Shared = MemoryMappedFile.CreateNew(version1, 840);
+        using var version1View = version1Shared.CreateViewAccessor(0, 840);
+        version1View.Write(0, 1234);
+        version1View.Write(12, Environment.TickCount);
+        version1View.Write(376, 1);
+        version1View.Write(420, 3);
+        version1View.Write(704, 2);
+        version1View.Write(760, 1);
+        version1View.Write(524, Environment.TickCount);
+        using var version1Driver = new RotationDriver(version1);
+        version1Driver.Poll();
+        bool version1Refused = version1Driver.Ready && !version1Driver.SupportsBand && version1Driver.Outdated && !version1Driver.SetBand(1, true, true, 5, 3, 9.8f, Vector3.UnitY, 0, 3, true) && version1Driver.ReadBand() == (0, 0);
+        version1Driver.StopBand();
+        bool version1Clean = true;
+        for (int at = 764; at < 840; at += 4) version1Clean &= version1View.ReadInt32(at) == 0;
+        Check(version1Refused && version1Clean && version1View.ReadInt32(760) == 1, "A band version 1 driver (840 bytes) is older than the app: no band, SetBand and StopBand write nothing at 764..839");
+
+        // A band version 2 driver (840 bytes, before the turn damping, the free turn and the pause): older than the app, no band, nothing written in the band block.
+        string version2 = Channel();
+        using var version2Shared = MemoryMappedFile.CreateNew(version2, 840);
+        using var version2View = version2Shared.CreateViewAccessor(0, 840);
+        version2View.Write(0, 1234);
+        version2View.Write(12, Environment.TickCount);
+        version2View.Write(376, 1);
+        version2View.Write(420, 3);
+        version2View.Write(704, 2);
+        version2View.Write(760, 2);
+        version2View.Write(524, Environment.TickCount);
+        using var version2Driver = new RotationDriver(version2);
+        version2Driver.Poll();
+        bool version2Refused = version2Driver.Ready && !version2Driver.SupportsBand && version2Driver.Outdated && version2Driver.StateNote is { } version2Note && version2Note.Contains("older") &&
+            !version2Driver.SetBand(1, true, true, 5, 3, 9.8f, Vector3.UnitY, 0, 3, true, false, true) && version2Driver.ReadBand() == (0, 0);
+        version2Driver.StopBand();
+        bool version2Clean = true;
+        for (int at = 764; at < 840; at += 4) version2Clean &= version2View.ReadInt32(at) == 0;
+        Check(version2Refused && version2Clean && version2View.ReadInt32(760) == 2, "A band version 2 driver (840 bytes) is older than the app: no band, SetBand and StopBand write nothing at 764..839");
+
+        // SetBand: 768..803 inside one sequence pair, the axis made a unit vector, the command and the driver's own fields untouched.
+        view.Write(4, 2);
+        view.Write(804, 77); view.Write(808, 3); // the driver's ack and state
+        for (int at = 812; at < 840; at += 4) view.Write(at, 0x5A5A5A5A);
+        int sequence = view.ReadInt32(764);
+        Check(driver.SetBand(5, true, true, 5f, 3.5f, 9.80665f, new Vector3(0, 3, 0), -.25f, 2.5f) && view.ReadInt32(764) == sequence + 2 && view.ReadInt32(768) == 5 && view.ReadInt32(772) == 3 &&
+            view.ReadSingle(776) == 5f && view.ReadSingle(780) == 3.5f && view.ReadSingle(784) == 9.80665f && view.ReadSingle(788) == 0 && view.ReadSingle(792) == 1 && view.ReadSingle(796) == 0 && view.ReadSingle(800) == -.25f && view.ReadSingle(812) == 2.5f,
+            "SetBand writes the epoch, the flags (bit 0 rotate, bit 1 floor), omega, damping, gravity, the unit axis, the floor limit and the turn damping (812) between even sequence numbers");
+        bool untouched = view.ReadInt32(4) == 2 && view.ReadInt32(804) == 77 && view.ReadInt32(808) == 3;
+        for (int at = 816; at < 840; at += 4) untouched &= view.ReadInt32(at) == 0x5A5A5A5A;
+        Check(untouched, "SetBand leaves the command word, the driver's ack and state (804, 808) and the reserved bytes (816..839) alone");
+        view.Write(4, 0);
+        Check(driver.SetBand(6, false, false, 5f, 0, 0, Vector3.Zero, 0, 0) && view.ReadInt32(4) == 0 && view.ReadInt32(772) == 0 && view.ReadSingle(792) == 0,
+            "SetBand writes no command even when it is 0, and takes no axis where none is needed (no gravity, no floor)");
+        Check(driver.SetBand(6, true, true, 5f, 1f, 0, Vector3.UnitY, 0, 1f, keepTurn: true) && view.ReadInt32(772) == 7 && driver.SetBand(6, false, false, 5f, 1f, 0, Vector3.Zero, 0, 1f, true) && view.ReadInt32(772) == 4 &&
+            driver.SetBand(6, true, true, 5f, 1f, 0, Vector3.UnitY, 0, 1f) && view.ReadInt32(772) == 3 && view.ReadInt32(768) == 6,
+            "SetBand's keepTurn is flag bit 2 (rotate 1 + floor 2 + keep 4 = 7, keep alone = 4), and without it the flags are as before (3)");
+        Check(driver.SetBand(6, true, false, 5f, 1f, 0, Vector3.Zero, 0, 1f, freeTurn: true) && view.ReadInt32(772) == 9 && driver.SetBand(6, true, false, 5f, 1f, 0, Vector3.Zero, 0, 1f, paused: true) && view.ReadInt32(772) == 17 &&
+            driver.SetBand(6, true, true, 5f, 1f, 0, Vector3.UnitY, 0, 1f, keepTurn: true, freeTurn: true, paused: true) && view.ReadInt32(772) == 31 && driver.SetBand(6, true, true, 5f, 1f, 0, Vector3.UnitY, 0, 1f) && view.ReadInt32(772) == 3,
+            "SetBand's freeTurn is flag bit 3 and paused is flag bit 4 (rotate 1 + free 8 = 9, rotate 1 + paused 16 = 17, every flag = 31), none set = as before (3)");
+        // clamped to the driver's ranges
+        Check(driver.SetBand(7, false, true, 1000f, 1000f, 1000f, Vector3.UnitY, 1e9f, 1000f) && view.ReadSingle(776) == 50f && view.ReadSingle(780) == 200f && view.ReadSingle(784) == 200f && view.ReadSingle(800) == 100000f && view.ReadSingle(812) == 200f &&
+            driver.SetBand(8, false, true, -3f, -1f, -2f, Vector3.UnitY, -1e9f, -1f) && view.ReadSingle(776) == .01f && view.ReadSingle(780) == 0 && view.ReadSingle(784) == 0 && view.ReadSingle(800) == -100000f && view.ReadSingle(812) == 0 &&
+            driver.SetBand(8, false, true, .036f, 1f, 0, Vector3.UnitY, 0, 1f) && view.ReadSingle(776) == .036f,
+            "SetBand clamps omega to .01..50, damping and turn damping to 0..200, gravity to 0..200 and the floor limit to +-100000 (omega .036, the new 1 % strength, goes through)");
+        // refused: nothing is written
+        int before = view.ReadInt32(764);
+        float nan = float.NaN, inf = float.PositiveInfinity;
+        bool refused = !driver.SetBand(0, false, false, 5, 1, 0, Vector3.UnitY, 0, 1) && !driver.SetBand(9, false, false, nan, 1, 0, Vector3.UnitY, 0, 1) && !driver.SetBand(9, false, false, 5, inf, 0, Vector3.UnitY, 0, 1) &&
+            !driver.SetBand(9, false, false, 5, 1, nan, Vector3.UnitY, 0, 1) && !driver.SetBand(9, false, false, 5, 1, 0, Vector3.UnitY, nan, 1) && !driver.SetBand(9, false, false, 5, 1, 0, new Vector3(0, nan, 0), 0, 1) &&
+            !driver.SetBand(9, false, true, 5, 1, 0, Vector3.Zero, 0, 1) && !driver.SetBand(9, false, false, 5, 1, 4, new Vector3(0, .1f, 0), 0, 1) && !driver.SetBand(9, false, false, 5, 1, 0, Vector3.UnitY, 0, nan) && !driver.SetBand(9, false, false, 5, 1, 0, Vector3.UnitY, 0, inf);
+        Check(refused && view.ReadInt32(764) == before && view.ReadInt32(768) == 8, "SetBand refuses epoch 0, values that are not finite (the turn damping too) and a missing axis (with gravity or the floor): nothing is written");
+        // StopBand: epoch 0 and zeros in 772..803 and 812 inside one pair
+        driver.SetBand(10, true, true, 5f, 3.5f, 9.80665f, Vector3.UnitY, -.25f, 2.5f);
+        before = view.ReadInt32(764);
+        driver.StopBand();
+        bool cleared = view.ReadInt32(764) == before + 2 && view.ReadInt32(768) == 0 && view.ReadInt32(812) == 0;
+        for (int at = 772; at < 804; at += 4) cleared &= view.ReadInt32(at) == 0;
+        Check(cleared && view.ReadInt32(804) == 77 && view.ReadInt32(808) == 3, "StopBand writes epoch 0 and zeros in 772..803 and 812 inside one pair and leaves the driver's fields");
+        // every open and the close with a reset take a band left in the block back (also the same driver)
+        view.Write(768, 55);
+        driver.PollNow();
+        Check(view.ReadInt32(768) == 55, "A normal poll does not touch the band block");
+        view.Write(0, 1234);
+        using var closing = new RotationDriver(current);
+        closing.Poll();
+        Check(closing.SupportsBand && view.ReadInt32(768) == 0 && closing.Generation == 1, "Opening the channel clears a band left in the block (epoch 0)");
+        view.Write(768, 56);
+        closing.Dispose();
+        Check(view.ReadInt32(768) == 0, "Closing the channel with a reset writes band epoch 0");
+        view.Write(768, 57);
+        using var reopened = new RotationDriver(current);
+        reopened.Poll();
+        Check(view.ReadInt32(768) == 0 && reopened.Generation == 1, "Opening the same driver again also clears a band left in the block");
+        reopened.Dispose();
+
+        // The ack comes with the offset from the same pose pair; an odd sequence gives the last consistent one.
+        using var reading = new RotationDriver(current);
+        reading.Poll();
+        view.Write(60, 10); view.Write(804, 9); view.Write(808, 2);
+        Check(reading.ReadBand() == (9, 2), "ReadBand returns the ack epoch and the state");
+        view.Write(60, 11); view.Write(804, 10); view.Write(808, 3);
+        Check(reading.ReadBand() == (9, 2), "A half-written pose pair (odd sequence) gives the last consistent band ack");
+        view.Write(60, 12);
+        Check(reading.ReadBand() == (10, 3), "The next consistent pair gives the new ack");
+
+        // ReleaseToBand: command 2 only while holding.
+        view.Write(4, 0);
+        reading.ReleaseToBand();
+        bool notHolding = view.ReadInt32(4) == 0;
+        reading.Hold(3, 4, 0, 0, 100);
+        bool holdWritten = view.ReadInt32(4) == 16 + 3 + 64 * 3 && reading.Holding;
+        reading.ReleaseToBand();
+        Check(notHolding && holdWritten && view.ReadInt32(4) == 2 && !reading.Holding, "ReleaseToBand writes command 2 and ends the hold, and does nothing while not holding");
+
+        // StopMotion right after a release into the band leaves command 2 until the driver has published twice (a publish already running at the release also moves the counter); after that it writes 3.
+        view.Write(60, 20);
+        reading.Hold(3, 4, 0, 0, 100);
+        reading.ReleaseToBand();
+        reading.StopMotion();
+        bool at0 = view.ReadInt32(4) == 2;
+        view.Write(60, 22); // one publish
+        reading.StopMotion();
+        bool at2 = view.ReadInt32(4) == 2;
+        view.Write(60, 24); // two publishes
+        reading.StopMotion();
+        Check(at0 && at2 && view.ReadInt32(4) == 3, "StopMotion keeps command 2 right after a release into the band and for one publish, and writes 3 after two");
+        // a new Hold ends the guard: a command 2 written by anyone later is stopped at once
+        reading.Hold(3, 4, 0, 0, 100);
+        reading.ReleaseToBand();
+        reading.Hold(3, 4, 0, 0, 100);
+        view.Write(4, 2);
+        reading.StopMotion();
+        Check(view.ReadInt32(4) == 3, "A new Hold clears the release guard of StopMotion");
+        // the guard counts across the wrap of the pose counter
+        view.Write(60, int.MaxValue - 1);
+        reading.Hold(3, 4, 0, 0, 100);
+        reading.ReleaseToBand();
+        view.Write(60, int.MinValue + 1); // +3
+        reading.StopMotion();
+        bool wrap3 = view.ReadInt32(4) == 2;
+        view.Write(60, int.MinValue + 2); // +4
+        reading.StopMotion();
+        Check(wrap3 && view.ReadInt32(4) == 3, "The release guard of StopMotion is safe across the wrap of the pose counter");
+
+        // KeepOffsetForBand: a glide becomes 2; command 0 (a Reset) only once the driver has seen it (two headset publishes); never while holding; nothing for the other commands.
+        view.Write(4, -101);
+        reading.KeepOffsetForBand();
+        bool glide = view.ReadInt32(4) == 2;
+        foreach (int command in new[] { 2, 3, 4 })
+        {
+            view.Write(4, command);
+            reading.KeepOffsetForBand();
+            glide &= view.ReadInt32(4) == command;
+        }
+        reading.Hold(3, 4, 0, 0, 100);
+        reading.KeepOffsetForBand();
+        bool held = view.ReadInt32(4) == 16 + 3 + 64 * 3;
+        reading.ReleaseToBand();
+        Check(glide && held, "KeepOffsetForBand turns a glide (below 0) into command 2 and leaves 2, 3, 4 and a hold alone");
+        view.Write(60, 100);
+        reading.Reset();
+        bool resetWritten = view.ReadInt32(4) == 0 && !reading.ResetSeen;
+        reading.KeepOffsetForBand();
+        bool waits = view.ReadInt32(4) == 0;
+        view.Write(60, 102); // one publish
+        reading.KeepOffsetForBand();
+        bool oneIsNotEnough = view.ReadInt32(4) == 0 && !reading.ResetSeen;
+        view.Write(60, 104); // two publishes
+        bool seen = reading.ResetSeen;
+        reading.KeepOffsetForBand();
+        Check(resetWritten && waits && oneIsNotEnough && seen && view.ReadInt32(4) == 2, "KeepOffsetForBand keeps command 0 (a Reset) until the driver has published twice after it, then writes 2");
+        view.Write(4, 0); // a command 0 with no Reset waiting (the driver was just started) is replaced at once
+        reading.KeepOffsetForBand();
+        Check(reading.ResetSeen && view.ReadInt32(4) == 2, "With no Reset waiting, command 0 becomes 2 at once");
+        // a Reset waiting across the wrap of the pose counter is still seen after four more
+        view.Write(60, int.MaxValue - 1);
+        reading.Reset();
+        bool wrapWaits = !reading.ResetSeen;
+        view.Write(60, int.MinValue + 2); // +4 across the wrap
+        Check(wrapWaits && reading.ResetSeen, "The wait for the driver to see a Reset is safe across the wrap of the pose counter");
+        // a reopen forgets a Reset that was waiting
+        view.Write(60, 200);
+        reading.Reset();
+        view.Write(4, 0);
+        view.Write(524, Environment.TickCount - 10000);
+        reading.PollNow();
+        view.Write(524, Environment.TickCount);
+        reading.PollNow();
+        // the same driver still holds the Reset's command 0 after a reopen: the wait for two publishes starts again (the Reset is not lost); other commands and a new driver wait for nothing
+        bool reopenWaits = reading.Connected && !reading.ResetSeen && view.ReadInt32(4) == 0;
+        reading.KeepOffsetForBand();
+        bool reopenKeeps = view.ReadInt32(4) == 0;
+        view.Write(60, 204);
+        bool reopenSeen = reading.ResetSeen;
+        reading.KeepOffsetForBand();
+        Check(reopenWaits && reopenKeeps && reopenSeen && view.ReadInt32(4) == 2, "Reopening the same driver with command 0 still in it waits for two publishes again, then writes 2");
+        view.Write(4, 2);
+        view.Write(524, Environment.TickCount - 10000);
+        reading.PollNow();
+        view.Write(524, Environment.TickCount);
+        reading.PollNow();
+        Check(reading.Connected && reading.ResetSeen, "Reopening the channel with any other command waits for no Reset");
+        reading.Dispose();
     }
     private static void DriverAliveChecks()
     {

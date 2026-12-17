@@ -36,14 +36,47 @@ Here are the features currently available:
   - Wall walk (adjusts stick direction)
   - Lock Sticks
   - Walk speed
+- Rubber Band **[new]** <br>
+  Anchors you where you are when you turn it on. Drag yourself away with Action, let go and the band pulls you back, with a swing past the anchor if you like. Reset sets a new anchor.
+  - Springiness
+  - Band strength
+  - Movement resistance
+  - Rotation resistance
+  - Gravity
+  - Floor collision
+  - Drag multiplier
+  - Acceleration strength
+  - 3D mode (dragging also turns you, like 3D Space Drag)
+  - Return rotation (off: the band does not turn you back)
 - Direct Walk <br>
   Lets you walk/turn just in the playspace. You can, for example, freely move in the SteamVR environment. When you lock your avatar in VRChat with GoGo Loco, you can just walk through walls.
   - Walk speed
   - Turn speed
   - Lock sticks
 - Idle Bobbing 
-  - Bobbing intensity
-  - Bobbing time <br>
+  - Bobbing intensity (now 1 to 1000 cm) **[new]**
+  - Bobbing time (now 0.1 to 100 seconds) **[new]**
+- Smooth Reset **[new]** <br>
+  Flies you back to where you started, like a plane coming in to land, and turns you around on the way. Works in Space Drag, 3D Space Drag, Flight Mode and with Rubber Band on, not while another gimmick is on.
+  - Override Reset button (the Reset button on your controller flies you back too)
+  - Return speed
+  - Acceleration
+  - Turn smoothness
+  - Max flight time
+- Reset Offset **[new]** <br>
+  Reset and Smooth Reset bring you to a set height instead of the floor. Save up to 4 offsets and pick one with the Offset button on the wrist menu.
+  - Offset 1 to 4 (a number below 0 puts you under your start)
+  - Advanced: X, Height, Z, Yaw, Pitch and Roll for every offset
+  - Offset from center or headset
+- Snap Roll **[new]** <br>
+  Rotates you by 45° or 90° per press of a wrist menu button. Works in every mode, but not while a gimmick is on. Two +90° presses forward turn you upside down.
+  - Direction (Forward / back, Sideways or Turn)
+  - Direction from center or headset
+  - Rotation point (Headset, Right/Left Controller or a tracker)
+  - Offset down (roll around your waist or your feet)
+  - Rotation smooth/instant
+  - Roll time
+  - Delay <br>
 
 
 ### Space Drag
@@ -61,7 +94,7 @@ Offers a wide range of customization options, more than most other apps.
 - Ceiling Bounce
 - Ceiling Height
 - Place Walls (to bounce off)
-- Edit Walls (point at a wall and press Boost to remove it, or add a new one) **[new]**
+- Edit Walls (point at a wall and press Boost to remove it, or add a new one)
 - Show Boundaries (displays walls, ceiling, and floor)
 
 ### 3D Space Drag
@@ -80,7 +113,7 @@ This feature requires the optional SteamVR driver, which can be installed from t
 - Ceiling Bounce
 - Ceiling Height
 - Place Walls (to bounce off)
-- Edit Walls (point at a wall and press Boost to remove it, or add a new one) **[new]**
+- Edit Walls (point at a wall and press Boost to remove it, or add a new one)
 - Show Boundaries (displays walls, ceiling, and floor)
 
 
@@ -160,7 +193,8 @@ Now saves rotation yaw and roll correctly. <br>
 
 ### Settings
 
-- Debug option for troubleshooting. A crash is also written to `logs\crash.log` next to the exe. **[new]**
+- Old settings files are converted to the new version automatically. The old file is kept as a copy. **[new]**
+- Debug option for troubleshooting. A crash is also written to `logs\crash.log` next to the exe.
 - Install/uninstall Driver (Driver install is automatic now)
 - Startup options
     - Start with SteamVR
@@ -175,18 +209,19 @@ Now saves rotation yaw and roll correctly. <br>
     - Wrist overlay transparency on hover
     - Wrist overlay selected outline always visible
     - Wrist overlay button background on/off
-    - Show time / Show coordinates: a thin bar above the wrist menu **[new]**
+    - Show time / Show coordinates: a thin bar above the wrist menu
     - Wrist menu layout Editor.
       - Complete control on what features you want to have and where.
-      - Upright button: turns a tilt from 3D Space Drag or Flight back upright **[new]**
+      - Upright button: turns a tilt from 3D Space Drag or Flight back upright
+      - Smooth reset, Offset, Rubber band and Roll (+45°, −45°, +90°, −90°) buttons **[new]**
 - VR display and controls
     - Show offset coordinates in app
     - Flight direction line off/length
     - Show play space center
     - Accent color. You can also set transparency for center and flight line.
-      - Two colors: selected buttons fade from Color 1 to Color 2. You can type a hex code like `#FF8800`. **[new]**
-      - Animated: the colored patterns move slowly. Speed sets how fast. **[new]**
-      - Scale with distance: the center marker grows when you are far away. **[new]**
+      - Two colors: selected buttons fade from Color 1 to Color 2. You can type a hex code like `#FF8800`.
+      - Animated: the colored patterns move slowly. Speed sets how fast.
+      - Scale with distance: the center marker grows when you are far away.
     - Space Drag rotation pivot. Best is headset to reduce motion sickness. You can also choose VR trackers.
 
  
@@ -220,6 +255,8 @@ Get `OVR-Space-Control-Portable-win-x64.zip` from [Releases](https://github.com/
 - Windows x64 and SteamVR are needed.
 - Nothing else has to be installed: .NET is built into the exe.
 
+**Updating:** close the app and SteamVR, then overwrite the old files with the new ones. Keep your `settings.json`, the app converts it by itself. Start SteamVR again so it loads the new driver. If you use a new folder instead, press **Settings > Repair driver** and restart SteamVR.
+
 # Quick Start
 
 OVR Space Control moves your SteamVR play space. Drag it, fly with it or teleport it, so you can go where your room does not reach.
@@ -233,7 +270,7 @@ OVR Space Control moves your SteamVR play space. Drag it, fly with it or telepor
 
 Was SteamVR already running? Then restart SteamVR once so the driver loads.
 
-The driver is needed for pitch and roll in 3D Space Drag, for Australian Mode and for Spiderman Mode. If it is missing, press **Settings > Repair driver** and restart SteamVR.
+The driver is needed for pitch and roll in 3D Space Drag, for Australian Mode, Spiderman Mode, Rubber Band and Snap Roll. If it is missing, press **Settings > Repair driver** and restart SteamVR.
 
 **Uninstall driver** removes it. The app will not install it again as long as the settings file is not deleted.
 
@@ -297,6 +334,7 @@ A small menu on your wrist. It switches modes without the dashboard.
 
 - **Show time** and **Show coordinates** (same settings page) add a thin bar above the menu.
 - **Upright** (add it in **Edit layout**) turns a tilt from 3D Space Drag or Flight back upright. Your view stays in place.
+- **Smooth reset**, **Offset**, **Rubber band** and the four Roll buttons are not on the menu at first. Add them in **Edit layout** too.
 
 ### 6. Gimmicks
 
@@ -306,11 +344,20 @@ Gimmicks are special modes. **You turn them on and off only with their wrist men
 | --- | --- |
 | **Australian Mode** | Flips you upside down. Gravity then pulls you to the ceiling, where you stand. |
 | **Spiderman Mode** | You start on the floor, also with no walls: place them while it is on. Walk into a wall or the ceiling, or press **Next wall**, to stand on it. |
+| **Rubber Band** | Anchors you where you are. Hold Action to drag away, let go and the band pulls you back. If you are tilted, it turns you upright first. |
 | **Direct Walk** | The left stick walks, the right stick turns. It moves your play space, so it works in every game. Action does nothing while it is on. |
 | **Idle Bobbing** | Lets you float up and down slightly, just like people who can fly in cartoons and anime. Works with every mode and gimmick. |
 
 - While a gimmick is on, it overrides the other movement features.
 - Turning it off restores everything. Choosing a mode tab also ends it.
+
+The Gimmicks tab also has three helpers. There is nothing to switch on, you just press their wrist menu button:
+
+| Helper | What it does |
+| --- | --- |
+| **Smooth Reset** | Flies you back to your start. Press Reset again to land at once, or Action to stop where you are. It does not work in the teleport modes or while a gimmick other than Rubber Band is on. |
+| **Reset Offset** | The **Offset** button picks one of your saved offsets. The next Reset or Smooth Reset brings you there. Picking one does not move you yet. It has no effect in Australian and Spiderman Mode. |
+| **Snap Roll** | The **+45°**, **−45°**, **+90°** and **−90°** buttons rotate you. Presses add up. Reset or **Upright** puts you level again. They do not work while a gimmick is on. |
 
 ### Tips
 
@@ -348,7 +395,7 @@ dotnet publish .\OVRSpaceControl.csproj -c Release --no-self-contained -o .\Buil
 
 The project also builds the native SteamVR driver (`NativeDriver`) with CMake, runs its pose tests and copies `driver_OVRSpaceControl.dll` into `SteamVR\driver\bin\win64`.
 
-To build only the app without the C++ toolchain, add `-p:SkipNativeDriver=true`. The app runs, but 3D Space Drag, Australian Mode and Spiderman Mode need the driver.
+To build only the app without the C++ toolchain, add `-p:SkipNativeDriver=true`. The app runs, but 3D Space Drag, Australian Mode, Spiderman Mode, Rubber Band and Snap Roll need the driver.
 
 **After changing the driver, restart SteamVR** so it loads the new DLL.
 

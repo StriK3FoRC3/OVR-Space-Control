@@ -94,7 +94,7 @@ internal sealed partial class MainWindow : Form
     private bool PlacingNow(out bool forSpiderman)
     {
         forSpiderman = PlacingSpidermanWallsNow;
-        return forSpiderman || PlacingWallsNow && IsDragMode && mode != TeleportMode.Fly;
+        return forSpiderman || PlacingWallsNow && IsDragMode && mode != TeleportMode.Flight;
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ internal sealed partial class MainWindow : Form
     }
 
     /// <summary>Whether placing drags with the 3D Space Drag tab's step: only Space Drag's own placing in that tab. All other placing drags as the Space Drag tab.</summary>
-    internal static bool PlacingUses3DDrag(bool forSpiderman, TeleportMode mode) => !forSpiderman && mode == TeleportMode.ControllerTurn;
+    internal static bool PlacingUses3DDrag(bool forSpiderman, TeleportMode mode) => !forSpiderman && mode == TeleportMode.SpaceDrag3D;
 
     /// <summary>
     /// The 3D tab's step while placing and no drag is active: the Auto bounce floor keeps following the head, a driver hold never stays stuck (the driver glides and falls on its own),
@@ -240,7 +240,7 @@ internal sealed partial class MainWindow : Form
             else if (origin != 0) { HoldSpaceDrag(origin); status = "3D Space Drag active."; }
             else ReleaseSpaceDrag();
             // The driver glides and falls on its own; bobbing waits until that offset stops changing, then the driver's flight block carries it (BobPath.Turn3D; the app moves the play space itself when the driver can not).
-            float bobDelta = IdleBobDelta(!release && origin == 0 && BobbingNow && mode == TeleportMode.ControllerTurn, AppClock.Ms, requireStill: true, path: BobPath.Turn3D);
+            float bobDelta = IdleBobDelta(!release && origin == 0 && BobbingNow && mode == TeleportMode.SpaceDrag3D, AppClock.Ms, requireStill: true, path: BobPath.Turn3D);
             if (bobDelta != 0) space!.Drag(space.CurrentCalibration(), UpAxis * bobDelta);
             return;
         }
@@ -271,7 +271,7 @@ internal sealed partial class MainWindow : Form
 
     private void UpdateDrag(ulong origin, bool release)
     {
-        bool fallback3D = mode == TeleportMode.ControllerTurn || mode == TeleportMode.Custom && editorDrag3D;
+        bool fallback3D = mode == TeleportMode.SpaceDrag3D || mode == TeleportMode.Custom && editorDrag3D;
         bool regularDrag = mode == TeleportMode.SpaceDrag || BackgroundDragEnabled || fallback3D;
         var controls = fallback3D ? new DragControls(turnDragSteps * .25m) { AccelerationStrength = turnStrength } : DragNow;
         if (origin == 0 || release)
@@ -297,7 +297,7 @@ internal sealed partial class MainWindow : Form
                 gravityTick = AppClock.Ms;
             }
             float bobDelta = IdleBobDelta(!release && BobbingNow &&
-                (mode == TeleportMode.SpaceDrag && !SpaceDragLockHeightNow || mode == TeleportMode.ControllerTurn) && (hoverTick != 0 || !AustralianSettling && !SpidermanSettling), AppClock.Ms, requireStill: true,
+                (mode == TeleportMode.SpaceDrag && !SpaceDragLockHeightNow || mode == TeleportMode.SpaceDrag3D) && (hoverTick != 0 || !AustralianSettling && !SpidermanSettling), AppClock.Ms, requireStill: true,
                 path: mode == TeleportMode.SpaceDrag ? BobPath.SpaceDrag : BobPath.None);
             ApplySpaceDragGravity(applyGravity: hoverTick == 0, bobDelta: bobDelta);
             drag = null;
@@ -466,13 +466,24 @@ internal sealed partial class MainWindow : Form
     /// <summary>Moves the bobbing phase on to <paramref name="now"/> and returns the height change since the last call.</summary>
     private float AdvanceBob(long now)
     {
-        float previous = FlightSteering.HoverOffset(hoverPhase, bobbingIntensity);
-        if (hoverTick == 0 || now - hoverTick > FlightSteering.BobRestartGapMs) { hoverTick = now; bobRunSeconds = 0; }   // new run: this tick's step is 0
+        if (bobAmplitude < 0) bobAmplitude = bobbingIntensity;   // first run: no height to lose
+        if (hoverTick == 0 || now - hoverTick > FlightSteering.BobRestartGapMs)
+        {
+            hoverTick = now;
+            bobRunSeconds = 0;   // new run: this tick's step is 0
+            if (hoverPhase == 0) bobAmplitude = bobbingIntensity;
+            if (BobWorstCm > BigBobCm) StartBigBobRun(); else bobKnown = false;
+        }
+        float previous = FlightSteering.HoverOffset(hoverPhase, bobAmplitude);
         float dt = Math.Clamp((now - hoverTick) / 1000f, 0, .06f);
-        hoverPhase = (hoverPhase + FlightSteering.BobEasedTime(bobRunSeconds, dt) * 40f / bobbingTimeTenths) % 4f;
+        float eased = FlightSteering.BobEasedTime(bobRunSeconds, dt);
+        hoverPhase = (hoverPhase + eased * 40f / bobbingTimeTenths) % 4f;
+        if (bobAmplitude != bobbingIntensity) EaseBobAmplitude(eased);
         bobRunSeconds = MathF.Min(bobRunSeconds + dt, FlightSteering.BobEaseSeconds);
         hoverTick = now;
-        return Up * (FlightSteering.HoverOffset(hoverPhase, bobbingIntensity) - previous);
+        float wave = FlightSteering.HoverOffset(hoverPhase, bobAmplitude) - previous;
+        if (BobWorstCm > BigBobCm) RememberBobStep(previous, wave); else bobKnown = false;
+        return Up * wave;
     }
 
     /// <summary>
@@ -528,8 +539,8 @@ internal sealed partial class MainWindow : Form
         }
         gravityTick = now;
 
-        bool fallback3D = mode == TeleportMode.ControllerTurn || mode == TeleportMode.Custom && editorDrag3D;
-        bool flight = mode == TeleportMode.Fly;
+        bool fallback3D = mode == TeleportMode.SpaceDrag3D || mode == TeleportMode.Custom && editorDrag3D;
+        bool flight = mode == TeleportMode.Flight;
         int linearResistance = mode == TeleportMode.Custom ? 100
             : flight ? flightResistance : fallback3D ? glideResistance : SpaceDragResistanceNow;
         int angularResistance = fallback3D && mode != TeleportMode.Custom ? spinResistance : linearResistance;
@@ -544,16 +555,16 @@ internal sealed partial class MainWindow : Form
         if (dragVelocity.LengthSquared() < 1e-6f) dragVelocity = Vector3.Zero;
         if (Math.Abs(dragYawVelocity) < 1e-3f) dragYawVelocity = 0;
         float up = Up;
-        float rest = up < 0 ? australian.RestOffset : 0;
+        float rest = (up < 0 ? australian.RestOffset : 0) + FloorRaiseNow; // a Reset Offset reset raises the rest height (0 with none picked, and with the flip gimmicks)
         float height = surface is float wallDistance ? wallDistance - standingHeight : OffsetY;
         // Upside down it is Australian mode's own gravity: Space Drag's can be 0 and the user still falls to the ceiling.
         int gravity = applyGravity && !australian.GravityDelayed(now) ? PullPercent(AustralianOn, australianGravity, flight ? flightGravity : fallback3D ? gravity3D : SpaceDragGravityNow) : 0;
         // Spiderman mode's gravity is its own (full) and pulls into the wall; while it turns or waits to bring the user down (or back to the floor) Space Drag's does not act either.
         if (frame is not null) gravity = applyGravity && !spiderman.Turning && !spiderman.GravityDelayed(now) ? SpidermanFlipper.GravityPercent : 0;
         else if (spiderman.Active || spiderman.GravityDelayed(now)) gravity = 0;
-        bool bounceFloor = mode != TeleportMode.Fly && (fallback3D ? floorBounce : SpaceDragFloorBounceNow);
-        bool bounceCeiling = mode != TeleportMode.Fly && !AustralianOn && !IsGimmickOn && (fallback3D ? ceilingBounce : SpaceDragCeilingBounceNow);
-        bool lockHeight = mode != TeleportMode.Fly && !fallback3D && SpaceDragLockHeightNow && !(AustralianOn && australianGravity > 0) && !(frame is not null && gravity > 0);
+        bool bounceFloor = mode != TeleportMode.Flight && (fallback3D ? floorBounce : SpaceDragFloorBounceNow);
+        bool bounceCeiling = mode != TeleportMode.Flight && !AustralianOn && !IsGimmickOn && (fallback3D ? ceilingBounce : SpaceDragCeilingBounceNow);
+        bool lockHeight = mode != TeleportMode.Flight && !fallback3D && SpaceDragLockHeightNow && !(AustralianOn && australianGravity > 0) && !(frame is not null && gravity > 0);
         if (lockHeight) delta.Y = 0;
         else
         {
@@ -565,7 +576,7 @@ internal sealed partial class MainWindow : Form
                     fallback3D ? floorOffsetCm : spaceDragFloorOffsetCm, ceilingCm, surface, (fallback3D ? floorOffsetAuto : spaceDragFloorOffsetAuto) ? up * (height - rest) : null);
 
         }
-        if (mode != TeleportMode.Fly && WallsBlock && vr!.RawHeadPose() is { Tracked: true } head)
+        if (mode != TeleportMode.Flight && WallsBlock && vr!.RawHeadPose() is { Tracked: true } head)
         {
             Matrix34 origin = space.CurrentCalibration().Origin;
             Vector3 position = origin.Unrotate(head.Matrix.Position - origin.Position);
@@ -694,15 +705,18 @@ internal sealed partial class MainWindow : Form
         // Upside down the user's height is measured down from the ceiling plane they stand on, and their movement and speed are turned over.
         float up = Up;
         float headHeight = 0;
-        if (vr?.RawHeadPose() is { Tracked: true } head)
+        if (bounceHeadForTest is float fakeHead) headHeight = fakeHead;
+        else if (vr?.RawHeadPose() is { Tracked: true } head)
         {
             headHeight = surfaceHeight ?? origin.Unrotate(head.Matrix.Position - origin.Position).Y;
             if (up < 0 && surfaceHeight is null) headHeight = ceilingCm / 100f - headHeight;
         }
         else if (feetHeight is null) return;
         else bounceCeiling = false;
+        // The head height here is measured in the shown frame, which already holds a Reset Offset raise: the fixed floor and the ceiling move up with it (0 with none picked, and with the flip gimmicks).
+        float raise = FloorRaiseNow;
         float reflection = BounceStep(up, ref movement, up * (verticalSpeed + dragVelocity.Y), acceleration, resistance, bounceFloor, bounceCeiling,
-            headHeight, feetHeight ?? headHeight, feetHeight is null ? floorCm / 100f : 0, ceilingHeightCm / 100f);
+            headHeight, feetHeight ?? headHeight, feetHeight is null ? floorCm / 100f + raise : 0, ceilingHeightCm / 100f + (ceilingHeightCm > 0 ? raise : 0));
         verticalSpeed *= reflection;
         dragVelocity.Y *= reflection;
     }

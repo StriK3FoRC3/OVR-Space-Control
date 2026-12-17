@@ -57,7 +57,7 @@ internal static partial class Program
             Check(!ui.PanelStateNow.WristResetConfirm && ui.PanelStateNow.WristMenuSizePercent == 70, "Confirm reset puts the wrist settings back to their defaults");
             using (var hoverPanel = new DashboardPanel())
             {
-                var resetPage = new PanelState(true, TeleportMode.Normal, CircleControls.Default, "", true, SettingsOpen: true, WristSettingsOpen: true);
+                var resetPage = new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "", true, SettingsOpen: true, WristSettingsOpen: true);
                 hoverPanel.Render(resetPage);
                 var resetTarget = TargetOf(resetPage, DashboardAction.WristResetSettings);
                 byte[] hovered = hoverPanel.CopyBgra(new DashboardPointerFrame(new Point(900, 400), resetTarget, 220));
@@ -102,16 +102,6 @@ internal static partial class Program
             StepperResetChecks();
             DriverRegistrationChecks();
             AustralianChecks(ui);
-            GimmickRuleChecks();
-            SpidermanChecks();
-            SpidermanWindowChecks(savedPath);
-            SpidermanRound2Checks(savedPath);
-            SpidermanCeilingChecks(savedPath);
-            SharedCeilingAndWallChecks(savedPath);
-            WallRemovalChecks();
-            SpidermanPlacingChecks();
-            FlightChecks();
-            DriverAliveChecks();
         }
         finally
         {
@@ -119,6 +109,21 @@ internal static partial class Program
             string uiLibraryFolder = Path.ChangeExtension(uiLibraryPath, null);
             if (Directory.Exists(uiLibraryFolder)) Directory.Delete(uiLibraryFolder, true);
         }
+    }
+
+    /// <summary>The rest of the window checks, none of them uses the window of <see cref="UiChecks"/>: its own topic (TestPlaySpaceGimmicks) so it runs beside the first part.</summary>
+    private static void UiGimmickChecks(string savedPath)
+    {
+        GimmickRuleChecks();
+        SpidermanChecks();
+        SpidermanWindowChecks(savedPath);
+        SpidermanRound2Checks(savedPath);
+        SpidermanCeilingChecks(savedPath);
+        SharedCeilingAndWallChecks(savedPath);
+        WallRemovalChecks();
+        SpidermanPlacingChecks();
+        FlightChecks();
+        DriverAliveChecks();
     }
 
     /// <summary>Main loop fixes: settings compare equal with a wrist pose, steady walls are not re-sent, the panel is only drawn while shown.</summary>
@@ -189,7 +194,7 @@ internal static partial class Program
 
         ui.HoldStepper(DashboardAction.CustomIntervalDown);
         int changing = ui.OpenedPattern!.IntervalMs;
-        ui.SelectMode(TeleportMode.Normal);
+        ui.SelectMode(TeleportMode.Teleport);
         Check(!ui.PatternSavePendingNow && library.Load(1)!.IntervalMs == changing, "Leaving the pattern before the release still saves the change");
         Reopen();
 
@@ -215,7 +220,7 @@ internal static partial class Program
         }
         ui.Act(DashboardAction.EditPoints);
         ui.TypeInCell(1, 0, "9");
-        ui.SelectMode(TeleportMode.Normal);
+        ui.SelectMode(TeleportMode.Teleport);
         Check(!ui.CellOpenNow && library.Load(1)!.Points[1].X == 9f, "Choosing another mode closes the open cell and saves the typed value");
         Reopen();
     }
@@ -237,7 +242,7 @@ internal static partial class Program
             foreach (var mode in Enum.GetValues<TeleportMode>())
             {
                 repeat.SelectMode(mode);
-                if (mode == TeleportMode.Fly) { repeat.Act(DashboardAction.FlyDirection); repeat.Act(DashboardAction.IdleHoverBobbing); }
+                if (mode == TeleportMode.Flight) { repeat.Act(DashboardAction.FlyDirection); repeat.Act(DashboardAction.IdleHoverBobbing); }
                 Visit();
             }
             repeat.Act(DashboardAction.Settings);
@@ -251,9 +256,17 @@ internal static partial class Program
             Visit();
             repeat.Act(DashboardAction.GimmickItem + 1); // Spiderman Mode's page
             Visit();
-            repeat.Act(DashboardAction.GimmickItem + 2); // Direct Walk's page
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.DirectWalkPage); // Direct Walk's page
+            Visit();
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.RubberBandPage); // Rubber Band's page
+            Visit();
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.SnapRollPage); // Snap Roll's page (Rotation is Smooth by default, so its Roll time stepper repeats)
             Visit();
             repeat.Act(DashboardAction.GimmickItem + Gimmicks.BobbingPage); // Idle Bobbing's page (bobbing is on from the Flight Mode step above)
+            Visit();
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.SmoothResetPage); // Smooth Reset's page
+            Visit();
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.ResetOffsetPage); // Reset Offset's page
             Visit();
             var neverRepeats = steppers.Where(action => !allowed.Contains(action)).ToArray();
             Check(neverRepeats.Length == 0, "Every stepper can repeat on its own page: " + string.Join(", ", neverRepeats));
@@ -263,7 +276,7 @@ internal static partial class Program
         // the Gimmicks tab leave it, the logo closes it, every topic fits its page, and only a start without a settings file opens on it.
         {
             using var info = new MainWindow(connectOnShow: false);
-            info.SelectMode(TeleportMode.Fly);
+            info.SelectMode(TeleportMode.Flight);
             var before = info.SettingsNow;
             var logoBounds = TargetOf(info.PanelStateNow, DashboardAction.Info);
             var logoHit = DashboardPanel.HitTarget(Centre(logoBounds), info.PanelStateNow);
@@ -271,7 +284,7 @@ internal static partial class Program
                 DashboardPanel.HitTest(new PointF(logoHit.Bounds.Left - 1, logoHit.Bounds.Top + 30), info.PanelStateNow) != DashboardAction.Info;
             info.Act(logoHit.Action);
             var shown = info.PanelStateNow;
-            bool opens = shown is { InfoOpen: true, InfoTopic: 0, Mode: TeleportMode.Fly, SettingsOpen: false } && info.SettingsNow == before;
+            bool opens = shown is { InfoOpen: true, InfoTopic: 0, Mode: TeleportMode.Flight, SettingsOpen: false } && info.SettingsNow == before;
             bool logoCloses = ClickCentreGives(shown, DashboardAction.Info);
             var firstTopic = DashboardPanel.HitTarget(Centre(TargetOf(shown, DashboardAction.InfoItem)), shown);
             int last = InfoPages.Topics.Count - 1;
@@ -280,10 +293,10 @@ internal static partial class Program
                 lastTopic.Bounds.Bottom <= 704 && last < DashboardPanel.MaxInfoTopics &&
                 DashboardPanel.HitTest(new PointF(500, 400), shown) == DashboardAction.None && !HasTarget(shown, DashboardAction.InfoItem + last + 1);
             info.Act(DashboardAction.InfoItem + 2);
-            bool picks = info.PanelStateNow is { InfoOpen: true, InfoTopic: 2, Mode: TeleportMode.Fly } && info.SettingsNow == before;
+            bool picks = info.PanelStateNow is { InfoOpen: true, InfoTopic: 2, Mode: TeleportMode.Flight } && info.SettingsNow == before;
             bool noTabLit = Enumerable.Range(0, 5).All(tab => DashboardPanel.HitTest(new PointF(16 + tab * 222 + 106, 92), shown) != DashboardAction.None);
             info.Act(DashboardAction.Info);
-            bool closedByLogo = info.PanelStateNow is { InfoOpen: false, Mode: TeleportMode.Fly };
+            bool closedByLogo = info.PanelStateNow is { InfoOpen: false, Mode: TeleportMode.Flight };
             info.Act(DashboardAction.Info);
             info.Act(DashboardAction.Settings);
             bool leftBySettings = info.PanelStateNow is { InfoOpen: false, SettingsOpen: true };
@@ -293,7 +306,7 @@ internal static partial class Program
             bool leftByGimmicks = info.PanelStateNow is { InfoOpen: false, GimmicksOpen: true };
             info.Act(DashboardAction.Info);
             info.Act(DashboardAction.Normal);
-            bool leftByTab = info.PanelStateNow is { InfoOpen: false, Mode: TeleportMode.Normal };
+            bool leftByTab = info.PanelStateNow is { InfoOpen: false, Mode: TeleportMode.Teleport };
             Check(logoButton && opens && logoCloses && topicHits && picks && noTabLit && closedByLogo && leftBySettings && settingsLeftByInfo && leftByGimmicks && leftByTab &&
                 typeof(AppSettings).GetProperties().All(property => !property.Name.Contains("Info")),
                 "The logo is a button with hover bounds that opens the Info page (no mode or setting changes, never saved); the topic list answers; Settings, the tabs and the Gimmicks tab leave it; the logo closes it");
@@ -343,14 +356,14 @@ internal static partial class Program
             gimmicks.Act(DashboardAction.Gimmicks);
             gimmicks.Act(DashboardPanel.HitTest(new PointF(100, 92), gimmicks.PanelStateNow));
             bool closedByTab = gimmicks.PanelStateNow is { GimmicksOpen: false, SettingsOpen: false, Mode: TeleportMode.SpaceDrag };
-            gimmicks.SelectMode(TeleportMode.Normal);
+            gimmicks.SelectMode(TeleportMode.Teleport);
             gimmicks.Act(DashboardAction.Gimmicks);
             var teleportTab = DashboardPanel.HitTest(new PointF(788, 92), gimmicks.PanelStateNow);
             gimmicks.Act(teleportTab);
-            bool closedByTeleportTab = teleportTab == DashboardAction.Normal && gimmicks.PanelStateNow is { GimmicksOpen: false, SettingsOpen: false, Mode: TeleportMode.Normal };
+            bool closedByTeleportTab = teleportTab == DashboardAction.Normal && gimmicks.PanelStateNow is { GimmicksOpen: false, SettingsOpen: false, Mode: TeleportMode.Teleport };
             gimmicks.Act(DashboardAction.Gimmicks);
-            gimmicks.SelectMode(TeleportMode.Fly); // what the wrist menu does when a mode is picked
-            bool closedByMode = gimmicks.PanelStateNow is { GimmicksOpen: false, Mode: TeleportMode.Fly };
+            gimmicks.SelectMode(TeleportMode.Flight); // what the wrist menu does when a mode is picked
+            bool closedByMode = gimmicks.PanelStateNow is { GimmicksOpen: false, Mode: TeleportMode.Flight };
             Check(evenTabs && openedByTab && litTabDoesNothing && closedBySettings && settingsButtonCloses && closedByTab && closedByTeleportTab && closedByMode &&
                 typeof(AppSettings).GetProperties().All(property => !property.Name.Contains("Gimmicks")),
                 "Five top tabs share the row; Gimmicks opens as a view (the mode stays), does nothing while open, and Settings, the other tabs and picking a mode leave it; it is never saved as open");
@@ -362,14 +375,14 @@ internal static partial class Program
             var flyRows = DashboardPanel.ModeRows(flyShown).Where(row => row.Enabled && row.Kind != RowKind.Badge).ToList();
             Check(ClickCentreGives(flyShown, DashboardAction.FlySpeedDown) &&
                 flyRows.All(row => DashboardPanel.HitTest(Centre(row.Kind == RowKind.Stepper ? row.Minus : row.Tile), flyOpen) != row.Action) && DashboardPanel.HitTest(Centre(TargetOf(flyShown, DashboardAction.GravityDown)), flyOpen) == DashboardAction.None &&
-                ClickCentreGives(flyOpen, DashboardAction.GimmickItem) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 1) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 2) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 3) && !HasTarget(flyOpen, DashboardAction.GimmickItem + 4) &&
-                TargetOf(flyOpen, DashboardAction.GimmickItem) == TargetOf(flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Normal }, DashboardAction.Normal) &&
-                DashboardPanel.HitTest(new PointF(100, 177), flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Normal }) == DashboardAction.Normal,
-                "The Gimmicks page lists Australian Mode, Spiderman Mode, Direct Walk and Idle Bobbing where the Teleport list sits, and the mode's own controls do not answer behind it");
+                ClickCentreGives(flyOpen, DashboardAction.GimmickItem) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 1) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 2) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 3) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 4) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 5) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 6) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 7) && !HasTarget(flyOpen, DashboardAction.GimmickItem + 8) &&
+                TargetOf(flyOpen, DashboardAction.GimmickItem) == TargetOf(flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Teleport }, DashboardAction.Normal) &&
+                DashboardPanel.HitTest(new PointF(100, 177), flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Teleport }) == DashboardAction.Normal,
+                "The Gimmicks page lists Australian Mode, Spiderman Mode, Direct Walk, Rubber Band, Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll where the Teleport list sits, and the mode's own controls do not answer behind it");
             gimmicks.Act(DashboardAction.GimmickItem);
             gimmicks.Act(DashboardAction.Gimmicks);
 
-            gimmicks.SelectMode(TeleportMode.Fly);
+            gimmicks.SelectMode(TeleportMode.Flight);
             gimmicks.Act(DashboardAction.GravityUp);
             gimmicks.Act(DashboardAction.GravityUp);
             int flightGravityShown = gimmicks.PanelStateNow.Gravity;
@@ -400,20 +413,20 @@ internal static partial class Program
             gimmicks.Act(DashboardAction.AustralianInvertLeftRight);
             Check(invertOn && invertSaved && gimmicks.PanelStateNow.AustralianInvertLeftRight, "Invert left/right toggles, is saved and reloaded, and is on by default");
             gimmicks.Act(DashboardAction.GimmickToggle);
-            bool refused = !gimmicks.PanelStateNow.AustralianMode && gimmicks.PanelStateNow.Mode == TeleportMode.Fly &&
+            bool refused = !gimmicks.PanelStateNow.AustralianMode && gimmicks.PanelStateNow.Mode == TeleportMode.Flight &&
                 gimmicks.PanelStateNow.Status == "Australian mode needs the SteamVR driver (install it in Settings, then restart SteamVR).";
             gimmicks.AssumeDriverReady(true);
             gimmicks.Act(DashboardAction.GimmickToggle);
             var australianOn = gimmicks.PanelStateNow;
             bool replaces = australianOn is { AustralianMode: true, Mode: TeleportMode.SpaceDrag } && flightGravityShown > 0 && australianOn.Gravity == 0 &&
-                gimmicks.SettingsNow is { AustralianMode: true, Mode: TeleportMode.Fly };
+                gimmicks.SettingsNow is { AustralianMode: true, Mode: TeleportMode.Flight };
             for (int i = 0; i < 3; i++) gimmicks.Act(DashboardAction.AustralianCeilingUp);
             int raised = gimmicks.PanelStateNow.AustralianCeilingCm;
             for (int i = 0; i < 100; i++) gimmicks.Act(DashboardAction.AustralianCeilingDown);
             int lowest = gimmicks.PanelStateNow.AustralianCeilingCm;
             gimmicks.Act(DashboardAction.GimmickToggle);
-            bool backToFlight = gimmicks.PanelStateNow is { AustralianMode: false, Mode: TeleportMode.Fly } && gimmicks.PanelStateNow.Gravity == flightGravityShown &&
-                gimmicks.SettingsNow is { AustralianMode: false, Mode: TeleportMode.Fly };
+            bool backToFlight = gimmicks.PanelStateNow is { AustralianMode: false, Mode: TeleportMode.Flight } && gimmicks.PanelStateNow.Gravity == flightGravityShown &&
+                gimmicks.SettingsNow is { AustralianMode: false, Mode: TeleportMode.Flight };
             Check(refused && raised == AppSettings.DefaultCeilingCm + 30 && lowest == AppSettings.MinCeilingCm,
                 "Australian mode is refused with a clear message without the new driver, and its ceiling steps by 10 cm down to 100 cm");
             Check(replaces && backToFlight,
@@ -423,9 +436,9 @@ internal static partial class Program
             Check(gimmicks.PanelStateNow is { AustralianMode: false, Mode: TeleportMode.Circle } && gimmicks.SettingsNow is { AustralianMode: false, Mode: TeleportMode.Circle },
                 "Choosing a mode while Australian mode is on ends it and selects that mode");
             var australianFile = new SettingsFile(savedPath + ".australian.json");
-            australianFile.Save(new AppSettings { AustralianMode = true, SharedCeilingCm = 320, Mode = TeleportMode.Fly });
+            australianFile.Save(new AppSettings { AustralianMode = true, SharedCeilingCm = 320, Mode = TeleportMode.Flight });
             File.WriteAllText(savedPath + ".australian.json", File.ReadAllText(savedPath + ".australian.json").Replace("\"AustralianMode\"", "\"ExperimentalAustralianInWrist\": true,\n  \"AustralianMode\""));
-            Check(australianFile.Load() is { AustralianMode: true, SharedCeilingCm: 320, Mode: TeleportMode.Fly } &&
+            Check(australianFile.Load() is { AustralianMode: true, SharedCeilingCm: 320, Mode: TeleportMode.Flight } &&
                 AppSettings.FreshDefaults is { AustralianMode: false, SharedCeilingCmSaved: 250 } &&
                 typeof(AppSettings).GetProperties().All(property => !property.Name.Contains("AustralianInWrist")),
                 "Australian mode and its ceiling height survive a reload (off and 250 cm by default); an old settings file that still has the wrist editor toggle loads fine");
@@ -481,7 +494,7 @@ internal static partial class Program
             wrist.PointerAt(cardMiddle, false);
             bool onTheGrid = wrist.WristSlotsNow[6] == "toggle:Australian" && wrist.WristLayoutNow.Entries.Any(entry => entry.Toggle == WristToggle.Australian);
             Check(notByDefault && inList && onTheGrid && WristLayout.Catalog(null).Any(entry => entry.Key == "toggle:Australian") &&
-                WristLayout.Create(["toggle:Australian", "Fly"], 4, 2).Entries.Count == 2,
+                WristLayout.Create(["toggle:Australian", "Flight"], 4, 2).Entries.Count == 2,
                 "The Australian item is always in the wrist menu editor's list without being on the menu, it can be placed on the grid, and a layout with it placed keeps it");
             var australianEntry = wrist.WristLayoutNow.Entries.First(entry => entry.Toggle == WristToggle.Australian);
             wrist.ActivateWrist(australianEntry);
@@ -489,7 +502,7 @@ internal static partial class Program
             var outlined = new int[WristLayout.MaxOutlines];
             int outlineCount = WristMenu.SelectedSlots(outlined, null, wrist.WristLayoutNow, null, wrist.WristToggles());
             wrist.ActivateWrist(australianEntry);
-            bool wristOff = wrist.PanelStateNow is { AustralianMode: false, Mode: TeleportMode.Normal } && !wrist.WristToggles().IsOn(WristToggle.Australian);
+            bool wristOff = wrist.PanelStateNow is { AustralianMode: false, Mode: TeleportMode.Teleport } && !wrist.WristToggles().IsOn(WristToggle.Australian);
             Check(wristOn && wristOff && outlineCount == 1 && wrist.WristLayoutNow.Entries[outlined[0]].Toggle == WristToggle.Australian,
                 "The wrist item turns Australian mode on (outlined, and no mode is) and off again (the previous mode returns)");
             wrist.Act(DashboardAction.WristResetSettings);
@@ -521,7 +534,7 @@ internal static partial class Program
     private static void StepperResetChecks()
     {
         var panel = new PanelState(true, TeleportMode.Circle, CircleControls.Default, "", true);
-        var fly = panel with { Mode = TeleportMode.Fly, FlyDirection = DragPivot.Headset, IdleHoverBobbing = true };
+        var fly = panel with { Mode = TeleportMode.Flight, FlyDirection = DragPivot.Headset, IdleHoverBobbing = true };
         var sweep = panel with { Mode = TeleportMode.Sweep };
         var bobbing = panel with { GimmicksOpen = true, Gimmick = Gimmicks.BobbingPage, IdleHoverBobbing = true };
         var wristPage = panel with { SettingsOpen = true, WristSettingsOpen = true, WristMenu = WristMenuHand.Right };
@@ -539,10 +552,10 @@ internal static partial class Program
             FlyValue(fly, DashboardAction.GravityDown) && FlyValue(fly, DashboardAction.ResistanceDown) && FlyValueG(bobbing, DashboardAction.HoverIntensityDown) && FlyValueG(bobbing, DashboardAction.BobbingTimeDown) &&
             StepperValueOfRow(settingsPage, DashboardAction.FlightLineDown) && WristValueOfRow(wristPage, DashboardAction.WristSizeDown) && DashboardPanel.StepperValueAt(Centre(DashboardPanel.WristEditorRows(wristEditor).First(row => row.Action == DashboardAction.WristColumnsDown).ValueBox), wristEditor) == DashboardAction.WristColumnsDown,
             "Every stepper's value area finds its stepper (pattern, sweep, flight, Settings, wrist pages)");
-        Check(DashboardPanel.StepperValueAt(GimmickValuePoint(bobbing with { IdleHoverBobbing = false }, DashboardAction.HoverIntensityDown), bobbing with { IdleHoverBobbing = false }) == DashboardAction.None && DashboardPanel.StepperValueAt(GimmickValuePoint(bobbing with { IdleHoverBobbing = false }, DashboardAction.BobbingTimeDown), bobbing with { IdleHoverBobbing = false }) == DashboardAction.None && Value(fly with { FlyDirection = DragPivot.Headset }, RowValuePoint(fly, DashboardAction.FlyPitchDown).X, RowValuePoint(fly, DashboardAction.FlyPitchDown).Y, DashboardAction.None) &&
+        Check(DashboardPanel.StepperValueAt(GimmickValuePoint(bobbing with { IdleHoverBobbing = false }, DashboardAction.HoverIntensityDown), bobbing with { IdleHoverBobbing = false }) == DashboardAction.HoverIntensityDown && DashboardPanel.StepperValueAt(GimmickValuePoint(bobbing with { IdleHoverBobbing = false }, DashboardAction.BobbingTimeDown), bobbing with { IdleHoverBobbing = false }) == DashboardAction.BobbingTimeDown && Value(fly with { FlyDirection = DragPivot.Headset }, RowValuePoint(fly, DashboardAction.FlyPitchDown).X, RowValuePoint(fly, DashboardAction.FlyPitchDown).Y, DashboardAction.None) &&
             Value(panel, Centre(TargetOf(panel, DashboardAction.RadiusDown)).X, Centre(TargetOf(panel, DashboardAction.RadiusDown)).Y, DashboardAction.None) && Value(panel, 520, 140, DashboardAction.None) && Value(panel, 900, 730, DashboardAction.None) &&
-            Value(fly with { GimmicksOpen = true }, RowValuePoint(fly, DashboardAction.FlySpeedDown).X, RowValuePoint(fly, DashboardAction.FlySpeedDown).Y, DashboardAction.None) && Value(panel with { Mode = TeleportMode.Normal }, RowValuePoint(panel with { Mode = TeleportMode.Normal }, DashboardAction.TurnDown).X, RowValuePoint(panel with { Mode = TeleportMode.Normal }, DashboardAction.TurnDown).Y, DashboardAction.None), // Space Turn is off here, so its stepper is not active
-            "A point on a button, off a row, on a disabled stepper or under the Gimmicks page is not a stepper value");
+            Value(fly with { GimmicksOpen = true }, RowValuePoint(fly, DashboardAction.FlySpeedDown).X, RowValuePoint(fly, DashboardAction.FlySpeedDown).Y, DashboardAction.None) && Value(panel with { Mode = TeleportMode.Teleport }, RowValuePoint(panel with { Mode = TeleportMode.Teleport }, DashboardAction.TurnDown).X, RowValuePoint(panel with { Mode = TeleportMode.Teleport }, DashboardAction.TurnDown).Y, DashboardAction.None), // Space Turn is off here, so its stepper is not active
+            "A point on a button, off a row, on a disabled stepper or under the Gimmicks page is not a stepper value; the Idle Bobbing page's steppers answer with the switch off too");
         using var taps = new MainWindow(connectOnShow: false);
         taps.SelectMode(TeleportMode.Circle);
         for (int i = 0; i < 3; i++) taps.Act(DashboardAction.RadiusUp);
@@ -578,7 +591,7 @@ internal static partial class Program
         taps.SelectMode(TeleportMode.SpaceDrag);
         for (int i = 0; i < 3; i++) taps.Act(DashboardAction.GravityUp);
         int dragGravity = taps.PanelStateNow.Gravity;
-        taps.SelectMode(TeleportMode.Fly);
+        taps.SelectMode(TeleportMode.Flight);
         for (int i = 0; i < 3; i++) { taps.Act(DashboardAction.GravityUp); taps.Act(DashboardAction.FlySpeedUp); taps.Act(DashboardAction.FlyTopSpeedUp); taps.Act(DashboardAction.BoostSpeedUp); }
         foreach (var stepper in new[] { DashboardAction.GravityDown, DashboardAction.FlySpeedDown, DashboardAction.FlyTopSpeedDown, DashboardAction.BoostSpeedDown })
         {
@@ -588,7 +601,7 @@ internal static partial class Program
         var flown = taps.PanelStateNow;
         taps.SelectMode(TeleportMode.SpaceDrag);
         bool gravityPerMode = dragGravity > 0 && flown.Gravity == 0 && taps.PanelStateNow.Gravity == dragGravity;
-        bool flightDefaults = flown is { FlySpeed: 2m, FlyTopSpeed: 5m, BoostSpeed: 10m } && taps.SettingsNow is { FlySpeed: 2m, FlyTopSpeed: 5m, FlyBoostSpeed: 10m };
+        bool flightDefaults = flown is { FlySpeed: 2m, FlyTopSpeed: 5m, BoostSpeed: 10m } && taps.SettingsNow is { FlightSpeed: 2m, FlightTopSpeed: 5m, FlightBoostSpeed: 10m };
         Check(sweepWidth && gravityPerMode && flightDefaults,
             "Shared steppers reset the value they show now (Sweep width, Flight gravity); the other mode's value stays; the speeds go back to 2, 5 and 10 m/s");
         // Settings and the wrist grid steppers use the same path.
@@ -608,14 +621,14 @@ internal static partial class Program
 
         // Flight speeds have no upper limit, and a huge value still fits its box.
         using var speeds = new MainWindow(connectOnShow: false);
-        speeds.SelectMode(TeleportMode.Fly);
+        speeds.SelectMode(TeleportMode.Flight);
         for (int i = 0; i < 150; i++) { speeds.Act(DashboardAction.FlySpeedUp); speeds.Act(DashboardAction.FlyTopSpeedUp); speeds.Act(DashboardAction.BoostSpeedUp); }
         var fast = speeds.PanelStateNow;
         Check(fast.FlySpeed == 2m + 150 * .25m && fast.FlyTopSpeed == 5m + 150 * .5m && fast.BoostSpeed > 100m && FlightSteering.AdjustBoostSpeed(100, true) == 101 &&
             FlightSteering.AdjustTopSpeed(100, 2, true) == 100.5m && FlightSteering.AdjustTopSpeed(100, 2, false) == 99.5m &&
             new[] { 99999.75m, 100000m, 1234567m, 2500000000m, 7.9e28m }.All(speed => DashboardPanel.SpeedText(speed).Length <= 8),
             "Speed, top speed and boost speed have no upper limit and huge values stay short enough to read");
-        TextOverflowCheck(new PanelState(true, TeleportMode.Fly, CircleControls.Default, "", true, FlySpeed: 99999.75m, FlyTopSpeed: 1234567m, BoostSpeed: 2500000000m));
+        TextOverflowCheck(new PanelState(true, TeleportMode.Flight, CircleControls.Default, "", true, FlySpeed: 99999.75m, FlyTopSpeed: 1234567m, BoostSpeed: 2500000000m));
     }
 
     private static void TextOverflowCheck(PanelState state)

@@ -168,7 +168,7 @@ internal static partial class Program
         HexType(ui, "FF4689");
         ui.Act(DashboardAction.PickCenterColor);
         var saved = ui.PanelStateNow;
-        Check(!saved.CenterColorPickerOpen && saved.HexInput is null && !ui.HexTypingNow && saved.PlaySpaceCenterColor == 0xFF4689 && ui.SettingsNow.PlaySpaceCenterColor == 0xFF4689, "Type FF4689, click Save: the typed colour is saved and typing is off");
+        Check(!saved.CenterColorPickerOpen && saved.HexInput is null && !ui.HexTypingNow && saved.PlaySpaceCenterColor == 0xFF4689 && ui.SettingsNow.AccentColor1 == 0xFF4689, "Type FF4689, click Save: the typed colour is saved and typing is off");
 
         // Cancel after a typed change asks, Discard puts the opened colours back.
         ui.Act(DashboardAction.PickCenterColor);
@@ -196,7 +196,7 @@ internal static partial class Program
         ui.Act(DashboardAction.PickCenterColor);
         Check(ui.PanelStateNow.HexInput is null && !ui.HexTypingNow, "The picker opens again without typing");
         ui.Act(DashboardAction.HexField1);
-        ui.SelectMode(TeleportMode.Normal);
+        ui.SelectMode(TeleportMode.Teleport);
         Check(!ui.HexTypingNow && ui.PanelStateNow.HexInput is null, "Choosing a mode ends typing");
         // A chip pressed while no picker is open does nothing.
         ui.Act(DashboardAction.HexField1);

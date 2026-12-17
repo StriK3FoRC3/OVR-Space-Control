@@ -57,13 +57,28 @@ internal sealed class BobServo
 
     public void Reset() => started = false;
 
+    /// <summary>The constants above were made for a peak speed of this (m/s): 20 cm in 1 s.</summary>
+    internal const float DesignPeakSpeed = .63f;
+
+    /// <summary>The factor (1 or more) that stretches MaxSpeed, FeedbackLimit and RebaselineDistance for a bob of <paramref name="amplitudeMeters"/> and <paramref name="seconds"/> (one up and down); <paramref name="easing"/> adds the 2 m/s a changing intensity may add.</summary>
+    internal static float ScaleFor(float amplitudeMeters, float seconds, bool easing) =>
+        MathF.Max(1f, (MathF.PI * amplitudeMeters / seconds + (easing ? 2f : 0f)) / DesignPeakSpeed);
+
+    /// <summary>
+    /// Whether the driver may carry this bob. It holds the last velocity for about 0.29 s when the app stalls: below 1 s that overshoot is larger than the bob, so the app moves such a bob
+    /// itself (exact positions, a stall only freezes it). From 1 s on (or up to the design peak speed) the driver carries it.
+    /// </summary>
+    internal static bool DriverMayCarry(float amplitudeMeters, float seconds) =>
+        seconds >= .9999f || MathF.PI * amplitudeMeters / seconds <= DesignPeakSpeed + .001f;
+
     /// <summary>
     /// One tick: <paramref name="pending"/> is the displacement the tick asks for. With a good read (<paramref name="readOk"/>, a counter that moved since the last tick and a plausible
     /// offset) the speed also corrects the distance still missing, except on the first <see cref="SettleReads"/> usable reads after <see cref="Start"/> (they only set the baseline).
     /// Returns the velocity to write (zero when nothing is asked and nothing is missing).
     /// </summary>
-    public Vector3 Step(long nowMs, Vector3 pending, bool readOk, Vector3 offset, int sequence)
+    public Vector3 Step(long nowMs, Vector3 pending, bool readOk, Vector3 offset, int sequence, float scale = 1f)
     {
+        if (!(scale >= 1f) || !float.IsFinite(scale)) scale = 1f;
         target += pending;
         long dt = Math.Clamp(nowMs - last, MinStepMs, MaxStepMs);
         last = nowMs;
@@ -78,11 +93,11 @@ internal sealed class BobServo
                 settleLeft--;
                 baseOffset = offset - target;
             }
-            else if (error.Length() < RebaselineDistance)
+            else if (error.Length() < RebaselineDistance * scale)
             {
                 Vector3 correction = error * Gain;
                 float length = correction.Length();
-                if (length > FeedbackLimit) correction *= FeedbackLimit / length;
+                if (length > FeedbackLimit * scale) correction *= FeedbackLimit * scale / length;
                 velocity += correction;
             }
             else
@@ -93,6 +108,6 @@ internal sealed class BobServo
         }
         float speed = velocity.Length();
         if (!float.IsFinite(speed)) return Vector3.Zero;
-        return speed > MaxSpeed ? velocity * (MaxSpeed / speed) : velocity;
+        return speed > MaxSpeed * scale ? velocity * (MaxSpeed * scale / speed) : velocity;
     }
 }

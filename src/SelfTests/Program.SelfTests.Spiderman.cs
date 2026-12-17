@@ -512,16 +512,16 @@ internal static partial class Program
             new(new(0, 4, -2), new(0, 0, 1)), new(new(2, 4, 0), new(-1, 0, 0)), new(new(0, 4, 2), new(0, 0, -1)), new(new(-2, 4, 0), new(1, 0, 0))
         ];
         using var window = new MainWindow(connectOnShow: false);
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         const string noDriver = "Spiderman mode needs the SteamVR driver (install it in Settings, then restart SteamVR).";
         window.Act(DashboardAction.GimmickToggle + 1);
-        bool refusedNoDriver = !window.SpidermanSwitchedOn && window.PanelStateNow.Status == noDriver && window.PanelStateNow.Mode == TeleportMode.Fly;
+        bool refusedNoDriver = !window.SpidermanSwitchedOn && window.PanelStateNow.Status == noDriver && window.PanelStateNow.Mode == TeleportMode.Flight;
         window.AssumeDriverReady(true);
         window.Act(DashboardAction.GimmickToggle + 1);
         // No walls needed any more: it turns on with the driver ready and says so (the walls are placed while it is on); a second press turns it off.
         bool startsNoWalls = window.SpidermanSwitchedOn && window.SpidermanCannotStart is null && window.IsGimmickOn && window.PanelStateNow.Status == "Spiderman mode on. Place walls, then walk to one or press Next wall.";
         window.Act(DashboardAction.GimmickToggle + 1);
-        bool stopsAgain = !window.SpidermanSwitchedOn && !window.IsGimmickOn && window.PanelStateNow.Status == "Spiderman mode off." && window.PanelStateNow.Mode == TeleportMode.Fly;
+        bool stopsAgain = !window.SpidermanSwitchedOn && !window.IsGimmickOn && window.PanelStateNow.Status == "Spiderman mode off." && window.PanelStateNow.Mode == TeleportMode.Flight;
         Check(refusedNoDriver && startsNoWalls && stopsAgain && Gimmicks.All[1].Name == "Spiderman Mode" && Gimmicks.All[1].WristLabel == "Spiderman" && Gimmicks.All[1].Toggle == WristToggle.Spiderman,
             "Spiderman mode is refused without the driver with a clear message, but turns on with no walls placed (own on text) and off again; it is the second entry of the Gimmicks list");
 
@@ -575,7 +575,7 @@ internal static partial class Program
         Check(on && nextAccepted && oneWall && wallsLocked && ignored,
             "While Spiderman mode is on it is the only gimmick, plain Space Drag stands in and nothing saved changes; Next wall works (one wall: 'Only one wall placed.'), the other toggles and the walls are greyed or ignored");
         window.ActivateWrist(spidermanEntry);
-        bool offAgain = !window.SpidermanSwitchedOn && !window.IsGimmickOn && window.PanelStateNow is { SpidermanMode: false, Mode: TeleportMode.Fly } && window.SettingsNow with { Walls = null } == before with { Walls = null } &&
+        bool offAgain = !window.SpidermanSwitchedOn && !window.IsGimmickOn && window.PanelStateNow is { SpidermanMode: false, Mode: TeleportMode.Flight } && window.SettingsNow with { Walls = null } == before with { Walls = null } &&
             window.WristToggles().IsUnavailable(WristToggle.NextWall) && window.PanelStateNow.Status == "Spiderman mode off." && window.PanelStateNow.SpidermanWallCount == 4;
         // One gimmick at a time, either way round.
         window.ActivateWrist(spidermanEntry);

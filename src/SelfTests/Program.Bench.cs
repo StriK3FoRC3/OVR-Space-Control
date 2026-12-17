@@ -29,7 +29,7 @@ internal static partial class Program
 
         var defaultWrist = WristLayout.All;
         string?[] bigSlots = new string?[100];
-        Array.Copy(new string?[] { "SpaceDrag", "Fly", "Normal", "Circle", "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", "toggle:FloorBounce" }, bigSlots, 8);
+        Array.Copy(new string?[] { "SpaceDrag", "Flight", "Teleport", "Circle", "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", "toggle:FloorBounce" }, bigSlots, 8);
         var bigWrist = WristLayout.Create(bigSlots, 10, 10, null);
         int litMask = WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.Boundaries) | WristToggleState.Bit(WristToggle.IdleBobbing) | WristToggleState.Bit(WristToggle.FloorBounce);
         var toggles = new WristToggleState(litMask, null);
@@ -102,8 +102,8 @@ internal static partial class Program
                 SpidermanLockSticks = true, SpidermanWallWalk = true, DirectWalkLockSticks = true, AustralianInvertLeftRight = true
             };
             var candidates = new List<(string Name, PanelState State)>();
-            for (int g = 0; g < 4; g++) candidates.Add(($"Gimmicks tab, gimmick page {g}", gimmickBase with { Gimmick = g }));
-            candidates.Add(("Flight page", dragState with { Mode = TeleportMode.Fly, DirectFlight = true, Flight3D = true }));
+            for (int g = 0; g <= Gimmicks.BobbingPage; g++) candidates.Add(($"Gimmicks tab, gimmick page {g}", gimmickBase with { Gimmick = g }));
+            candidates.Add(("Flight page", dragState with { Mode = TeleportMode.Flight, DirectFlight = true, Flight3D = true }));
             candidates.Add(("Settings page", baseState with { SettingsOpen = true, CloseToTray = true, MinimizeToTray = true, StartMinimized = true, ShowCoordinates = true, ShowPlaySpaceCenter = true, AnimatePatterns = true }));
             var best = candidates[0];
             int bestTiles = -1;
@@ -177,7 +177,7 @@ internal static partial class Program
             {
                 using var cache = new WristPanelCache();
                 LitPattern.Time = 0;
-                var pixels = WristMenu.Render(TeleportMode.Fly, layout, null, true, toggles, cache: cache);
+                var pixels = WristMenu.Render(TeleportMode.Flight, layout, null, true, toggles, cache: cache);
                 if (layout == defaultWrist) defaultPixels = pixels; else bigPixels = pixels;
                 if (!cache.CanStep) { Skip(label, "nothing lit in this layout"); continue; }
                 var size = layout.UploadSize;
@@ -202,8 +202,8 @@ internal static partial class Program
             }
 
             LitPattern.Time = pictureTime;
-            Case("wrist.full-render", 100, _ => WristMenu.Render(TeleportMode.Fly, defaultWrist, null, true, toggles), $"default panel {defaultWrist.UploadSize.Width} x {defaultWrist.UploadSize.Height} px");
-            Case("wrist.full-render.10x10", 20, _ => WristMenu.Render(TeleportMode.Fly, bigWrist, null, true, toggles), $"10 x 10 panel {bigWrist.UploadSize.Width} x {bigWrist.UploadSize.Height} px");
+            Case("wrist.full-render", 100, _ => WristMenu.Render(TeleportMode.Flight, defaultWrist, null, true, toggles), $"default panel {defaultWrist.UploadSize.Width} x {defaultWrist.UploadSize.Height} px");
+            Case("wrist.full-render.10x10", 20, _ => WristMenu.Render(TeleportMode.Flight, bigWrist, null, true, toggles), $"10 x 10 panel {bigWrist.UploadSize.Width} x {bigWrist.UploadSize.Height} px");
 
             // ---- Info bar (time + coordinates, default grid width) ----
             var texts = WristInfoBar.Texts(true, true, new DateTime(2026, 12, 7, 14, 35, 0), new Vector3(1.25f, 0f, -3.4f), new Vector3(-12.3f, 123.4f, 4.5f));

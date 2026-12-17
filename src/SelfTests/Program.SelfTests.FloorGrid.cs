@@ -8,7 +8,7 @@ internal static partial class Program
         // Visibility: only the Show boundaries toggle decides.
         using var window = new MainWindow(connectOnShow: false);
         window.AssumeDriverReady(true);
-        TeleportMode[] modes = [TeleportMode.Normal, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly];
+        TeleportMode[] modes = [TeleportMode.Teleport, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight];
         bool Shows(bool want)
         {
             // Every mode, the Gimmicks tab and each of its pages, Settings and Info.
@@ -17,7 +17,7 @@ internal static partial class Program
                 window.SelectMode(mode);
                 if (window.ShowFloorGridNow != want) return false;
             }
-            window.SelectMode(TeleportMode.Normal);
+            window.SelectMode(TeleportMode.Teleport);
             window.Act(DashboardAction.Gimmicks);
             for (int page = 0; page < Gimmicks.Pages.Length; page++)
             {
@@ -30,10 +30,10 @@ internal static partial class Program
             window.Act(DashboardAction.Info);
             bool info = window.ShowFloorGridNow == want;
             window.Act(DashboardAction.Info);
-            window.SelectMode(TeleportMode.Normal);
+            window.SelectMode(TeleportMode.Teleport);
             return settings && info;
         }
-        window.SelectMode(TeleportMode.Normal);
+        window.SelectMode(TeleportMode.Teleport);
         bool startsOff = !window.PanelStateNow.ShowDragGrids;
         if (startsOff) window.Act(DashboardAction.ShowDragGrids);
         bool allOn = Shows(true);

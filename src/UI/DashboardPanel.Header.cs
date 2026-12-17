@@ -84,7 +84,7 @@ internal sealed partial class DashboardPanel
         var labels = state.BindingLabels;
         const string unavailable = "Binding unavailable";
         var lines = new List<string> { $"Action: {labels.Action ?? unavailable}", $"Reset: {labels.Reset ?? unavailable}" };
-        bool flight = !state.SettingsOpen && !state.GimmicksOpen && state.Mode == TeleportMode.Fly;
+        bool flight = !state.SettingsOpen && !state.GimmicksOpen && state.Mode == TeleportMode.Flight;
         if (flight || WallsPlacingShared(state) && !state.SettingsOpen) lines.Add($"Boost: {labels.Boost ?? unavailable}");
         return lines;
     }

@@ -62,6 +62,12 @@ double flightTestTime=0;
 double flightTestClock(){return flightTestTime;}
 vr::HmdMatrix34_t capturedEye{};
 void captureEye(void*,const EyeLayer(&layers)[2]){capturedEye=layers[0].mHmdPose;}
+struct PairSnapshot{bool taken,odd;LONG epoch;float angle,offset4,offset6;} pairSnapshot;
+void snapshotPair(){
+ pairSnapshot={true,(channel->poseSequence&1)!=0,channel->turnAckEpoch,channel->turnAckAngle,channel->poseOffset[4],channel->poseOffset[6]};
+}
+void raiseCommand(){channel->command=2;turnReadHook=nullptr;}
+void tearTurnBlock(){channel->turnAngle=2.0f;channel->turnSequence=channel->turnSequence+2;turnReadHook=nullptr;} // the app finishes a new block while the driver reads the old one
 int main(){
  Channel local{};
  channel=&local;
@@ -1094,6 +1100,2275 @@ int main(){
    if(!newer || old)return 331;
  }
  puts("Pose sync passed: latched offset for every other device, re-send batch with age and sequence, old behaviour without a streamed headset or with a silent one.");
+ // Smooth Reset's hand-over: the driver takes the motion it has (glide with spin and gravity, a decaying flight, an older carry), sums it at the seen head and brakes it itself.
+ {
+   flightClock=flightTestClock;
+   {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=0;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
+   vr::DriverPose_t base{};
+   base.deviceIsConnected=base.poseIsValid=true;
+   base.qRotation=base.qWorldFromDriverRotation={1,0,0,0};
+   base.vecPosition[0]=2;base.vecPosition[1]=1;base.vecPosition[2]=3;
+   auto at=[&](double t){flightTestTime=t;local.heartbeat=GetTickCount();local.flightStamp=static_cast<LONG>(GetTickCount());};
+   auto pose=[&](double t){at(t);auto p=base;process(0,p);return p;};
+   // A flight update written the way the app does: velocity, turn about the headset (axis up), epoch, decay, and the hand-over fields.
+   auto update=[&](V velocity,double spin,LONG epoch,double acceleration,double turnAcceleration,double maxSeconds,double target=0,double decay=0){
+     LONG seq=local.flightSequence&~1;
+     local.flightSequence=seq+1;
+     local.flight[0]=float(velocity.x);local.flight[1]=float(velocity.y);local.flight[2]=float(velocity.z);
+     local.flight[3]=0;local.flight[4]=1;local.flight[5]=0;local.flight[6]=float(spin);
+     local.flightPivot=0;local.flightStamp=static_cast<LONG>(GetTickCount());
+     local.flightFloorOn=0;local.flightFloorLimit=0;local.flightFloorAxis[0]=local.flightFloorAxis[1]=local.flightFloorAxis[2]=0;
+     local.flightEpoch=epoch;local.flightTargetSpeed=float(target);local.flightDecay=float(decay);local.flightTurnDecay=0;local.flightFall=0;local.flightGravity=0;
+     local.handoverAcceleration=float(acceleration);local.handoverTurnAcceleration=float(turnAcceleration);local.handoverMaxSeconds=float(maxSeconds);
+     local.flightSequence=seq+2;
+   };
+   auto H=[](double x){x=(std::min)((std::max)(x,0.0),1.0);const double x4=x*x*x*x;return x-(2.5*x4-3*x4*x+x4*x*x);};
+   auto closeTo=[](V a,V b,double tolerance=1e-8){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;};
+   // A glide of the 3D Space Drag kind (command -1: no resistance) with a spin about the headset, loaded flight epoch 20 (no hand-over yet), 2 poses in.
+   auto glide=[&](double t,V velocity,V spin){
+     local.command=0;pose(t);
+     local.command=-1;glideVelocity=velocity;angularVelocity=spin;gravitySpeed=0;rotationPivot={2,1,3};glideTime=t;
+     update({0,0,0},0,20,0,0,0);
+     pose(t+.0111);
+   };
+   const double A=8,alpha=3;
+   // 1. Capture in a glide with spin and gravity speed: the next poses follow the closed form exactly, the spin turns about the head.
+   {
+     glide(1000,{2,0,0},{0,.5,0});
+     gravitySpeed=-1;
+     pose(1000.0222);
+     update({0,0,0},0,21,A,alpha,0);
+     auto captured=pose(1000.0333);
+     if(local.carryEpoch!=21 || !carryActive || !glideTaken)return 340;
+     const V v{2,-1,0};
+     const double tau=1.875*std::sqrt(5.0)/A,tauSpin=1.875*.5/alpha;
+     if(!closeTo(carryParts[0].velocity,v) || !approximatelyEqual(carryParts[0].seconds,tau) || !approximatelyEqual(carrySpinSeconds,tauSpin) || carryParts[1].seconds!=0)return 341;
+     if(glideVelocity.x!=0 || angularVelocity.y!=0 || gravitySpeed!=0)return 341;
+     if(std::abs(local.carryVelocity[0]-2)>1e-6 || std::abs(local.carryVelocity[1]+1)>1e-6 || std::abs(local.carrySpin[1]-.5)>1e-6)return 342;
+     // Published with the offset: left = half the way at the capture, secondsLeft = the longest tau, consistent pair.
+     if((local.poseSequence&1) || std::abs(local.carryLeft[0]-.5*v.x*tau)>1e-6 || std::abs(local.carryLeft[1]-.5*v.y*tau)>1e-6 || std::abs(local.carrySecondsLeft-tau)>1e-6 || std::abs(local.carryTurnLeft[1]-.5*.5*tauSpin)>1e-6)return 343;
+     const double x0=captured.vecPosition[0],y0=captured.vecPosition[1],z0=captured.vecPosition[2],begin=1000.0333,turn0=2*std::atan2(captured.qRotation.y,captured.qRotation.w);
+     double e=0,lastMoved=0;
+     const double steps[]={.0112,.0109,.0231,.0108,.0113,.0502,.011,.0111};
+     for(int i=0;e<tau+.15;++i){
+       e+=steps[i%8];
+       auto sample=pose(begin+e);
+       if(!approximatelyEqual(x0+v.x*tau*H(e/tau),sample.vecPosition[0]) || !approximatelyEqual(y0+v.y*tau*H(e/tau),sample.vecPosition[1]) || !approximatelyEqual(z0,sample.vecPosition[2])){std::printf("carry %.9f %.9f at %.4f\n",sample.vecPosition[0]-x0,v.x*tau*H(e/tau),e);return 344;}
+       const double angle=turn0+.5*tauSpin*H(e/tauSpin);
+       if(!approximatelyEqual(std::sin(angle/2),sample.qRotation.y) || !approximatelyEqual(std::cos(angle/2),sample.qRotation.w))return 345;
+       if(std::abs(local.carryLeft[0]-v.x*tau*(.5-H(e/tau)))>1e-5 || (e>=tau && (local.carryLeft[0]!=0 || local.carrySecondsLeft!=0)))return 343;
+       lastMoved=sample.vecPosition[0]-x0;
+     }
+     if(!approximatelyEqual(lastMoved,.5*v.x*tau) || carryActive || local.carryEpoch!=21 || local.carryVelocity[0]!=0 || local.carrySpin[1]!=0)return 346;
+   }
+   // 2. Capture of a decaying flight (kind 2): the speed at the capture pose is the closed form of the driver's own decay.
+   {
+     local.command=0;pose(1100);
+     local.command=2;
+     update({100,0,0},0,30,0,0,0,3.5,1.6);
+     pose(1100.0001);
+     double at2=0;
+     for(double step:{.0112,.0109,.0231,.0108}){at2+=step;pose(1100.0001+at2);}
+     update({0,0,0},0,31,A,alpha,0);
+     at2+=.0113;
+     pose(1100.0001+at2);
+     const double speed=3.5+(100-3.5)*std::exp(-double(1.6f)*at2);
+     if(local.carryEpoch!=31 || !closeTo(carryParts[0].velocity,{speed,0,0},1e-7) || !approximatelyEqual(carryParts[0].seconds,1.875*speed/A))return 347;
+     if(flightSpeed!=0 || glideTaken)return 347;
+   }
+   // 3. Glide and flight together: both are summed (and the spins too).
+   {
+     glide(1200,{2,0,0},{0,.5,0});
+     local.command=-1;
+     update({0,0,3},.2,40,0,0,0);
+     pose(1200.0222);
+     gravitySpeed=-1;
+     pose(1200.0333);
+     update({0,0,0},0,41,A,alpha,0);
+     pose(1200.0444);
+     if(!closeTo(carryParts[0].velocity,{2,-1,3}) || std::abs(std::sqrt(dot(carrySpinVector,carrySpinVector))-.7)>1e-6 || !approximatelyEqual(carrySpinSeconds,1.875*.7/alpha))return 348;
+     // The carry is summed once more by a second hand-over (a stall replan): the carry itself is part of the new one.
+     pose(1200.0555);
+     update({0,0,0},0,42,A,alpha,0);
+     pose(1200.0666);
+     const double e=.0222,tau=1.875*std::sqrt(14.0)/A;
+     const V now=carryParts[0].velocity;
+     const double k=1-(10*std::pow(e/tau,3)-15*std::pow(e/tau,4)+6*std::pow(e/tau,5));
+     if(std::abs(now.x-2*k)>1e-6 || std::abs(now.z-3*k)>1e-6)return 349;
+   }
+   // 4. Floor guard: a glide down towards the real floor, one metre above it, stops its way down at the floor.
+   {
+     local.command=0;pose(1300);
+     applied.translation={0,1,0};
+     local.command=-1;local.gravity=1;glideVelocity={0,-5,0};angularVelocity={};gravitySpeed=0;glideTime=1300;
+     update({0,0,0},0,50,0,0,0);
+     pose(1300.0111);
+     update({0,0,0},0,51,A,alpha,0);
+     auto captured=pose(1300.0222);
+     if(!(carryParts[1].seconds>0 && carryParts[1].seconds<carryParts[0].seconds+1 && carryParts[0].seconds==0) || carryParts[1].velocity.y>-4.9)return 350;
+     double lowest=9,e=0;
+     for(int i=0;e<1;++i){e+=.0111;auto sample=pose(1300.0222+e);lowest=(std::min)(lowest,sample.vecPosition[1]);}
+     const double gap=captured.vecPosition[1]-1;
+     if(lowest<1-1e-6 || std::abs(lowest-1)>1e-6 || gap<.5)return 351;
+     local.gravity=0;
+   }
+   // 5. Cleared by epoch 0, by command 0 and by a hold; a taken glide builds up no gravity; command 3 ends it.
+   {
+     glide(1400,{2,0,0},{});
+     update({0,0,0},0,60,A,alpha,0);pose(1400.0222);
+     if(!carryActive)return 352;
+     update({0,0,0},0,0,0,0,0);
+     auto first=pose(1400.0333);auto second=pose(1400.0444);
+     if(carryActive || !approximatelyEqual(first.vecPosition[0],second.vecPosition[0]) || local.carryLeft[0]!=0 || local.carryEpoch!=60)return 353;
+     glide(1500,{2,0,0},{});
+     update({0,0,0},0,61,A,alpha,0);pose(1500.0222);
+     local.command=0;pose(1500.0333);
+     if(carryActive || glideTaken || local.carryEpoch!=0)return 354;
+     glide(1600,{2,0,0},{});
+     update({0,0,0},0,62,A,alpha,0);pose(1600.0222);
+     local.command=17+3*64;local.pivotDevice=1;
+     {at(1600.0333);auto held=base;held.vecPosition[1]=0;process(1,held);}
+     if(carryActive || glideTaken)return 355;
+     local.pivotDevice=0;
+     // A taken glide: gravity builds nothing up while the command stays negative.
+     glide(1700,{},{});
+     update({0,0,0},0,63,A,alpha,0);pose(1700.0222);
+     if(!glideTaken)return 356;
+     local.gravity=100;
+     auto before=pose(1700.0333);auto after=pose(1700.0444);
+     if(gravitySpeed!=0 || !approximatelyEqual(before.vecPosition[1],after.vecPosition[1]))return 356;
+     local.command=3;pose(1700.0555);
+     if(glideTaken)return 356;
+     local.gravity=0;
+   }
+   // 6. A hand-over seen on a controller pose waits for the headset pose.
+   {
+     glide(1800,{2,0,0},{});
+     update({0,0,0},0,70,A,alpha,0);
+     {at(1800.0222);auto touched=base;touched.vecPosition[1]=0;process(1,touched);}
+     if(carryActive || carryEpochNow==70 || glideTaken || glideVelocity.x!=2)return 357;
+     pose(1800.0333);
+     if(!carryActive || carryEpochNow!=70 || !glideTaken)return 357;
+   }
+   // 7. Hand-over fields at 0: the old behaviour, nothing is taken.
+   {
+     glide(1900,{2,0,0},{});
+     update({0,0,0},0,80,0,0,0);
+     pose(1900.0222);
+     if(carryActive || glideTaken || glideVelocity.x!=2 || flightEpoch!=80)return 358;
+   }
+   // 8. The longest carry time is the one the app set.
+   {
+     glide(2000,{100,0,0},{});
+     update({0,0,0},0,90,A,alpha,5);
+     pose(2000.0222);
+     if(!approximatelyEqual(carryParts[0].seconds,5) || local.carrySecondsLeft>5.0001)return 359;
+   }
+   // 9. The velocity SteamVR is given does not step at the capture (no display correction): the glide was never reported and still is not, the flight block's share goes on and brakes with the carry.
+   {
+     glide(2200,{6,0,0},{0,1.2,0});
+     auto idle=pose(2200.0222);
+     if(std::abs(idle.vecVelocity[0])>1e-9 || std::abs(idle.vecAngularVelocity[1])>1e-9)return 360;
+     update({0,0,3},.2,200,0,0,0);
+     pose(2200.0333);
+     auto before=pose(2200.0444);
+     if(std::abs(before.vecVelocity[2]-3)>1e-6 || std::abs(before.vecVelocity[0])>1e-9 || std::abs(before.vecAngularVelocity[1]-.2)>1e-6)return 361;
+     update({0,0,0},0,201,A,alpha,0);
+     auto at=pose(2200.0555);
+     if(!carryActive || std::abs(at.vecVelocity[0])>1e-9 || std::abs(at.vecVelocity[2]-3)>1e-6 || std::abs(at.vecAngularVelocity[1]-.2)>1e-6)return 362;
+     const double tau=1.875*std::sqrt(45.0)/A,tauSpin=1.875*1.4/alpha,e=.05;
+     auto later=pose(2200.0555+e);
+     const double k=1-(10*std::pow(e/tau,3)-15*std::pow(e/tau,4)+6*std::pow(e/tau,5)),kSpin=1-(10*std::pow(e/tauSpin,3)-15*std::pow(e/tauSpin,4)+6*std::pow(e/tauSpin,5));
+     if(std::abs(later.vecVelocity[0])>1e-9 || std::abs(later.vecVelocity[2]-3*k)>1e-5 || std::abs(later.vecAngularVelocity[1]-.2*kSpin)>1e-5)return 363;
+   }
+   // 10. A decaying-free flight fall onto the flight floor (flightFloorOn, a fall speed): the capture takes the fall, the floor guard stops the way down at the floor, the reported velocity does not step.
+   {
+     local.command=0;pose(2300);
+     local.command=2;
+     update({0,0,0},0,210,0,0,0);
+     {LONG seq=local.flightSequence&~1;local.flightSequence=seq+1;local.flightFloorOn=1;local.flightFloorAxis[1]=1;local.flightFloorLimit=-.5f;local.flightFall=-3;local.flightSequence=seq+2;}
+     flightTotal={};
+     pose(2300.0001);
+     double t=0;
+     for(double step:{.0112,.0109,.0231})pose(2300.0001+(t+=step));
+     auto before=pose(2300.0001+(t+=.0113));
+     if(!flightFloorOn || std::abs(before.vecVelocity[1]+3)>1e-6)return 364;
+     update({0,0,0},0,211,A,alpha,0);
+     auto captured=pose(2300.0001+(t+=.0111));
+     const double gap=flightTotal.y+.5;
+     if(!carryActive || !(carryParts[1].seconds>0 && carryParts[0].seconds==0) || std::abs(carryParts[1].velocity.y+3)>1e-6 || std::abs(captured.vecVelocity[1]+3)>1e-6)return 365;
+     if(gap<.2 || gap>.4)return 366;
+     double lowest=captured.vecPosition[1],e=0;
+     for(int i=0;e<1.5;++i){e+=.0111;auto sample=pose(2300.0001+t+e);lowest=(std::min)(lowest,sample.vecPosition[1]);}
+     if(std::abs(lowest-(captured.vecPosition[1]-gap))>1e-6)return 367;
+   }
+   // 11. Floor guard with little or no gap: the way down ends exactly at the floor (never below), the reported fall is scaled with it; with a long way (2 m, 3 m/s) nothing changes.
+   {
+     double base11=2400;
+     auto fallCase=[&](double fall,double wantedGap,LONG epoch,double& gapOut,double& lowestOut,vr::DriverPose_t& capturedOut,double& secondsOut,double& speedOut){
+       local.command=0;pose(base11);
+       local.command=2;
+       update({0,0,0},0,epoch,0,0,0);
+       {LONG seq=local.flightSequence&~1;local.flightSequence=seq+1;local.flightFloorOn=1;local.flightFloorAxis[1]=1;local.flightFloorLimit=-100;local.flightFall=float(fall);local.flightSequence=seq+2;}
+       flightTotal={};
+       pose(base11+.0001);
+       double t=0;
+       for(double step:{.0112,.0109,.0231})pose(base11+.0001+(t+=step));
+       flightFloorLimit=flightTotal.y-wantedGap;const double limit=flightFloorLimit;
+       update({0,0,0},0,epoch+1,A,alpha,0);
+       capturedOut=pose(base11+.0001+t+.00001);
+       gapOut=flightTotal.y-limit;
+       secondsOut=carryParts[1].seconds;speedOut=carryParts[1].velocity.y;
+       lowestOut=capturedOut.vecPosition[1];
+       double e=0;
+       for(int i=0;e<2.5;++i){e+=.0111;auto sample=pose(base11+.0001+t+.00001+e);lowestOut=(std::min)(lowestOut,sample.vecPosition[1]);}
+       base11+=100;
+     };
+     double gap=0,lowest=0,seconds=0,speed=0;vr::DriverPose_t captured{};
+     // no gap, 20 m/s down: the downward part is dropped, the head stays at the floor
+     fallCase(-20,0,220,gap,lowest,captured,seconds,speed);
+     if(gap<-1e-9 || gap>1e-3 || lowest<captured.vecPosition[1]-1e-3 || carryParts[1].seconds!=0 || std::abs(captured.vecVelocity[1])>1e-3){std::printf("no gap: gap %.6f lowest %.6f start %.6f\n",gap,lowest,captured.vecPosition[1]);return 368;}
+     // 5 cm gap, 20 m/s down: ends exactly at the floor; the speed is 2*gap/0.02 over 0.02 s, reported the same
+     fallCase(-20,.05,230,gap,lowest,captured,seconds,speed);
+     if(gap<.04 || gap>.05 || std::abs(lowest-(captured.vecPosition[1]-gap))>1e-3){std::printf("small gap: gap %.6f lowest %.6f start %.6f\n",gap,lowest,captured.vecPosition[1]);return 369;}
+     if(std::abs(seconds-.02)>1e-9 || std::abs(speed+2*gap/.02)>1e-6 || std::abs(captured.vecVelocity[1]-speed)>1e-6 || captured.vecVelocity[1]<-20-1e-6)return 370;
+     // 2 m gap, 3 m/s down: unchanged (time 2*gap/speed, full speed)
+     fallCase(-3,2,240,gap,lowest,captured,seconds,speed);
+     // the plain carry (not split) already stops above the floor: 1.875*speed/A seconds, half of speed*seconds of travel
+     if(gap<1.9 || carryParts[1].seconds!=0 || std::abs(carryParts[0].seconds-1.875*3/A)>1e-6 || std::abs(carryParts[0].velocity.y+3)>1e-6 || std::abs(captured.vecVelocity[1]+3)>1e-6 || std::abs(lowest-(captured.vecPosition[1]-.5*3*carryParts[0].seconds))>1e-3)return 371;
+     local.flightFloorOn=0;
+   }
+   // 12. Old app after a new one: the hand-over fields are cleared when the app is gone, so an old app's epoch change (it never writes them) is no hand-over.
+   {
+     glide(3000,{2,0,0},{});
+     update({0,0,0},0,300,A,alpha,0); // a new app's update, fields set
+     local.heartbeat=GetTickCount()-5000;flightTestTime=3000.05;
+     {auto gone=base;process(0,gone);}
+     if(local.handoverAcceleration!=0 || local.handoverTurnAcceleration!=0 || local.handoverMaxSeconds!=0)return 372;
+     local.heartbeat=GetTickCount();local.command=-1;glideVelocity={2,0,0};gravitySpeed=0;
+     {LONG seq=local.flightSequence&~1;local.flightSequence=seq+1;local.flightEpoch=301;local.flightStamp=static_cast<LONG>(GetTickCount());local.flightSequence=seq+2;}
+     pose(3000.1);
+     if(carryActive || glideTaken || glideVelocity.x!=2 || flightEpoch!=301)return 373;
+   }
+   local.command=0;pose(2100);
+   local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+   local.spinResistance=100;local.gravity=0;
+   flightClock=realFlightClock;
+ }
+ // Snap Roll's turn block: the driver eases the roll itself and turns `applied` about the pivot's raw position.
+ {
+   flightClock=flightTestClock;
+   static_assert(offsetof(Channel,turnVersion)==offsetof(Channel,carrySpin)+sizeof(float[3]),"the turn block starts where the 704-byte channel ended");
+   static_assert(offsetof(Channel,turnPoint)==offsetof(Channel,turnAckAngle)+sizeof(float) && offsetof(Channel,bandVersion)==offsetof(Channel,turnPoint)+sizeof(float[3]) && sizeof(Channel)==840,"the turn point follows the 748-byte version 1 block, the band block follows the turn point");
+   {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=0;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
+   local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+   vr::DriverPose_t base{};
+   base.deviceIsConnected=base.poseIsValid=true;
+   base.qRotation=base.qWorldFromDriverRotation={1,0,0,0};
+   base.vecPosition[0]=2;base.vecPosition[1]=1;base.vecPosition[2]=3;
+   double clk=0;
+   auto at=[&](double t){clk=t;flightTestTime=t;local.heartbeat=GetTickCount();};
+   auto poseOf=[&](unsigned device,double x,double y,double z){auto q=base;q.vecPosition[0]=x;q.vecPosition[1]=y;q.vecPosition[2]=z;process(device,q);return q;};
+   auto head3=[&](double t){at(t);auto q=base;process(0,q);return q;};
+   auto runTo=[&](double t){while(t-clk>.05)head3(clk+.05);head3(t);}; // the driver caps one step of its roll clock at .1 s: poses come every .05 s
+   auto turn=[&](LONG epoch,LONG pivot,V axis,double angle,double seconds,V point={0,0,0}){
+     LONG seq=local.turnSequence&~1;
+     local.turnSequence=seq+1;
+     local.turnEpoch=epoch;local.turnPivot=pivot;local.turnAxis[0]=float(axis.x);local.turnAxis[1]=float(axis.y);local.turnAxis[2]=float(axis.z);
+     local.turnAngle=float(angle);local.turnSeconds=float(seconds);
+     local.turnPoint[0]=float(point.x);local.turnPoint[1]=float(point.y);local.turnPoint[2]=float(point.z);
+     local.turnSequence=seq+2;
+   };
+   // Everything back to a clean offset with command 2 and a known hand (device 3) and a second hand (device 5).
+   auto fresh=[&](double t){
+     local.command=0;at(t);turn(0,0,{0,1,0},0,0);
+     local.flightSequence=0;local.flightStamp=0;
+     {auto q=base;process(0,q);process(0,q);}
+     rotationPivot={};previousPivot={};glideVelocity={};angularVelocity={};
+     local.command=2;
+     poseOf(3,0,1,1);poseOf(5,-1,1,2);
+     head3(t);
+   };
+   auto angleOf=[](Q q){return 2*std::atan2(std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z),q.w);};
+   auto seen=[&](V p){return rotate(applied.rotation,p)+applied.translation;};
+   auto closeTo=[](V a,V b,double tolerance=1e-6){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;};
+   const double quarter=std::acos(-1.0)/2;
+   // (a) Right-multiply about the axis (a turn in the raw frame); the pivot's seen point stays fixed (headset pivot, then a device pivot).
+   {
+     fresh(5000);
+     const double h=quarter*.5;
+     const Q start=unit(Q{std::cos(h*.6),std::sin(h*.6),0,0});
+     applied.rotation=start;applied.translation={.3,-.2,.1};
+     const V head{2,1,3},hand{0,1,1};
+     const V headSeen=seen(head),handSeen=seen(hand);
+     turn(1,0,{0,1,0},quarter,0);
+     head3(5000.01);
+     const Q q{std::cos(quarter*.5),0,std::sin(quarter*.5),0};
+     const Q expected=unit(mul(start,q)),wrong=unit(mul(q,start));
+     if(std::abs(std::abs(expected.w*applied.rotation.w+expected.x*applied.rotation.x+expected.y*applied.rotation.y+expected.z*applied.rotation.z)-1)>1e-9)return 374;
+     if(std::abs(std::abs(wrong.w*applied.rotation.w+wrong.x*applied.rotation.x+wrong.y*applied.rotation.y+wrong.z*applied.rotation.z)-1)<1e-3)return 375;
+     if(!closeTo(seen(head),headSeen))return 376;
+     if(closeTo(seen(hand),handSeen,1e-3))return 377; // the rest of the space did turn
+     const V handSeen2=seen(hand);
+     turn(2,4,{0,0,1},.7,0); // device 3 + 1
+     head3(5000.02);
+     if(!closeTo(seen(hand),handSeen2) || closeTo(seen(head),headSeen,1e-3))return 378; // the device pivot stays, the head moves
+   }
+   // (b) Easing on the driver's clock: smoothstep at start, half, end; instant; a repeated pose does not step; a new epoch restarts from 0.
+   {
+     fresh(5100);
+     const double total=1.2;
+     turn(10,0,{0,1,0},total,2);
+     head3(5100);
+     if(turnApplied!=0 || std::abs(angleOf(applied.rotation))>1e-9)return 379;
+     runTo(5101);
+     if(std::abs(turnApplied-total*.5)>1e-6 || std::abs(angleOf(applied.rotation)-total*.5)>1e-5)return 380;
+     const Transform before=applied;
+     head3(5101);poseOf(3,0,1,1);
+     if(mul(before.rotation,inverse(applied.rotation)).w<1-1e-12 || !closeTo(before.translation,applied.translation,1e-12))return 381;
+     runTo(5101.5);
+     const double p=.75,w=total*p*p*(3-2*p);
+     if(std::abs(turnApplied-w)>1e-6 || std::abs(angleOf(applied.rotation)-w)>1e-5)return 382;
+     runTo(5110);
+     if(std::abs(angleOf(applied.rotation)-total)>1e-5 || local.turnAckEpoch!=10 || std::abs(local.turnAckAngle-total)>1e-5)return 383;
+     turn(11,0,{0,1,0},-.4,0); // instant, all at once
+     head3(5110.001);
+     if(std::abs(angleOf(applied.rotation)-(total-.4))>1e-5 || std::abs(turnApplied+.4)>1e-6)return 384;
+     turn(12,0,{0,1,0},.6,3); // a new epoch starts at 0 on its own start time
+     head3(5200);
+     if(turnApplied!=0)return 385;
+     runTo(5201.5);
+     if(std::abs(turnApplied-.3)>1e-6 || std::abs(angleOf(applied.rotation)-(total-.4+.3))>1e-5)return 386;
+     // the roll's turn rate goes to SteamVR for the pose prediction: angle * 6 p (1-p) / seconds about the axis
+     auto q=base;process(0,q);
+     fresh(5300);
+     turn(13,0,{0,1,0},total,2);
+     head3(5300);runTo(5300.95);
+     at(5301);auto mid=base;process(0,mid);
+     if(std::abs(mid.vecAngularVelocity[1]-total*6*.25/2)>1e-6 || std::abs(mid.vecAngularVelocity[0])>1e-9)return 387;
+   }
+   // (c) Epoch 0, command 0, a hold command and a dead app: no step, and nothing is applied later when the state allows it again.
+   {
+     fresh(5400);
+     turn(0,0,{0,1,0},1,0);head3(5400.01);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=0)return 388;
+     turn(20,0,{0,1,0},1,0);
+     local.command=0;head3(5400.02);
+     if(turnEpochSeen!=20 || turnApplied!=0 || !turnEnded)return 389; // over: nothing applied, and the ack says so
+     local.command=2;head3(5400.03);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 390;
+     turn(21,0,{0,1,0},1,0);
+     local.command=16+5;head3(5400.04); // a hold of device 5
+     local.command=2;head3(5400.05);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=21)return 391;
+     turn(22,0,{0,1,0},1,0);
+     local.heartbeat=GetTickCount()-5000;
+     {auto q=base;flightTestTime=5400.06;process(0,q);}
+     local.heartbeat=GetTickCount();head3(5400.07);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=22)return 392;
+     turn(23,0,{0,1,0},1,0);head3(5400.08); // and the next one runs again
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 393;
+   }
+   // (d) A pivot with no (or an old) pose: no step, no fallback to the headset; it goes on when the pivot is back.
+   {
+     fresh(5500);
+     rawPositionTimes[6]=0;
+     turn(30,7,{0,1,0},1,0); // device 6 never posed
+     head3(5500.01);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnApplied!=0 || local.turnAckEpoch!=30)return 394;
+     poseOf(6,1,1,1);
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5 || !closeTo(seen({1,1,1}),{1,1,1}))return 395;
+     fresh(5510);
+     rawPositionTimes[3]=GetTickCount()-1000;
+     turn(31,4,{0,1,0},1,0);
+     head3(5510.01);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 396;
+     poseOf(3,0,1,1);
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 397;
+     fresh(5520);
+     headTime=GetTickCount()-1000;
+     turn(32,0,{0,1,0},1,0);
+     poseOf(5,-1,1,2); // not a headset pose: headTime stays old
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 398;
+     head3(5520.01);
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 399;
+     fresh(5530);
+     turn(33,200,{0,1,0},1,0); // an index that does not exist
+     head3(5530.01);poseOf(5,-1,1,2);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 400;
+   }
+   // (e) An odd sequence, a NaN field and a zero axis are ignored (the valid block after them still runs).
+   {
+     fresh(5600);
+     turn(40,0,{0,1,0},1,0);
+     local.turnSequence=local.turnSequence|1; // the app is in the middle of a write
+     head3(5600.01);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=0)return 401;
+     turn(41,0,{0,1,0},std::nanf(""),0);head3(5600.02);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=0)return 402;
+     turn(42,0,{0,1,0},1,std::numeric_limits<float>::infinity());head3(5600.03);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 403;
+     turn(43,0,{0,0,0},1,0);head3(5600.04);
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen!=0)return 404;
+     turn(44,0,{0,3,0},1,0);head3(5600.05); // an axis of any length counts as its direction
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 405;
+   }
+   // (f) With a glide (velocity and spin unchanged, the spin pivot's seen point kept), with stepFlight (flightTotal unchanged) and with the carry.
+   {
+     fresh(5700);
+     local.command=-1;glideVelocity={1,0,0};angularVelocity={0,.5,0};gravitySpeed=0;rotationPivot={1,2,3};previousPivot={-1,0,2};glideTime=5700;
+     applied.translation={.2,.1,-.3};
+     const V pivotSeen=seen(rotationPivot),previousSeen=seen(previousPivot);
+     turn(50,4,{1,0,0},.8,0);
+     poseOf(2,0,0,0);
+     if(std::abs(angleOf(applied.rotation)-.8)>1e-5)return 406;
+     if(glideVelocity.x!=1 || glideVelocity.y!=0 || angularVelocity.y!=.5 || angularVelocity.x!=0)return 407;
+     if(!closeTo(seen(rotationPivot),pivotSeen) || !closeTo(seen(previousPivot),previousSeen))return 408;
+     if(closeTo(rotationPivot,{1,2,3},1e-3))return 409; // the raw point itself moved
+     // stepFlight: 1 m/s along x, the roll leaves its distance alone
+     fresh(5800);
+     {
+       LONG seq=local.flightSequence&~1;
+       local.flightSequence=seq+1;
+       local.flight[0]=1;local.flight[1]=0;local.flight[2]=0;local.flight[3]=0;local.flight[4]=1;local.flight[5]=0;local.flight[6]=0;
+       local.flightPivot=0;local.flightFloorOn=0;local.flightEpoch=60;local.flightTargetSpeed=0;local.flightDecay=0;local.flightTurnDecay=0;local.flightFall=0;local.flightGravity=0;
+       local.flightStamp=static_cast<LONG>(GetTickCount());
+       local.flightSequence=seq+2;
+     }
+     auto flightPose=[&](double t){at(t);local.flightStamp=static_cast<LONG>(GetTickCount());head3(t);};
+     flightPose(5800.1);flightPose(5800.2);
+     if(std::abs(flightTotal.x-.1)>1e-6)return 410;
+     turn(61,0,{0,1,0},1.1,0);
+     flightPose(5800.3);
+     if(std::abs(flightTotal.x-.2)>1e-6 || std::abs(flightTotal.y)>1e-9 || std::abs(flightTotal.z)>1e-9 || std::abs(angleOf(applied.rotation)-1.1)>1e-5)return 411;
+     // the carry: a captured glide goes on braking in the seen frame
+     fresh(5900);
+     local.command=-1;glideVelocity={2,0,0};angularVelocity={0,.5,0};gravitySpeed=0;rotationPivot={2,1,3};glideTime=5900;
+     {
+       LONG seq=local.flightSequence&~1;
+       local.flightSequence=seq+1;
+       local.flight[0]=0;local.flight[1]=0;local.flight[2]=0;local.flight[3]=0;local.flight[4]=1;local.flight[5]=0;local.flight[6]=0;
+       local.flightPivot=0;local.flightFloorOn=0;local.flightEpoch=70;local.flightTargetSpeed=0;local.flightDecay=0;local.flightTurnDecay=0;local.flightFall=0;local.flightGravity=0;
+       local.handoverAcceleration=8;local.handoverTurnAcceleration=3;local.handoverMaxSeconds=0;
+       local.flightStamp=static_cast<LONG>(GetTickCount());
+       local.flightSequence=seq+2;
+     }
+     head3(5900.0111);head3(5900.0222);
+     if(!carryActive || local.carryEpoch!=70)return 412;
+     const V carryVelocity=carryParts[0].velocity;const double carrySeconds=carryParts[0].seconds,spinSeconds=carrySpinSeconds;
+     turn(71,0,{1,0,0},.9,0);
+     head3(5900.0333);
+     if(!carryActive || !closeTo(carryParts[0].velocity,carryVelocity,1e-12) || carryParts[0].seconds!=carrySeconds || carrySpinSeconds!=spinSeconds || std::abs(turnApplied-.9)>1e-6 || local.turnAckEpoch!=71)return 413; // (the carry's own spin turns the offset too, so only the roll's share is checked)
+     local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+     local.flightSequence=0;local.flightStamp=0;
+   }
+   // (g) The ack is written inside the poseSequence pair with the offset, on a headset pose only.
+   {
+     fresh(6000);
+     const LONG sequence=local.poseSequence;
+     turn(80,4,{0,1,0},.6,0);
+     poseOf(2,0,0,0); // another device's pose: it does turn, but nothing is published
+     if(local.turnAckEpoch==80 || local.poseSequence!=sequence)return 414;
+     head3(6000.01);
+     if((local.poseSequence&1) || local.poseSequence!=sequence+2 || local.turnAckEpoch!=80 || std::abs(local.turnAckAngle-.6)>1e-5)return 415;
+     const double angle=2*std::atan2(local.poseOffset[4],local.poseOffset[6]);
+     if(std::abs(angle-.6)>1e-5)return 416; // the ack and the offset it belongs to agree
+     turn(0,0,{0,1,0},0,0);head3(6000.02);
+     if(local.turnAckEpoch!=0 || local.turnAckAngle!=0)return 417;
+   }
+   // (g2) The ack is written before the closing poseSequence increment: a hook sees it while the sequence is still odd.
+   {
+     fresh(6050);
+     turn(81,4,{0,1,0},.6,0);
+     pairSnapshot={};poseClosingHook=snapshotPair;
+     head3(6050.01);
+     poseClosingHook=nullptr;
+     if(!pairSnapshot.taken || !pairSnapshot.odd)return 419;
+     if(pairSnapshot.epoch!=81 || std::abs(pairSnapshot.angle-.6)>1e-5 || std::abs(2*std::atan2(pairSnapshot.offset4,pairSnapshot.offset6)-.6)>1e-5)return 420;
+   }
+   // (g3) A block that changes while it is read is not applied; the next pose applies the new one.
+   {
+     fresh(6060);
+     turn(82,0,{0,1,0},1,0);
+     turnReadHook=tearTurnBlock;
+     head3(6060.01);
+     turnReadHook=nullptr;
+     if(std::abs(angleOf(applied.rotation))>1e-9 || turnEpochSeen==82)return 421;
+     head3(6060.02);
+     if(std::abs(angleOf(applied.rotation)-2)>1e-5 || turnEpochSeen!=82)return 422;
+   }
+   // (c2) Cmd / hold / dead app on a roll that is already easing: it ends there, nothing more lands later, the ack keeps the angle really applied.
+   for(int kind=0;kind<3;++kind){
+     const double t0=6500+kind*10;
+     fresh(t0);
+     turn(100+kind,0,{0,1,0},1,1);
+     head3(t0);runTo(t0+.5);
+     const double midway=turnApplied;
+     if(midway<.4 || midway>.6)return 423;
+     if(kind==0){local.command=0;head3(t0+.55);}
+     else if(kind==1){local.command=16+5;head3(t0+.55);}
+     else{local.heartbeat=GetTickCount()-5000;auto q=base;flightTestTime=t0+.55;process(0,q);}
+     local.command=2;local.heartbeat=GetTickCount();
+     const double held=angleOf(applied.rotation);
+     runTo(t0+2);
+     if(!turnEnded || std::abs(turnApplied-midway)>1e-9 || std::abs(angleOf(applied.rotation)-held)>1e-9 || std::abs(local.turnAckAngle-midway)>1e-5 || local.turnAckEpoch!=100+kind)return 424+kind;
+   }
+   // (c3) A block that lands while process() holds the command 0 it read at its start, with the command already 2 when the block is read: it runs (the first roll after a Reset).
+   {
+     fresh(6550);
+     local.command=0;
+     turn(105,0,{0,1,0},.9,0);
+     turnReadHook=raiseCommand; // the app's two writes land while process() runs: it read command 0 at its start
+     head3(6550.01);
+     turnReadHook=nullptr;
+     if(std::abs(angleOf(applied.rotation)-.9)>1e-5 || std::abs(local.turnAckAngle-.9)>1e-5)return 427;
+   }
+   // (d2) A pivot gone mid-easing: the roll waits (no jump when the pivot is back), and the 300 ms age limit for both pivots.
+   {
+     fresh(6600);
+     turn(110,4,{0,1,0},1,1);
+     head3(6600);runTo(6600.4);
+     const double before=turnApplied;
+     rawPositionTimes[3]=GetTickCount()-1000;
+     runTo(6600.9);
+     if(turnApplied!=before)return 428;
+     poseOf(3,0,1,1);head3(6600.95);
+     if(turnApplied<=before || turnApplied>.7)return 429; // old code: the whole missed share (about .99) at once
+     runTo(6602);
+     if(std::abs(turnApplied-1)>1e-6)return 430; // it still ends at the full angle
+     fresh(6610);rawPositionTimes[3]=GetTickCount()-280;turn(111,4,{0,1,0},1,0);head3(6610.01);
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 431;
+     fresh(6620);rawPositionTimes[3]=GetTickCount()-320;turn(112,4,{0,1,0},1,0);head3(6620.01);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 432;
+     fresh(6630);headTime=GetTickCount()-280;turn(113,0,{0,1,0},1,0);poseOf(5,-1,1,2);
+     if(std::abs(angleOf(applied.rotation)-1)>1e-5)return 433;
+     fresh(6640);headTime=GetTickCount()-320;turn(114,0,{0,1,0},1,0);poseOf(5,-1,1,2);
+     if(std::abs(angleOf(applied.rotation))>1e-9)return 434;
+   }
+   // (i) Pose prediction: the roll's turn about a device pivot, tilted offset, for the headset and another device (a streamed headset gets none and wears the latched offset).
+   {
+     fresh(6700);
+     {const double h=.25;applied.rotation=unit(Q{std::cos(h),std::sin(h)*.6,std::sin(h)*.8,0});}
+     applied.translation={.3,-.2,.1};
+     const double total=1.2,seconds=2;
+     turn(120,4,{0,0,1},total,seconds);
+     head3(6700);runTo(6700.95);
+     auto spy=[&](unsigned device,double x,double y,double z){
+       at(6701+device*.004); // each device's pose steps the roll a little further
+       auto q=base;q.vecPosition[0]=x;q.vecPosition[1]=y;q.vecPosition[2]=z;process(device,q);
+       const double p=turnClock/seconds,rate=total*6*p*(1-p)/seconds;
+       const V spin=scaled(rotate(applied.rotation,{0,0,1}),rate);
+       const V pivot{0,1,1};
+       const V expected=cross(spin,rotate(applied.rotation,V{x,y,z}-pivot));
+       return std::make_tuple(q,expected,spin);
+     };
+     for(int device : {0,5}){
+       auto [q,expected,spin]=spy(device,device==0 ? 2 : -1,1,device==0 ? 3 : 2);
+       if(std::abs(spin.x)+std::abs(spin.y)+std::abs(spin.z)<.1 || std::abs(expected.x)+std::abs(expected.y)+std::abs(expected.z)<.1)return 435;
+       const V linearInDevice=rotate(inverse(unit(q.qWorldFromDriverRotation)),expected); // a device's vectors are in its driver frame, which wears the offset's rotation
+       if(!closeTo({q.vecVelocity[0],q.vecVelocity[1],q.vecVelocity[2]},linearInDevice,1e-5))return 436;
+       const V inDevice=rotate(inverse(unit(mul(q.qWorldFromDriverRotation,q.qRotation))),spin); // the spin in the device's own frame
+       if(!closeTo({q.vecAngularVelocity[0],q.vecAngularVelocity[1],q.vecAngularVelocity[2]},inDevice,1e-5))return 437;
+     }
+     // streamed headset: no velocity terms, the others wear the offset of the last headset update, a re-send carries the rolled offset
+     fresh(6800);
+     resetPoseSync();local.requiresDisplayCorrection=1;
+     ResendBatch batch;
+     auto headUp=[&](double t){at(t);auto q=base;process(0,q,false,nullptr,&batch);return q;};
+     turn(121,4,{0,1,0},total,seconds);
+     headUp(6800);
+     {for(double t=6800.05;t<6801.001;t+=.05){poseOf(3,0,1,1);headUp(t);}}
+     const Transform before=latched;
+     if(!latchValid || std::abs(before.translation.x)+std::abs(before.translation.y)+std::abs(before.translation.z)<1e-3)return 438;
+     at(6801.02);
+     auto tracker=base;process(5,tracker);
+     if(!closeTo(readVec(tracker.vecWorldFromDriverTranslation),before.translation,1e-9) || closeTo(applied.translation,before.translation,1e-6))return 439;
+     if(tracker.vecVelocity[0]!=0 || tracker.vecVelocity[1]!=0 || tracker.vecVelocity[2]!=0 || tracker.vecAngularVelocity[0]!=0 || tracker.vecAngularVelocity[1]!=0 || tracker.vecAngularVelocity[2]!=0)return 440;
+     auto h=headUp(6801.05);
+     if(h.vecVelocity[0]!=0 || h.vecVelocity[1]!=0 || h.vecVelocity[2]!=0 || h.vecAngularVelocity[0]!=0 || h.vecAngularVelocity[1]!=0 || h.vecAngularVelocity[2]!=0)return 441;
+     const ResendEntry* sent=nullptr;for(int i=0;i<batch.count;++i)if(batch.entries[i].index==5)sent=&batch.entries[i];
+     if(!sent || !closeTo(readVec(sent->pose.vecWorldFromDriverTranslation),latched.translation,1e-9) || closeTo(latched.translation,before.translation,1e-6))return 442;
+     local.requiresDisplayCorrection=0;resetPoseSync();
+   }
+   // (h) The channel before the turn block is unchanged: a block of zeros (an older app) does nothing and the pose offset is the plain one.
+   {
+     fresh(6100);
+     local.turnSequence=0;local.turnEpoch=0;local.turnAngle=0;local.turnSeconds=0;
+     applied.translation={.5,0,0};
+     head3(6100.01);
+     if(std::abs(local.poseOffset[0]-.5)>1e-6 || local.poseOffset[6]!=1 || turnEpochSeen!=0)return 418;
+   }
+   // (j) A fixed raw point as the pivot (turnPivot 65, turnPoint; turn version 2): no pose is needed, the point's seen position stays, bad points apply nothing.
+   {
+     const V point{1.5,.25,-2.5},axis{.6,.8,0};
+     const double total=1.1,seconds=2;
+     const Q start=unit(Q{std::cos(.15),std::sin(.15)*.6,std::sin(.15)*.8,0});
+     auto turned=[&](double a){const double s=std::sin(a*.5);return unit(mul(start,Q{std::cos(a*.5),axis.x*s,axis.y*s,axis.z*s}));};
+     auto gap=[&](Q a,Q b){const Q d=mul(inverse(unit(a)),unit(b));return 2*std::atan2(std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z),std::abs(d.w));};
+     auto begin=[&](double t){fresh(t);applied.rotation=start;applied.translation={.3,-.2,.1};};
+     // eased, with a stale headset pose (a headset-pivot roll would wait for it): it runs on any device's pose
+     begin(7000);
+     const V pointSeen=seen(point),headSeen=seen({2,1,3});
+     turn(200,65,axis,total,seconds,point);
+     headTime=GetTickCount()-1000;
+     at(7000);poseOf(5,-1,1,2);
+     if(turnApplied!=0 || turnEpochSeen!=200)return 443;
+     for(int i=1;i<=45;++i){
+       at(7000+i*.05);poseOf(5,-1,1,2);
+       if(!closeTo(seen(point),pointSeen,1e-5))return 444;
+       if(i==20 && (std::abs(turnApplied-total*.5)>1e-6 || turnRate<=0 || !closeTo(turnPivotNow,point,1e-12) || gap(turned(total*.5),applied.rotation)>1e-5))return 445;
+     }
+     if(gap(turned(total),applied.rotation)>1e-6 || std::abs(turnApplied-total)>1e-6)return 446;
+     if(closeTo(seen({2,1,3}),headSeen,1e-3))return 447; // the rest of the space did turn
+     if(local.turnAckEpoch==200)return 448; // no headset pose yet: nothing published
+     head3(7002.3);
+     if(local.turnAckEpoch!=200 || std::abs(local.turnAckAngle-total)>1e-5)return 449;
+     // instant
+     begin(7010);
+     turn(201,65,axis,.8,0,point);
+     headTime=GetTickCount()-1000;
+     at(7010.01);poseOf(5,-1,1,2);
+     if(!closeTo(seen(point),pointSeen,1e-5) || gap(turned(.8),applied.rotation)>1e-6 || std::abs(turnApplied-.8)>1e-6)return 450;
+     head3(7010.02);
+     if(local.turnAckEpoch!=201 || std::abs(local.turnAckAngle-.8)>1e-5)return 451;
+     // a point that is not finite or too far applies nothing (and no epoch is taken); the limit itself is allowed; another pivot ignores the point
+     const V bad[]={{std::nan(""),0,0},{0,std::numeric_limits<double>::infinity(),0},{100001,0,0},{0,-100001,0},{0,0,1e30}};
+     for(int k=0;k<5;++k){
+       begin(7020+k);
+       turn(210+k,65,axis,1,0,bad[k]);
+       head3(7020.01+k);poseOf(5,-1,1,2);
+       if(gap(start,applied.rotation)>1e-9 || turnEpochSeen!=0 || local.turnAckEpoch!=0)return 452;
+       turn(220+k,65,axis,1,0,point); // the valid block after it runs
+       head3(7020.02+k);
+       if(gap(turned(1),applied.rotation)>1e-6)return 453;
+     }
+     begin(7030);
+     turn(230,65,axis,1,0,{100000,0,-100000});
+     head3(7030.01);
+     if(gap(turned(1),applied.rotation)>1e-6 || turnEpochSeen!=230)return 454;
+     begin(7031);
+     turn(231,0,axis,1,0,{std::nan(""),1e9,0});
+     const V headSeen2=seen({2,1,3});
+     head3(7031.01);
+     if(gap(turned(1),applied.rotation)>1e-6 || !closeTo(seen({2,1,3}),headSeen2,1e-5))return 455;
+     // pivots 0 and 1..64 do not look at the point; a headset pivot with a stale headset still waits
+     begin(7032);
+     const V handSeen=seen({0,1,1});
+     turn(232,4,axis,1,0,point);
+     poseOf(5,-1,1,2);
+     if(gap(turned(1),applied.rotation)>1e-6 || !closeTo(seen({0,1,1}),handSeen,1e-5) || closeTo(seen(point),pointSeen,1e-3))return 456;
+     begin(7033);
+     poseOf(63,.5,1,.5);
+     const V deviceSeen=seen({.5,1,.5});
+     turn(233,64,axis,1,0,point);
+     poseOf(5,-1,1,2);
+     if(gap(turned(1),applied.rotation)>1e-6 || !closeTo(seen({.5,1,.5}),deviceSeen,1e-5))return 457;
+     begin(7034);
+     turn(234,0,axis,1,0,point);
+     headTime=GetTickCount()-1000;
+     poseOf(5,-1,1,2);
+     if(gap(start,applied.rotation)>1e-9 || turnApplied!=0)return 458;
+     // pivot 67 and beyond apply nothing (the epoch is seen, nothing lands)
+     {
+       const LONG others[]={67,100,-1,2147483647}; // 66 is SET since turn version 4 (section (m) below)
+       for(int k=0;k<4;++k){
+         begin(7040+k);
+         turn(240+k,others[k],axis,1,0,point);
+         head3(7040.01+k);poseOf(5,-1,1,2);poseOf(3,0,1,1);
+         if(gap(start,applied.rotation)>1e-9 || turnApplied!=0 || local.turnAckEpoch!=240+k)return 459;
+       }
+     }
+     // cmd 0, a hold and a dead app end a point roll that is easing, like every roll
+     for(int kind=0;kind<3;++kind){
+       const double t0=7100+kind*10;
+       begin(t0);
+       turn(250+kind,65,axis,1,1,point);
+       head3(t0);runTo(t0+.5);
+       const double midway=turnApplied;
+       if(midway<.4 || midway>.6)return 460;
+       if(kind==0){local.command=0;head3(t0+.55);}
+       else if(kind==1){local.command=16+5;head3(t0+.55);}
+       else{local.heartbeat=GetTickCount()-5000;auto q=base;flightTestTime=t0+.55;process(0,q);}
+       local.command=2;local.heartbeat=GetTickCount();
+       const Q held=applied.rotation;
+       runTo(t0+2);
+       if(!turnEnded || std::abs(turnApplied-midway)>1e-9 || gap(held,applied.rotation)>1e-9 || std::abs(local.turnAckAngle-midway)>1e-5 || local.turnAckEpoch!=250+kind)return 461+kind;
+     }
+     // epoch 0 clears the block's state
+     begin(7200);
+     turn(260,65,axis,1,0,point);head3(7200.01);
+     turn(0,65,axis,0,0,point);head3(7200.02);
+     if(turnEpochSeen!=0 || local.turnAckEpoch!=0 || local.turnAckAngle!=0)return 464;
+     // (k) turn version 3: the same epoch with another turnAngle / turnSeconds is a JOIN (new totals); the motion carries on from the angle and speed it has
+     {
+       const double PIK=std::acos(-1.0);(void)PIK;
+       auto smooth=[](double u){u=(std::max)(0.0,(std::min)(1.0,u));return u*u*(3-2*u);};
+       // a single roll is the plain smoothstep, as before
+       begin(8000);
+       turn(300,65,axis,1.2,2,point);head3(8000);
+       for(int i=1;i<=50;++i){
+         at(8000+i*.05);poseOf(5,-1,1,2);
+         if(std::abs(turnApplied-1.2*smooth(i*.05/2))>1e-6)return 707;
+       }
+       if(std::abs(turnApplied-1.2)>1e-6 || turnRate!=0)return 708;
+       // a join in the middle: angle and speed go on, no standstill, ends exactly at the total on the total time, the point stays
+       {
+         begin(8100);
+         const V pointSeen=seen(point);
+         turn(301,65,axis,1,2,point);head3(8100);
+         double last=0,lastRate=0;
+         for(int i=1;i<=20;++i){at(8100+i*.05);poseOf(5,-1,1,2);last=turnApplied;lastRate=turnRate;}
+         if(std::abs(last-.5)>1e-6 || std::abs(lastRate-.75)>1e-6)return 709;
+         turn(301,65,axis,2,4,point); // total 2 rad, total 4 s (2 s more)
+         for(int i=21;i<=79;++i){
+           at(8100+i*.05);poseOf(5,-1,1,2);
+           const double speed=(turnApplied-last)/.05;
+           if(i==21 && (std::abs(turnApplied-(last+lastRate*.05))>2e-3 || turnRate<.5))return 710; // the speed goes on
+           if(i<=70 && (turnRate<.1 || speed<.1))return 711; // no standstill, also not at the old end (t = 2 s)
+           if(std::abs(.5*(turnRate+lastRate)-speed)>5e-3)return 712; // the rate predicts the step
+           if(!closeTo(seen(point),pointSeen,1e-5))return 713;
+           last=turnApplied;lastRate=turnRate;
+         }
+         if(turnApplied>=2 || turnEnded)return 714;
+         at(8104);poseOf(5,-1,1,2);
+         if(std::abs(turnApplied-2)>1e-6 || gap(turned(2),applied.rotation)>1e-6 || turnRate!=0)return 715;
+         head3(8104.05);
+         if(local.turnAckEpoch!=301 || std::abs(local.turnAckAngle-2)>1e-5)return 716;
+       }
+       // a join near the end, and one after the finish (it starts softly from rest and gets its full added time)
+       {
+         begin(8200);
+         turn(302,65,axis,1,2,point);head3(8200);
+         for(int i=1;i<=38;++i){at(8200+i*.05);poseOf(5,-1,1,2);}
+         const double nearEnd=turnApplied;
+         turn(302,65,axis,2,4,point);
+         at(8201.95);poseOf(5,-1,1,2);
+         if(turnApplied<nearEnd || turnApplied-nearEnd>.02 || turnRate<=0)return 717;
+         for(int i=40;i<=79;++i){at(8200+i*.05);poseOf(5,-1,1,2);}
+         at(8204);poseOf(5,-1,1,2);
+         if(std::abs(turnApplied-2)>1e-6)return 718;
+         begin(8300);
+         turn(303,65,axis,1,2,point);head3(8300);
+         for(int i=1;i<=60;++i){at(8300+i*.05);poseOf(5,-1,1,2);}
+         if(std::abs(turnApplied-1)>1e-9)return 719; // finished at t = 2, the clock stays capped
+         turn(303,65,axis,2,4,point); // joined at t = 3: two more seconds
+         at(8303.05);poseOf(5,-1,1,2);
+         if(turnApplied-1<=0 || turnApplied-1>.01 || turnRate<=0)return 720; // soft start from rest
+         for(int i=62;i<=96;++i){at(8300+i*.05);poseOf(5,-1,1,2);}
+         if(turnApplied>=2-1e-3 || turnApplied<1.9)return 721;
+         for(int i=97;i<=101;++i){at(8300+i*.05);poseOf(5,-1,1,2);}
+         if(std::abs(turnApplied-2)>1e-6)return 722;
+       }
+       // two joins between two poses = only the last is seen, and the result is the same as a single join to it
+       {
+         double two[3]={},one[3]={};
+         for(int run=0;run<2;++run){
+           begin(8400);
+           turn(304,65,axis,1,2,point);head3(8400);
+           for(int i=1;i<=10;++i){at(8400+i*.05);poseOf(5,-1,1,2);}
+           if(run==0)turn(304,65,axis,2,4,point);
+           turn(304,65,axis,3,6,point);
+           double* out=run==0?two:one;
+           at(8400.55);poseOf(5,-1,1,2);out[0]=turnApplied;
+           for(int i=12;i<=40;++i){at(8400+i*.05);poseOf(5,-1,1,2);}
+           out[1]=turnApplied;
+           for(int i=41;i<=120;++i){at(8400+i*.05);poseOf(5,-1,1,2);}
+           out[2]=turnApplied;
+         }
+         if(std::abs(two[0]-one[0])>1e-12 || std::abs(two[1]-one[1])>1e-12 || std::abs(two[2]-3)>1e-6 || std::abs(one[2]-3)>1e-6)return 723;
+       }
+       // an opposite join: the motion slows, comes back, and ends at the sum
+       {
+         begin(8500);
+         turn(305,65,axis,1,2,point);head3(8500);
+         double top=0;
+         for(int i=1;i<=20;++i){at(8500+i*.05);poseOf(5,-1,1,2);}
+         turn(305,65,axis,-.5,4,point);
+         for(int i=21;i<=90;++i){at(8500+i*.05);poseOf(5,-1,1,2);top=(std::max)(top,turnApplied);}
+         if(top<=.5+1e-3 || top>1.2 || std::abs(turnApplied+.5)>1e-6 || gap(turned(-.5),applied.rotation)>1e-6)return 724;
+       }
+       // a join while the pivot is gone: nothing moves, the join is kept, the roll goes on when the pivot is back
+       {
+         begin(8600);
+         turn(306,0,axis,1,2,point);head3(8600);
+         for(int i=1;i<=20;++i)head3(8600+i*.05);
+         const double mid=turnApplied;
+         headTime=GetTickCount()-1000;
+         turn(306,0,axis,2,4,point);
+         at(8601.05);poseOf(5,-1,1,2);
+         if(turnApplied!=mid || turnGoal!=2 || turnEnd!=4 || turnFrom!=mid || std::abs(turnSpeed-.75)>1e-6)return 725;
+         for(int i=22;i<=26;++i){at(8600+i*.05);poseOf(5,-1,1,2);}
+         if(turnApplied!=mid)return 726;
+         for(int i=27;i<=130;++i)head3(8600+i*.05);
+         if(std::abs(turnApplied-2)>1e-6)return 727;
+       }
+       // a join on an ended epoch applies nothing
+       {
+         begin(8700);
+         turn(307,65,axis,1,2,point);head3(8700);
+         for(int i=1;i<=20;++i)head3(8700+i*.05);
+         const double mid=turnApplied;
+         local.command=0;head3(8701.05);
+         if(!turnEnded)return 728;
+         local.command=2;
+         turn(307,65,axis,2,4,point);
+         for(int i=22;i<=100;++i)head3(8700+i*.05);
+         if(turnApplied!=mid || !turnEnded || std::abs(local.turnAckAngle-mid)>1e-5)return 729;
+       }
+       // a torn block at a join is not taken; the next read is
+       {
+         begin(8800);
+         turn(308,65,axis,1,2,point);head3(8800);
+         for(int i=1;i<=20;++i)head3(8800+i*.05);
+         const double mid=turnApplied;
+         turn(308,65,axis,3,6,point);
+         turnReadHook=tearTurnBlock; // the app lands another block (angle 2) while the driver reads
+         head3(8801.05);
+         if(turnApplied!=mid || turnGoal!=1 || turnEnd!=2)return 730;
+         head3(8801.1);
+         if(turnGoal!=2 || turnEnd!=6 || turnApplied<=mid)return 731;
+       }
+     }
+     // (m) turn version 4, SET (turnPivot 66): the offset becomes the turn about the raw point from the IDENTITY, in the first pose that may run it, with all motion cleared
+     {
+       auto qOf=[&](double a){const double sn=std::sin(a*.5);return unit(Q{std::cos(a*.5),axis.x*sn,axis.y*sn,axis.z*sn});};
+       auto exact=[&](double a){const Q q=qOf(a);return gap(q,applied.rotation)<1e-6 && closeTo(applied.translation,point-rotate(q,point),1e-6);};
+       auto flightUpdate=[&](V velocity,double spin,LONG epoch){
+         LONG seq=local.flightSequence&~1;
+         local.flightSequence=seq+1;
+         local.flight[0]=float(velocity.x);local.flight[1]=float(velocity.y);local.flight[2]=float(velocity.z);
+         local.flight[3]=0;local.flight[4]=1;local.flight[5]=0;local.flight[6]=float(spin);
+         local.flightPivot=0;local.flightStamp=static_cast<LONG>(GetTickCount());
+         local.flightFloorOn=0;local.flightFloorLimit=0;local.flightFloorAxis[0]=local.flightFloorAxis[1]=local.flightFloorAxis[2]=0;
+         local.flightEpoch=epoch;local.flightTargetSpeed=0;local.flightDecay=0;local.flightTurnDecay=0;local.flightFall=0;local.flightGravity=0;
+         local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+         local.flightSequence=seq+2;
+       };
+       auto still=[&](Transform before){return gap(before.rotation,applied.rotation)<1e-12 && closeTo(before.translation,applied.translation,1e-12);};
+       // from the identity: exact in the very pose that sees it (a pose of any device), ack epoch and angle, nothing turns on, turnSeconds is ignored
+       fresh(9000);
+       turn(400,66,axis,.8,5,point);
+       poseOf(5,-1,1,2);
+       if(!exact(.8) || std::abs(turnApplied-.8)>1e-6 || turnRate!=0 || turnEpochSeen!=400 || turnEnded)return 740;
+       head3(9000.05);
+       if(local.turnAckEpoch!=400 || std::abs(local.turnAckAngle-.8)>1e-5 || std::abs(local.poseOffset[0]-(point-rotate(qOf(.8),point)).x)>1e-5)return 741;
+       const Transform setOnce=applied;
+       for(int i=2;i<=40;++i)head3(9000+i*.05);
+       if(!still(setOnce) || !exact(.8) || turnRate!=0)return 742;
+       // from a tilted, moved offset: the old offset is dropped, not composed with
+       begin(9010);
+       turn(401,66,axis,.8,0,point);
+       head3(9010.01);
+       if(!exact(.8) || gap(unit(mul(start,qOf(.8))),applied.rotation)<1e-3)return 743;
+       // the same epoch again with another angle or seconds does nothing (no join); a SET epoch seen again after epoch 0 acts again
+       turn(401,66,axis,1.5,3,point);
+       head3(9010.05);head3(9010.1);
+       if(!exact(.8) || std::abs(turnApplied-.8)>1e-6 || local.turnAckEpoch!=401 || std::abs(local.turnAckAngle-.8)>1e-5)return 744;
+       turn(0,66,axis,0,0,point);head3(9010.15);
+       if(turnEpochSeen!=0 || local.turnAckEpoch!=0)return 745;
+       turn(401,66,axis,-1.1,0,point);head3(9010.2);
+       if(!exact(-1.1) || local.turnAckEpoch!=401 || std::abs(local.turnAckAngle+1.1)>1e-5)return 746;
+       // a roll after it adds on (headset pivot, the head's seen point stays)
+       {
+         const V headBefore=seen({2,1,3});
+         turn(402,0,{0,1,0},.5,0);
+         head3(9010.25);
+         const Q q=unit(mul(qOf(-1.1),Q{std::cos(.25),0,std::sin(.25),0}));
+         if(gap(q,applied.rotation)>1e-6 || !closeTo(seen({2,1,3}),headBefore,1e-6) || std::abs(turnApplied-.5)>1e-9)return 747;
+       }
+       // a bad point (not finite, too far) is ignored: no epoch taken, nothing changes; the valid block after it runs
+       {
+         const V badPoints[]={{std::nan(""),0,0},{0,std::numeric_limits<double>::infinity(),0},{100001,0,0},{0,0,-1e30}};
+         for(int k=0;k<4;++k){
+           begin(9020+k);
+           const Transform before=applied;
+           turn(410+k,66,axis,1,0,badPoints[k]);
+           head3(9020.01+k);poseOf(5,-1,1,2);
+           if(!still(before) || turnEpochSeen!=0 || local.turnAckEpoch!=0)return 748;
+           turn(420+k,66,axis,1,0,point);
+           head3(9020.02+k);
+           if(!exact(1))return 749;
+         }
+       }
+       // during a glide (command -1 with spin and gravity speed): the pose that sees it has the new offset and nothing goes on
+       {
+         fresh(9100);
+         local.command=-1;glideTaken=false;glideVelocity={2,0,0};angularVelocity={0,.5,0};gravitySpeed=-1;rotationPivot={2,1,3};glideTime=9100;
+         head3(9100.05);
+         if(closeTo(applied.translation,{0,0,0},1e-3))return 750; // the glide moves it
+         turn(430,66,axis,.8,0,point);
+         head3(9100.1);
+         if(!exact(.8) || glideVelocity.x!=0 || angularVelocity.y!=0 || gravitySpeed!=0)return 751;
+         const Transform held=applied;
+         head3(9100.15);head3(9100.2);
+         if(!still(held))return 752;
+       }
+       // during a flight: its way and fall are cleared, the old update is not read again, a new update starts it again
+       {
+         fresh(9200);
+         flightUpdate({1,0,0},.5,40);
+         head3(9200.05);head3(9200.1);
+         if(!flightMoving || closeTo(applied.translation,{0,0,0},1e-3))return 753;
+         turn(431,66,axis,.8,0,point);
+         head3(9200.15);
+         if(!exact(.8) || flightMoving || flightSpeed!=0 || flightSpin!=0 || flightTotal.x!=0 || flightTotal.y!=0 || flightTotal.z!=0 || local.flightOffset[0]!=0)return 754;
+         const Transform held=applied;
+         head3(9200.2);head3(9200.25);
+         if(!still(held) || flightMoving)return 755;
+         flightUpdate({1,0,0},0,41);
+         head3(9200.3);head3(9200.35);
+         if(!flightMoving || still(held))return 756;
+       }
+       // during a carry (Smooth Reset's hand-over): cleared, and the carry fields published as 0
+       {
+         fresh(9300);
+         carryParts[0]={{1,0,0},2,{}};carryParts[1]={};carryActive=true;carryElapsed=0;carryLast=9300;carryEpochNow=77;
+         head3(9300.05);head3(9300.1);
+         if(!carryActive || closeTo(applied.translation,{0,0,0},1e-3))return 757;
+         turn(432,66,axis,.8,0,point);
+         head3(9300.15);
+         if(!exact(.8) || carryActive || carryEpochNow!=0 || local.carryEpoch!=0 || local.carrySecondsLeft!=0)return 758;
+         const Transform held=applied;
+         head3(9300.2);head3(9300.25);
+         if(!still(held))return 759;
+       }
+       // a hold: command 16 + device, and a held device moving its hand; the SET is not run (the epoch ends), the hold goes on and the ack keeps 0
+       {
+         fresh(9400);
+         local.command=16+3;poseOf(3,0,1,1);head3(9400.05);poseOf(3,.1,1,1);
+         const Transform held=applied;
+         turn(433,66,axis,.8,0,point);
+         poseOf(3,.2,1,1);head3(9400.1);
+         if(!turnEnded || turnApplied!=0 || local.turnAckEpoch!=433 || local.turnAckAngle!=0 || gap(held.rotation,applied.rotation)>1e-12 || exact(.8))return 760;
+         local.command=2;head3(9400.2);head3(9400.25);
+         if(exact(.8) || !turnEnded)return 761; // later it does not run either
+       }
+       // command 0 and a dead app: nothing (command 0 also leaves the identity), and the epoch is over for good
+       for(int kind=0;kind<2;++kind){
+         begin(9500+kind*10);
+         const double t=9500+kind*10;
+         turn(440+kind,66,axis,.8,0,point);
+         if(kind==0){local.command=0;head3(t+.05);}
+         else{local.heartbeat=GetTickCount()-5000;auto q=base;flightTestTime=t+.05;process(0,q);}
+         local.command=2;local.heartbeat=GetTickCount();
+         const Transform held=applied;
+         head3(t+.1);head3(t+.15);
+         if(!turnEnded || turnApplied!=0 || exact(.8) || !still(held) || local.turnAckEpoch!=440+kind || local.turnAckAngle!=0)return 762+kind;
+       }
+       // pivot 0..65 and epoch 0 behave as before: a point roll still eases and a SET leaves no state behind for the next epoch
+       begin(9600);
+       turn(450,66,axis,.5,0,point);head3(9600.01);
+       turn(451,65,axis,1,2,point);head3(9600.05);
+       for(int i=2;i<=60;++i){at(9600+i*.05);poseOf(5,-1,1,2);}
+       if(std::abs(turnApplied-1)>1e-6 || gap(unit(mul(qOf(.5),qOf(1))),applied.rotation)>1e-6)return 765;
+     }
+   }
+   local.command=0;turn(0,0,{0,1,0},0,0);head3(6200);head3(6200.01);
+   local.heartbeat=GetTickCount();
+   flightClock=realFlightClock;
+ }
+ // Rubber Band (Channel band block): a spring in the driver pulls `applied` back to the anchor; the hold's release carries on; nothing glides while the band is on.
+ {
+   flightClock=flightTestClock;
+   resetBand();
+   static_assert(offsetof(Channel,bandSequence)==764 && offsetof(Channel,bandEpoch)==768 && offsetof(Channel,bandFlags)==772 && offsetof(Channel,bandOmega)==776 && offsetof(Channel,bandDamping)==780 && offsetof(Channel,bandGravity)==784 && offsetof(Channel,bandFloorAxis)==788 && offsetof(Channel,bandFloorLimit)==800 && offsetof(Channel,bandAckEpoch)==804 && offsetof(Channel,bandState)==808 && offsetof(Channel,bandTurnDamping)==812 && offsetof(Channel,bandReserved)==816 && sizeof(Channel)==offsetof(Channel,bandReserved)+sizeof(float[6]) && sizeof(Channel)==840,"the band block: 760 version, 768..803 and 812 the app's, 804 / 808 the driver's, 816..839 reserved");
+   {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=100;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
+   local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+   local.flightSequence=0;local.flightStamp=0;
+   vr::DriverPose_t base{};
+   base.deviceIsConnected=base.poseIsValid=true;
+   base.qRotation=base.qWorldFromDriverRotation={1,0,0,0};
+   base.vecPosition[0]=2;base.vecPosition[1]=1;base.vecPosition[2]=3;
+   const V rawHead{2,1,3},up{0,1,0};
+   const double PI=std::acos(-1.0),dt90=1.0/90;
+   double clk=0;
+   auto at=[&](double t){clk=t;flightTestTime=t;local.heartbeat=GetTickCount();};
+   auto head3=[&](double t){at(t);auto q=base;process(0,q);};
+   auto deviceAt=[&](unsigned device,double t,V position){at(t);auto q=base;q.vecPosition[0]=position.x;q.vecPosition[1]=position.y;q.vecPosition[2]=position.z;process(device,q);};
+   auto zetaOf=[&](double s){const double l=std::log(s);return -l/std::sqrt(PI*PI+l*l);}; // the first overshoot from rest is s of the release distance
+   // turnDamping < 0 (the default) = the same as the damping, so a block written without it is the old one: the rotation is damped like the position
+   auto band=[&](LONG epoch,LONG flags,double omega,double damping,double gravity,V axis,double limit,double turnDamping=-1){
+     LONG seq=local.bandSequence&~1;
+     local.bandSequence=seq+1;
+     local.bandEpoch=epoch;local.bandFlags=flags;local.bandOmega=float(omega);local.bandDamping=float(damping);local.bandGravity=float(gravity);
+     local.bandTurnDamping=float(turnDamping<0 ? damping : turnDamping);
+     local.bandFloorAxis[0]=float(axis.x);local.bandFloorAxis[1]=float(axis.y);local.bandFloorAxis[2]=float(axis.z);local.bandFloorLimit=float(limit);
+     local.bandSequence=seq+2;
+   };
+   auto gap=[](Q a,Q b){return 2*std::acos((std::min)(1.0,std::abs(a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z)));};
+   auto closeTo=[](V a,V b,double tolerance){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;};
+   auto seen=[&](V p){return rotate(applied.rotation,p)+applied.translation;};
+   auto heightNow=[&](){return dot(seen(rawHead)-rawHead,up);};
+   // Everything back to a clean offset (command 2, band off, nothing pending).
+   auto fresh=[&](double t){
+     local.command=0;at(t);band(0,0,5,0,0,up,0);
+     {auto q=base;process(0,q);process(0,q);}
+     resetBand();
+     glideVelocity={};angularVelocity={};gravitySpeed=0;rotationPivot={};previousPivot={};previousGlide={};previousSpin={};
+     local.command=2;
+     head3(t);
+   };
+   auto startBand=[&](LONG epoch,LONG flags,double omega,double damping,double gravity,double limit,double t,double turnDamping=-1){band(epoch,flags,omega,damping,gravity,up,limit,turnDamping);head3(t);};
+   auto displace=[&](V d){applied.translation=applied.translation+d;}; // something else moved the offset: the band starts from rest there
+   auto runFor=[&](double t,double seconds,int perSecond=90){const int n=int(std::lround(seconds*perSecond));for(int i=1;i<=n;++i)head3(t+i/double(perSecond));return t+seconds;};
+   // A drag with the hand (device 1, 1x): it moves with `velocity` m/s and turns about +y at `yaw` rad/s, poses at 90 Hz.
+   V handPos{0,1,1};Q handRot{1,0,0,0};
+   const LONG holdCommand=16+1+64*3;
+   auto handPose=[&](double t){at(t);auto q=base;q.vecPosition[0]=handPos.x;q.vecPosition[1]=handPos.y;q.vecPosition[2]=handPos.z;q.qRotation=handRot;process(1,q);};
+   auto holdStart=[&](double t){local.command=holdCommand;handPos={0,1,1};handRot={1,0,0,0};head3(t);handPose(t);return t;};
+   auto holdFor=[&](double t,double seconds,V velocity,double yaw){
+     const int n=int(std::lround(seconds/dt90));
+     for(int i=1;i<=n;++i){
+       t+=dt90;handPos=handPos+scaled(velocity,dt90);
+       const double a=yaw*dt90*.5;handRot=unit(mul(Q{std::cos(a),0,std::sin(a),0},handRot));
+       head3(t);handPose(t);
+     }
+     return t;
+   };
+   const double s30=.3,omega5=5,c30=2*zetaOf(s30)*omega5;
+   // (a) The epoch anchors where `applied` is, on the pose that reads it; a displaced offset comes back (position and rotation, tilted anchor); state 3 when it rests.
+   {
+     fresh(9000);
+     applied.rotation=unit(Q{std::cos(.15),0,0,std::sin(.15)});applied.translation={.2,.1,-.1};
+     const Transform start=applied;
+     startBand(1,0,omega5,c30,0,0,9000.01);
+     if(!bandOn || !bandSame(bandAnchor,start) || bandEpochSeen!=1 || local.bandAckEpoch!=1 || !bandSame(applied,start))return 465;
+     applied.rotation=unit(mul(Q{std::cos(.3),0,std::sin(.3),0},applied.rotation));applied.translation=applied.translation+V{.4,-.2,.3};
+     runFor(9000.01,6);
+     if(!closeTo(applied.translation,start.translation,1e-3) || gap(applied.rotation,start.rotation)>.05*PI/180 || bandStateNow!=3 || local.bandState!=3)return 466;
+     if(!bandSame(applied,bandWritten) || !closeTo(applied.translation,start.translation,1e-9) || gap(applied.rotation,start.rotation)>1e-9)return 467; // snapped exactly
+   }
+   // (a2) A SET (turn version 4, turnPivot 66) with the band on and pulling: the pose that reads it has exactly the new offset, the band's motion is over and the band holds that pose (it is its anchor now).
+   {
+     fresh(9050);
+     applied.translation={.2,.1,-.1};
+     startBand(1,0,omega5,c30,0,0,9050.01);
+     displace({.4,-.2,.3});
+     runFor(9050.01,.3);
+     if(bandStateNow!=2 || closeTo(bandVelocity,{0,0,0},1e-6))return 770;
+     {
+       LONG seq=local.turnSequence&~1;
+       local.turnSequence=seq+1;
+       local.turnEpoch=600;local.turnPivot=66;local.turnAxis[0]=0;local.turnAxis[1]=1;local.turnAxis[2]=0;local.turnAngle=.75f;local.turnSeconds=0;
+       local.turnPoint[0]=1.5f;local.turnPoint[1]=.25f;local.turnPoint[2]=-2.5f;
+       local.turnSequence=seq+2;
+     }
+     head3(9050.4);
+     const Q q{std::cos(.375),0,std::sin(.375),0};
+     const V point{1.5,.25,-2.5};
+     if(gap(q,applied.rotation)>1e-6 || !closeTo(applied.translation,point-rotate(q,point),1e-6) || !bandSame(bandAnchor,applied) || bandVelocity.x!=0 || bandVelocity.y!=0 || bandVelocity.z!=0)return 771;
+     const Transform setPose=applied;
+     runFor(9050.4,2);
+     if(gap(setPose.rotation,applied.rotation)>1e-9 || !closeTo(setPose.translation,applied.translation,1e-9) || local.turnAckEpoch!=600)return 772;
+     local.turnSequence=(local.turnSequence&~1)+1;local.turnEpoch=0;local.turnPivot=0;local.turnSequence+=1;
+     head3(9052.5);
+   }
+   // (b) The first overshoot from rest is Springiness % of the release distance (resistance 0).
+   {
+     fresh(9100);
+     startBand(2,0,omega5,c30,0,0,9100.01);
+     const double release=.5;
+     displace({release,0,0});
+     double lowest=0;
+     for(int i=1;i<=270;++i){head3(9100.01+i*dt90);lowest=(std::min)(lowest,applied.translation.x);}
+     if(std::abs(-lowest-s30*release)>.02*s30*release)return 468;
+   }
+   // (c) The path does not depend on the pose rate (90 Hz, 30 Hz), and poses of other devices between headset poses change nothing.
+   {
+     auto path=[&](int hz,bool others,double seconds){
+       fresh(9200);
+       startBand(3,0,omega5,c30,0,0,9200.01);
+       displace({.5,-.2,.3});
+       const double t0=9200.01;
+       const int n=int(std::lround(seconds*hz));
+       for(int i=1;i<=n;++i){
+         const double t=t0+i/double(hz);
+         if(others){deviceAt(3,t-.2/hz,{0,1,1});deviceAt(5,t-.1/hz,{-1,1,2});}
+         head3(t);
+         if(others)deviceAt(3,t+.1/hz,{0,1,1});
+       }
+       return applied.translation;
+     };
+     const V a90=path(90,false,.9),a30=path(30,false,.9),others=path(90,true,.9);
+     if(!closeTo(a90,a30,1e-9) || !closeTo(a90,others,1e-12) || closeTo(a90,{0,0,0},1e-3))return 469;
+   }
+   // (d) A release carries on: the first step after it moves by about the hand's speed times dt (no step in speed); a cancel (3) keeps nothing.
+   {
+     fresh(9300);
+     const double omega=2.5,c=2*zetaOf(s30)*omega;
+     startBand(4,0,omega,c,0,0,9300.01);
+     runFor(9300.01,.1);
+     const V anchor=applied.translation;
+     double t=holdStart(9300.2);
+     t=holdFor(t,.5,{1,0,.5},0);
+     const V held=applied.translation;
+     if(std::abs(held.x-anchor.x+.5)>.02 || std::abs(held.z-anchor.z+.25)>.02 || bandStateNow!=1 || local.bandState!=1)return 470; // the world moved against the hand
+     local.command=2;t+=dt90;handPose(t); // the hand's pose is the first one after the release
+     const V before=applied.translation;
+     head3(t);
+     const V step=applied.translation-before;
+     if(std::abs(step.x+1*dt90)>.1*dt90 || std::abs(step.z+.5*dt90)>.1*dt90 || std::abs(step.y)>1e-6 || bandStateNow!=2)return 471;
+     // the same release seen first on the headset's pose
+     fresh(9310);
+     startBand(5,0,omega,c,0,0,9310.01);
+     t=holdStart(9310.2);t=holdFor(t,.5,{1,0,.5},0);
+     local.command=2;t+=dt90;head3(t);
+     const V before2=applied.translation;
+     t+=dt90;head3(t);
+     const V step2=applied.translation-before2;
+     if(std::abs(step2.x+1*dt90)>.12*dt90 || std::abs(step2.z+.5*dt90)>.12*dt90)return 472;
+     // a cancel: beforeHold is back and the band starts from rest there
+     fresh(9320);
+     startBand(6,0,omega,c,0,0,9320.01);
+     const V start=applied.translation;
+     t=holdStart(9320.2);t=holdFor(t,.5,{1,0,.5},0);
+     local.command=3;t+=dt90;handPose(t);
+     if(!closeTo(applied.translation,start,1e-12) || bandCapture==false)return 473;
+     head3(t+dt90);
+     if(!closeTo(applied.translation,start,1e-12) || bandNorm(bandVelocity)!=0 || bandNorm(bandERate)!=0)return 474;
+   }
+   // (e) Bit 0 of the flags: clear = the hold only moves (no rotation, no spin to carry); set = it rotates (and the spin carries on).
+   {
+     for(int rotates=0;rotates<2;++rotates){
+       fresh(9400+rotates*10);
+       startBand(10+rotates,rotates,omega5,c30,0,0,9400.01+rotates*10);
+       const Q anchorRotation=applied.rotation;
+       double t=holdStart(9400.2+rotates*10);
+       t=holdFor(t,.5,{.5,0,0},1.2);
+       const double turned=gap(applied.rotation,anchorRotation);
+       if(rotates==0 && (turned>1e-12 || bandNorm(angularVelocity)>1e-12))return 475;
+       if(rotates==1 && (std::abs(turned-.6)>.05 || bandNorm(angularVelocity)<.5))return 476;
+       local.command=2;t+=dt90;head3(t);
+       const Q released=applied.rotation;
+       t=runFor(t,10);
+       if(gap(applied.rotation,anchorRotation)>.05*PI/180 || bandStateNow!=3)return 477;
+       if(rotates==0 && gap(released,anchorRotation)>1e-12)return 478;
+     }
+   }
+   // (f) A 3D hold turned past 180 degrees: no jump on the way back (no step above 50 rad/s), and it ends at the anchor.
+   {
+     fresh(9500);
+     startBand(20,1,omega5,2*zetaOf(.1)*omega5,0,0,9500.01);
+     const Q anchorRotation=applied.rotation;
+     double t=holdStart(9500.2);
+     t=holdFor(t,1,{0,0,0},3.6); // 3.6 rad = 206 degrees: past half a turn, the shortest way back is the other way round
+     const Q heldRotation=applied.rotation;
+     if(std::abs(gap(heldRotation,anchorRotation)-(2*PI-3.6))>.05)return 513;
+     local.command=2;t+=dt90;head3(t);
+     if(gap(applied.rotation,heldRotation)>3.6*dt90*1.2+1e-3)return 514; // no jump at the release pose: it turns on by about the hand's spin
+     Q last=applied.rotation;double biggest=0;
+     for(int i=1;i<=90*25;++i){
+       t+=dt90;head3(t);
+       biggest=(std::max)(biggest,gap(applied.rotation,last));last=applied.rotation;
+     }
+     if(biggest>50*dt90 || biggest<1e-4)return 479;
+     if(gap(applied.rotation,anchorRotation)>.05*PI/180 || bandStateNow!=3)return 480;
+   }
+   // (g) Gravity alone: it settles at g / omega^2 below the anchor and stays at rest (state 3, no write) for 200 poses.
+   {
+     fresh(9600);
+     const double g=9.80665;
+     startBand(30,0,omega5,c30,g,0,9600.01);
+     double t=runFor(9600.01,12);
+     if(std::abs(applied.translation.y+g/(omega5*omega5))>1e-3 || bandStateNow!=3)return 481;
+     const Transform rest=applied;
+     for(int i=1;i<=200;++i){t+=dt90;head3(t);if(bandStateNow!=3 || local.bandState!=3 || !bandSame(applied,rest))return 482;}
+   }
+   // (h) The floor: never below the limit once armed, no bounce (after the first contact the height never rises), it comes to rest on the floor.
+   {
+     fresh(9700);
+     const double g=9.80665,omega=2.5,c=2*zetaOf(s30)*omega,limit=-.5;
+     startBand(40,2,omega,c,g,limit,9700.01);
+     double t=9700.01,previous=heightNow(),lowest=0;
+     bool touched=false,rose=false;
+     for(int i=1;i<=90*60 && bandStateNow!=3;++i){
+       t+=dt90;head3(t);
+       const double height=heightNow();
+       lowest=(std::min)(lowest,height);
+       if(touched && height>previous+1e-9)rose=true;
+       if(height<=limit+1e-9)touched=true;
+       previous=height;
+     }
+     if(lowest<limit-1e-9)return 483;
+     if(bandStateNow!=3 || std::abs(heightNow()-limit)>1e-3)return 484;
+     if(!touched)return 485;
+     if(rose)return 486;
+     // at rest on the floor it stays (gravity pushes down): no writes over 200 poses
+     const Transform rest=applied;
+     for(int i=1;i<=200;++i){t+=dt90;head3(t);if(bandStateNow!=3 || !bandSame(applied,rest))return 487;}
+   }
+   // (i) A swing along the floor does not come to rest away from the anchor's foot point.
+   {
+     fresh(9800);
+     const double g=9.80665,omega=2.5,c=2*zetaOf(.2)*omega,limit=-.5;
+     startBand(50,2,omega,c,g,limit,9800.01);
+     displace({.6,-.5,-.4}); // on the floor, off to the side
+     double t=9800.01,lowest=0;
+     for(int i=1;i<=90*40 && bandStateNow!=3;++i){t+=dt90;head3(t);lowest=(std::min)(lowest,heightNow());}
+     if(bandStateNow!=3 || lowest<limit-1e-9 || std::abs(applied.translation.x)>1e-3 || std::abs(applied.translation.z)>1e-3 || std::abs(heightNow()-limit)>1e-3)return 488;
+   }
+   // (j) Armed at the anchor, then a hold that drags the world 0.5 m down: the head stays on the limit (no drag through the floor, still armed), also after the release; a start below the floor is left alone.
+   {
+     fresh(9900);
+     const double omega=2.5,c=2*zetaOf(s30)*omega;
+     startBand(60,2,omega,c,0,0,9900.01);
+     double t=runFor(9900.01,.2);
+     if(!bandFloorArmed)return 489; // at the anchor the head is at the limit: armed
+     t=holdStart(t+.1);
+     t=holdFor(t,.5,{0,1,0},0); // the hand pulls the world down 0.5 m
+     if(heightNow()<-1e-9 || heightNow()>1e-9 || !bandFloorArmed)return 490;
+     local.command=2;t+=dt90;head3(t);
+     t+=dt90;head3(t);
+     if(heightNow()<-1e-9 || !bandFloorArmed)return 491;
+     // below the floor from the start: the head is not put on the floor, and gravity does not pull while it is not armed
+     fresh(9910);
+     startBand(61,2,omega,c,9.80665,.3,9910.01); // the anchor's height 0 is below the limit .3
+     const Transform start=applied;
+     runFor(9910.01,2);
+     if(bandFloorArmed || !bandSame(applied,start) || bandStateNow!=3)return 492;
+   }
+   // (k) Command 0 rests at the identity and integrates nothing (also with gravity); the epoch is acknowledged; the next command picks it up from there.
+   {
+     fresh(10000);
+     startBand(70,0,omega5,c30,9.80665,0,10000.01);
+     displace({.3,.2,.1});
+     double t=runFor(10000.01,.2);
+     local.command=0;
+     for(int i=1;i<=90;++i){t+=dt90;head3(t);if(!bandSame(applied,Transform{}) || bandStateNow!=3 || local.bandState!=3 || local.bandAckEpoch!=70 || !bandSame(bandAnchor,Transform{}))return 493;}
+     local.command=2;
+     t+=dt90;head3(t);t+=dt90;head3(t);
+     if(local.bandAckEpoch!=70 || applied.translation.y>=0)return 494; // gravity works again from the identity
+   }
+   // (l) A negative command glides nothing while the band is on (the band's own motion goes on); with the band off the glide still runs.
+   {
+     fresh(10100);
+     startBand(80,0,omega5,c30,0,0,10100.01);
+     displace({.4,0,0});
+     head3(10100.02);
+     local.command=-1;glideVelocity={1,0,0};angularVelocity={0,1,0};gravitySpeed=0;
+     const double before=applied.translation.x;
+     head3(10100.03);
+     if(glideVelocity.x!=0 || angularVelocity.y!=0 || applied.translation.x>=before)return 495; // the spring pulled back, nothing glided out
+     fresh(10110);
+     head3(10110.01);
+     local.command=-1;glideVelocity={1,0,0};
+     const double offBefore=applied.translation.x;
+     head3(10110.06);
+     if(std::abs(applied.translation.x-offBefore-.05)>1e-9)return 496;
+   }
+   // (m) A new epoch anchors again where the offset is; epoch 0 leaves it where it is; a dead app clears it.
+   {
+     fresh(10200);
+     startBand(90,0,omega5,c30,0,0,10200.01);
+     displace({.5,0,0});
+     double t=runFor(10200.01,.1);
+     const Transform mid=applied;
+     startBand(91,0,omega5,c30,0,0,t+dt90);
+     t+=dt90;
+     if(bandEpochSeen!=91 || !closeTo(bandAnchor.translation,mid.translation,.05) || bandNorm(bandVelocity)!=0 || local.bandAckEpoch!=91)return 497;
+     startBand(92,0,omega5,c30,0,0,t+dt90);t+=dt90;
+     displace({.2,0,0});
+     const Transform atEnd=applied;
+     band(0,0,omega5,c30,0,up,0);
+     for(int i=1;i<=30;++i){t+=dt90;head3(t);if(!bandSame(applied,atEnd) || bandStateNow!=0 || local.bandState!=0 || local.bandAckEpoch!=0 || bandOn)return 498;}
+     startBand(93,0,omega5,c30,0,0,t+dt90);t+=dt90;
+     displace({.2,0,0});
+     local.heartbeat=GetTickCount()-5000;
+     {auto q=base;flightTestTime=t+dt90;process(0,q);}
+     if(!bandSame(applied,Transform{}) || bandOn || bandStateNow!=0 || local.bandState!=0 || local.bandAckEpoch!=0 || bandNorm(bandVelocity)!=0)return 499;
+     local.heartbeat=GetTickCount();
+   }
+   // (n) A block with a bad value is ignored as a whole (the previous values stay, no new anchor); epoch 0 counts whatever the other fields say; a torn read is ignored; epoch with no valid read is off.
+   {
+     fresh(10300);
+     local.bandSequence=0;local.bandEpoch=9; // never written by the app: the band never runs on a block it did not read
+     head3(10300.01);head3(10300.02);
+     if(bandOn || bandStateNow!=0)return 500;
+     const float nan=std::nanf(""),inf=std::numeric_limits<float>::infinity();
+     band(5,1,5,3,0,up,-.5);head3(10300.03);
+     if(bandNow.turnDamping!=3)return 608; // the block's turn damping is read with the others
+     if(!bandOn || bandNow.epoch!=5 || bandNow.omega!=5 || bandNow.damping!=3 || bandNow.limit!=-.5 || bandEpochSeen!=5)return 501;
+     struct Bad{LONG flags;double omega,damping,gravity;V axis;double limit;};
+     const Bad bad[]={
+       {0,nan,3,0,up,0},{0,inf,3,0,up,0},{0,.009,3,0,up,0},{0,50.5,3,0,up,0},{0,5,-.1,0,up,0},{0,5,200.5,0,up,0},{0,5,nan,0,up,0},
+       {0,5,3,-1,up,0},{0,5,3,200.5,up,0},{0,5,3,nan,up,0},{0,5,3,0,up,100001},{0,5,3,0,up,nan},{0,5,3,0,{nan,1,0},0},
+       {2,5,3,0,{0,0,0},0},{0,5,3,5,{0,.1,0},0},{0,5,3,5,{0,3,0},0},{2,5,3,0,{0,.4,0},0},{0,5,3,5,{0,0,0},0}};
+     int k=0;
+     for(const Bad& b:bad){
+       band(6,b.flags,b.omega,b.damping,b.gravity,b.axis,b.limit);head3(10300.04+k*.001);++k;
+       if(bandNow.epoch!=5 || bandNow.omega!=5 || bandNow.damping!=3 || bandEpochSeen!=5 || !bandOn)return 502;
+     }
+     band(0,2,nan,nan,nan,{nan,nan,nan},nan);head3(10300.2); // epoch 0 is honoured even with bad floats
+     if(bandOn || bandNow.epoch!=0 || bandStateNow!=0)return 503;
+     band(7,0,8,2,0,{0,0,0},0);head3(10300.21); // the axis is not needed without gravity and the floor
+     if(!bandOn || bandNow.epoch!=7 || bandNow.omega!=8)return 504;
+     // a torn read keeps the previous values (the app finishes a new block while the driver reads the old one)
+     band(8,0,9,2,0,up,0);
+     bandReadHook=[]{channel->bandOmega=20.f;channel->bandSequence=channel->bandSequence+2;bandReadHook=nullptr;};
+     head3(10300.22);
+     if(bandNow.epoch!=7 || bandNow.omega!=8)return 505;
+     head3(10300.23);
+     if(bandNow.epoch!=8 || bandNow.omega!=20.f)return 506;
+   }
+   // (o) The ack and the state are published inside the poseSequence pair; the driver never writes 768..803, 812 or 816..839 and never reads the ack fields as input.
+   {
+     fresh(10400);
+     static struct{bool odd;LONG ack,state;int calls;}pair;
+     pair={};
+     band(100,0,omega5,c30,0,up,0,7);
+     char before[36],reservedBefore[24];
+     std::memcpy(before,reinterpret_cast<const char*>(&local)+768,36);
+     const float turnDampingBefore=local.bandTurnDamping;
+     std::memset(const_cast<float*>(local.bandReserved),0xAB,sizeof local.bandReserved);
+     std::memcpy(reservedBefore,const_cast<const float*>(local.bandReserved),24);
+     local.bandAckEpoch=999;local.bandState=999; // garbage the app might leave: the driver overwrites it on its own
+     poseClosingHook=[]{pair.odd=(channel->poseSequence&1)!=0;pair.ack=channel->bandAckEpoch;pair.state=channel->bandState;++pair.calls;};
+     head3(10400.01);
+     poseClosingHook=nullptr;
+     if(pair.calls!=1 || !pair.odd || pair.ack!=100 || pair.state!=2)return 507;
+     displace({.3,0,0});
+     runFor(10400.01,4);
+     if(local.bandAckEpoch!=100 || local.bandState!=3)return 508;
+     if(std::memcmp(before,reinterpret_cast<const char*>(&local)+768,36)!=0 || std::memcmp(reservedBefore,const_cast<const float*>(local.bandReserved),24)!=0 || local.bandTurnDamping!=turnDampingBefore)return 509;
+   }
+   // (p) Never a NaN into `applied`: a headset position that is not finite writes nothing and drops the motion.
+   {
+     fresh(10500);
+     startBand(110,0,omega5,c30,0,0,10500.01);
+     displace({.4,0,0});
+     head3(10500.02);
+     const Transform before=applied;
+     const V good=headset;
+     bandVelocity={1,0,0};
+     headset={std::nan(""),1,3};
+     bandLast=10500.02;
+     stepBand(10500.03,2,true);
+     headset=good;
+     if(!bandSame(applied,before) || bandNorm(bandVelocity)!=0 || !bandFinite(applied.translation))return 510;
+     head3(10500.04);
+     if(!bandFinite(applied.translation) || !std::isfinite(applied.rotation.w))return 511;
+   }
+   // (q) With the band off (never written, or epoch 0) the hold, the release and the glide are the old ones.
+   {
+     fresh(10600);
+     double t=holdStart(10600.2);
+     t=holdFor(t,.5,{1,0,0},0);
+     const double heldX=applied.translation.x;
+     local.command=-1;
+     for(int i=1;i<=9;++i){t+=dt90;head3(t);}
+     if(!(applied.translation.x<heldX-.02) || bandOn || bandStateNow!=0 || local.bandState!=0 || local.bandAckEpoch!=0)return 512; // glided on in the direction of the drag
+   }
+   // (r) The floor arms where the head is, before the rest check and before the step: after a Reset (command 0, then 2) gravity works (the sag, or the floor); a release above the limit with a downward speed that crosses it on the first step is caught; below the limit nothing arms.
+   {
+     const double g=9.80665;
+     for(int k=0;k<2;++k){
+       const double limit=k==0 ? -.5 : -.2; // the sag g / omega^2 = 0.39 m is above the first floor (rest in the air) and below the second (rest on the floor)
+       fresh(11100+k*10);
+       local.command=0;
+       startBand(120+k,2,omega5,c30,g,limit,11100.01+k*10);
+       if(bandStateNow!=3 || !bandSame(applied,Transform{}))return 515;
+       local.command=2;
+       runFor(11100.01+k*10,12);
+       const double want=k==0 ? -g/(omega5*omega5) : limit;
+       if(bandStateNow!=3 || !bandFloorArmed || std::abs(heightNow()-want)>1e-3 || std::abs(applied.translation.x)>1e-9)return 516;
+     }
+     fresh(11200);
+     const double omega=2.5,c=2*zetaOf(s30)*omega,limit=-.47;
+     startBand(130,2,omega,c,0,limit,11200.01);
+     double t=runFor(11200.01,.2);
+     t=holdStart(t+.1);
+     t=holdFor(t,15*dt90,{0,2.7,0},0); // the world goes down 0.45 m at 2.7 m/s: above the limit, still armed (a hold keeps the floor)
+     if(heightNow()>-.44 || heightNow()<limit || !bandFloorArmed)return 517;
+     local.command=2;t+=dt90;head3(t); // released above the limit: and this first step (2.7 / 90 = 0.03 m) crosses it
+     if(!bandFloorArmed || heightNow()<limit-1e-9)return 518;
+     double lowest=heightNow();
+     for(int i=1;i<=90*20;++i){t+=dt90;head3(t);lowest=(std::min)(lowest,heightNow());}
+     if(lowest<limit-1e-9 || bandStateNow!=3)return 519;
+   }
+   // (s) The release capture keeps the hand's frames: the first released step moves the seen head and turns the offset as the last held step did (the cross(w, head - pivot) term, its sign, and a seen-frame turn on a tilted anchor with a spin about a different axis).
+   {
+     fresh(11300);
+     const double omega=2.5,c=2*zetaOf(s30)*omega;
+     applied.rotation=unit(Q{std::cos(.25),std::sin(.25),0,0}); // the anchor is tilted about x, the hold spins about y
+     startBand(140,1,omega,c,0,0,11300.01);
+     double t=holdStart(11300.2);
+     handRot=unit(Q{std::cos(.4),std::sin(.4),0,0}); // the hand turned 0.8 rad about x first: the offset's turn is not about the spin's axis (y), so the order of the two turns shows
+     t=holdFor(t,.5,{.5,0,0},1.2);
+     if(bandNorm(angularVelocity)<.5)return 520;
+     const Transform beforeHold=applied;
+     t=holdFor(t,dt90,{.5,0,0},1.2); // one more held step: its seen-head move and turn are the reference
+     const V headHeld=seen(rawHead);const Q turnHeld=unit(mul(applied.rotation,inverse(beforeHold.rotation)));
+     const V moveHeld=headHeld-(rotate(beforeHold.rotation,rawHead)+beforeHold.translation);
+     const Transform lastHeld=applied;
+     local.command=2;t+=dt90;head3(t);
+     const V moveReleased=seen(rawHead)-headHeld;
+     const Q turnReleased=unit(mul(applied.rotation,inverse(lastHeld.rotation)));
+     const V turnHeldVector=angularStep(turnHeld),turnReleasedVector=angularStep(turnReleased);
+     if(bandNorm(moveHeld)<.05*dt90*10 || bandNorm(turnHeldVector)<.5*dt90)return 521;
+     if(bandNorm(moveReleased-moveHeld)>.1*bandNorm(moveHeld))return 522; // the head's seen velocity: the hand's move plus cross(w, head - pivot)
+     if(bandNorm(turnReleasedVector-turnHeldVector)>.1*bandNorm(turnHeldVector))return 523; // the seen-frame turn, not turned by the tilted anchor
+   }
+   // (t) The critical and the over-damped branch of the step (Springiness 0 gives zeta 1, plus Movement resistance over-damps): the position after N steps from rest equals the closed form.
+   {
+     struct Case{double omega,damping;};
+     const Case cases[]={{5,10},{8,16},{5,15},{4,12},{2.5,20}};
+     int k=0;
+     for(const Case& cs:cases){
+       fresh(11400+k*10);
+       startBand(150+k,0,cs.omega,cs.damping,0,0,11400.01+k*10);
+       const double x0=.5;
+       displace({x0,0,0});
+       const int steps=45;
+       runFor(11400.01+k*10,steps*dt90);
+       const double time=steps*dt90,alpha=cs.damping/2,disc=alpha*alpha-cs.omega*cs.omega;
+       double x;
+       if(disc==0)x=x0*std::exp(-alpha*time)*(1+alpha*time);
+       else{const double root=std::sqrt(disc),r1=-alpha+root,r2=-alpha-root;x=x0*(r1*std::exp(r2*time)-r2*std::exp(r1*time))/(r1-r2);}
+       if(std::abs(applied.translation.x-x)>1e-9 || std::abs(applied.translation.y)>1e-12 || std::abs(applied.translation.z)>1e-12)return 524+k;
+       ++k;
+     }
+   }
+   // (u) A block left by an app that is gone is forgotten: an app that comes back (heartbeat again) without writing a band gets none; one that writes its own block gets it.
+   {
+     fresh(11500);
+     startBand(160,0,omega5,c30,0,0,11500.01);
+     if(!bandOn || bandNow.epoch!=160)return 529;
+     local.heartbeat=GetTickCount()-5000;
+     {auto q=base;flightTestTime=11500.02;process(0,q);}
+     if(bandOn || bandNow.epoch!=0 || local.bandAckEpoch!=0)return 530;
+     head3(11500.03);head3(11500.04); // alive again, the old block is still in the channel
+     if(bandOn || bandNow.epoch!=0 || bandStateNow!=0 || local.bandAckEpoch!=0)return 531;
+     band(161,0,omega5,c30,0,up,0);head3(11500.05);
+     if(!bandOn || bandNow.epoch!=161 || local.bandAckEpoch!=161)return 532;
+   }
+   // (v) The same epoch with another floor limit (or axis) arms the floor again where the head is: a changed limit never moves the head by the difference in one pose. A re-sent identical block keeps it armed.
+   {
+     fresh(11600);
+     startBand(170,2,omega5,c30,0,-1,11600.01);
+     double t=runFor(11600.01,.2);
+     if(!bandFloorArmed)return 533;
+     band(170,2,omega5,c30,0,up,-1);t+=dt90;head3(t); // the same block again (the app's re-send)
+     if(!bandFloorArmed)return 534;
+     band(170,2,omega5,c30,0,up,.3);displace({0,.1,0});t+=dt90;head3(t); // the limit is now 0.2 m above the head
+     if(bandFloorArmed || heightNow()>.12 || heightNow()<.05)return 535; // no jump up to the new limit
+     runFor(t,6);
+     if(std::abs(heightNow())>1e-3 || bandFloorArmed || bandStateNow!=3)return 536; // it came back to the anchor, never pushed up by a floor it is not on
+     fresh(11610);
+     startBand(171,2,omega5,c30,0,-1,11610.01);
+     t=runFor(11610.01,.2);
+     band(171,0,omega5,c30,0,up,-1);t+=dt90;head3(t); // the floor flag cleared: not armed (it is off)
+     if(bandFloorArmed)return 537;
+     band(171,2,omega5,c30,0,up,-1);t+=dt90;head3(t); // and set again: armed again where the head is
+     if(!bandFloorArmed)return 539;
+   }
+   // (w) An air rest never ends below the floor: the sag is 0.0003 m under the limit, the head sits on the limit and snaps no lower.
+   {
+     fresh(11700);
+     const double g=9.80665,limit=double(float(-g/(omega5*omega5)+.0003));
+     startBand(180,2,omega5,c30,g,limit,11700.01);
+     displace({0,-.1,0});
+     runFor(11700.01,12);
+     if(!bandFloorArmed || bandStateNow!=3 || heightNow()<limit-1e-12 || heightNow()>limit+1e-3)return 538;
+   }
+   // (x) Flags bit 2 (the turn stays, band version 2): the band pulls only the position back; the rotation `applied` has becomes the anchor's, no spin carries on.
+   {
+     const LONG keepFlags=1|4;
+     auto drag=[&](double t,double yaw){t=holdStart(t);return holdFor(t,.5,{.5,0,0},yaw);};
+     // the release after a 3D hold keeps the turn; the head's seen point returns to the anchor point; nothing spins on; the anchor takes the rotation
+     fresh(11800);
+     startBand(190,keepFlags,omega5,c30,0,0,11800.01);
+     const V anchorHead=seen(rawHead);const Q anchorRotation=applied.rotation;
+     double t=drag(11800.2,1.2);
+     const Q heldRotation=applied.rotation;
+     if(gap(heldRotation,anchorRotation)<.4 || bandNorm(angularVelocity)<.5)return 540;
+     local.command=2;t+=dt90;head3(t);
+     if(gap(applied.rotation,heldRotation)>1e-9 || bandNorm(bandE)!=0 || bandNorm(bandERate)!=0 || bandStateNow!=2)return 541; // no spin at the release pose
+     double worst=0;
+     for(int i=1;i<=90*12 && bandStateNow!=3;++i){t+=dt90;head3(t);worst=(std::max)(worst,gap(applied.rotation,heldRotation));}
+     if(worst>1e-9 || bandStateNow!=3 || local.bandState!=3)return 542; // the rotation stayed for the whole return, then it rests
+     if(!closeTo(seen(rawHead),anchorHead,1e-3) || gap(bandAnchor.rotation,heldRotation)>1e-9)return 543;
+     // the same drag with the flag clear spins on after the release (the check above can fail)
+     fresh(11805);
+     startBand(190,1,omega5,c30,0,0,11805.01);
+     t=drag(11805.2,1.2);
+     const Q heldPlain=applied.rotation;
+     local.command=2;t+=dt90;head3(t);
+     if(gap(applied.rotation,heldPlain)<.5*1.2*dt90)return 544;
+     // the head's linear velocity carries on with the flag set (no step in speed)
+     fresh(11807);
+     startBand(190,keepFlags,omega5*.5,2*zetaOf(s30)*omega5*.5,0,0,11807.01);
+     t=holdStart(11807.2);t=holdFor(t,.5,{1,0,.5},0);
+     local.command=2;t+=dt90;head3(t);
+     const V before=applied.translation;
+     t+=dt90;head3(t);
+     const V step=applied.translation-before;
+     if(std::abs(step.x+1*dt90)>.12*dt90 || std::abs(step.z+.5*dt90)>.12*dt90)return 545;
+     // set while the band returns: the rotation freezes where it is, the head still comes back
+     fresh(11810);
+     startBand(191,1,omega5,c30,0,0,11810.01);
+     const V anchorHead2=seen(rawHead);const Q anchorRotation2=applied.rotation;
+     t=drag(11810.2,1.2);
+     local.command=2;t+=dt90;head3(t);
+     t=runFor(t,.25);
+     const Q midRotation=applied.rotation;
+     if(gap(midRotation,anchorRotation2)<.05 || bandStateNow!=2)return 546; // still returning
+     band(191,keepFlags,omega5,c30,0,up,0);t+=dt90;head3(t);
+     if(gap(applied.rotation,midRotation)>1e-9 || bandNorm(bandERate)!=0 || bandNorm(bandE)!=0)return 547;
+     t=runFor(t,10);
+     if(gap(applied.rotation,midRotation)>1e-9 || !closeTo(seen(rawHead),anchorHead2,1e-3) || bandStateNow!=3)return 548;
+     // and cleared again: nothing moves by itself (the adopted rotation is the anchor's now)
+     band(191,1,omega5,c30,0,up,0);
+     const Transform rest=applied;
+     for(int i=1;i<=100;++i){t+=dt90;head3(t);if(bandStateNow!=3 || !bandSame(applied,rest))return 549;}
+     if(gap(bandAnchor.rotation,midRotation)>1e-9)return 550;
+     // a new drag with the flag clear comes back to the adopted rotation, not to the first one
+     t=drag(t+.2,-1.0);
+     local.command=2;t+=dt90;head3(t);
+     t=runFor(t,12);
+     if(gap(applied.rotation,midRotation)>.05*PI/180 || gap(midRotation,anchorRotation2)<.05 || bandStateNow!=3)return 551;
+     // a Reset (command 0) is the identity as before, also with the flag set
+     band(191,keepFlags,omega5,c30,0,up,0);t+=dt90;head3(t);
+     local.command=0;t+=dt90;head3(t);t+=dt90;head3(t);
+     if(!bandSame(applied,Transform{}) || bandStateNow!=3 || !bandSame(bandAnchor,Transform{}))return 552;
+     local.command=2;
+     for(int i=1;i<=100;++i){t+=dt90;head3(t);if(bandStateNow!=3 || !bandSame(applied,Transform{}))return 553;}
+     // without 3D mode (bit 0 clear) the flag changes no motion at all
+     V pathEnd[2];Q rotationEnd[2];
+     for(int k=0;k<2;++k){
+       fresh(11820+k*10);
+       startBand(192+k,k==0 ? 0 : 4,omega5,c30,0,0,11820.01+k*10);
+       t=holdStart(11820.2+k*10);t=holdFor(t,.5,{.5,0,.3},1.2);
+       local.command=2;t+=dt90;head3(t);
+       t=runFor(t,.5);
+       pathEnd[k]=applied.translation;rotationEnd[k]=applied.rotation;
+     }
+     if(!closeTo(pathEnd[0],pathEnd[1],1e-12) || gap(rotationEnd[0],rotationEnd[1])>1e-12 || closeTo(pathEnd[0],{0,0,0},1e-3))return 554;
+   }
+   // (y) Smooth Reset's hand-over with the band on: the band's own velocity and spin join the carry (no step in the head's seen speed or turn), nothing is added to the reported shares, and the band yields: the same
+   // epoch stays off, another non-zero epoch anchors where `applied` is then, epoch 0 / a dead app clear the memory. A band at rest yields with a zero carry; the keep-turn flag leaves the spin out; band off = the old capture.
+   {
+     auto flightUpdate=[&](V velocity,LONG epoch,double acceleration,double turnAcceleration){
+       LONG seq=local.flightSequence&~1;
+       local.flightSequence=seq+1;
+       local.flight[0]=float(velocity.x);local.flight[1]=float(velocity.y);local.flight[2]=float(velocity.z);
+       local.flight[3]=0;local.flight[4]=1;local.flight[5]=0;local.flight[6]=0;
+       local.flightPivot=0;local.flightStamp=static_cast<LONG>(GetTickCount());
+       local.flightFloorOn=0;local.flightFloorLimit=0;local.flightFloorAxis[0]=local.flightFloorAxis[1]=local.flightFloorAxis[2]=0;
+       local.flightEpoch=epoch;local.flightTargetSpeed=0;local.flightDecay=0;local.flightTurnDecay=0;local.flightFall=0;local.flightGravity=0;
+       local.handoverAcceleration=float(acceleration);local.handoverTurnAcceleration=float(turnAcceleration);local.handoverMaxSeconds=0;
+       local.flightSequence=seq+2;
+     };
+     auto clearFlight=[&](){local.flightSequence=0;local.flightStamp=0;local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;}; // a block left in the channel would be read by the next test's first pose
+     auto H=[](double x){x=(std::min)((std::max)(x,0.0),1.0);const double x4=x*x*x*x;return x-(2.5*x4-3*x4*x+x4*x*x);};
+     const double A=8,alpha=3;
+     // A band that returns after a 3D drag with a turn (flags bit 0, or with bit 2 too): two poses of a released band, then the hand-over written, then the capture pose.
+     struct Handover{double t;V h1,vBand,preV,preW;Q r1;V hC;Q rC;}; // h1 / r1: the pose before the capture pose, vBand: the band's velocity there; hC / rC: the capture pose
+     auto releaseThenHandOver=[&](LONG epoch,LONG flags,double t0,LONG flightEpoch)->Handover{
+       clearFlight();fresh(t0);
+       startBand(epoch,flags,omega5,c30,0,0,t0+.01);
+       double t=holdStart(t0+.2);t=holdFor(t,.5,{1,0,.5},1.2);
+       local.command=2;t+=dt90;head3(t);
+       t=runFor(t,.15);
+       t+=dt90;head3(t);const V h0=seen(rawHead);const Q r0=applied.rotation;
+       t+=dt90;head3(t);const V h1=seen(rawHead);const Q r1=applied.rotation;
+       Handover h{t,h1,bandVelocity,scaled(h1-h0,1/dt90),scaled(angularStep(unit(mul(r1,inverse(r0)))),1/dt90),r1,{},{}};
+       flightUpdate({0,0,0},flightEpoch,A,alpha);
+       t+=dt90;head3(t);h.t=t;
+       h.hC=seen(rawHead);h.rC=applied.rotation;
+       return h;
+     };
+     // 1. Returning band, 3D mode: the carry starts with the band's head velocity and spin, the band yields, the carry follows its closed form.
+     {
+       Handover h=releaseThenHandOver(200,1,12000,41);
+       if(bandNorm(h.vBand)<.3 || bandNorm(h.preW)<.3)return 555; // the band was really moving and turning
+       const V vCap=carryParts[0].velocity;
+       if(local.carryEpoch!=41 || !carryActive || carryParts[1].seconds!=0 || bandNorm(vCap-h.vBand)>.2*bandNorm(h.vBand))return 556; // the band's velocity at the capture pose (it stepped once more first)
+       if(bandNorm(carryParts[0].reported)!=0 || bandNorm(carrySpinReported)!=0)return 557; // the band reports nothing to SteamVR
+       if(bandNorm(carrySpinVector-h.preW)>.2*bandNorm(h.preW) || carrySpinSeconds<=0)return 558;
+       if(bandOn || bandStateNow!=0 || local.bandAckEpoch!=0 || bandYieldEpoch!=200 || bandNow.epoch!=200)return 559; // yielded in this very pose
+       const V stepC=scaled(h.hC-h.h1,1/dt90); // the capture pose is not lost: the band stepped to it before it yielded
+       if(bandNorm(stepC-h.preV)>.2*bandNorm(h.preV) || bandNorm(stepC-vCap)>.2*bandNorm(vCap))return 560;
+       const V anchorHead=bandAnchor.translation+rotate(bandAnchor.rotation,rawHead);
+       double t=h.t;
+       const double tau=carryParts[0].seconds,begin=t;
+       if(std::abs(tau-1.875*bandNorm(vCap)/A)>1e-9)return 561;
+       t+=dt90;head3(t);
+       const V postV=scaled(seen(rawHead)-h.hC,1/dt90);
+       const V postW=scaled(angularStep(unit(mul(applied.rotation,inverse(h.rC)))),1/dt90);
+       if(bandNorm(postV-stepC)>.2*bandNorm(stepC) || bandNorm(postW-h.preW)>.2*bandNorm(h.preW))return 562; // no step in the head's seen speed or turn across the capture
+       if(bandNorm(postV-vCap)>.01*bandNorm(vCap))return 563; // the carry's own first step is the captured velocity
+       for(int i=0;i<90*5 && carryActive;++i){
+         const V want=h.hC+scaled(vCap,tau*H((t-begin)/tau));
+         if(!closeTo(seen(rawHead),want,1e-8))return 585; // the band no longer moves `applied`: the closed form of the carry alone
+         t+=dt90;head3(t);
+       }
+       t=runFor(t,.3);
+       const V place=seen(rawHead);const Transform stay=applied;
+       if(carryActive || bandNorm(place-anchorHead)<.05 || bandOn)return 564;
+       t=runFor(t,1.5); // the same epoch stays off however far the head is from the anchor
+       if(bandOn || bandNow.epoch!=200 || bandYieldEpoch!=200 || !bandSame(applied,stay) || local.bandAckEpoch!=0)return 565;
+       // another epoch anchors where `applied` is now, and a drag from there returns there
+       band(201,1,omega5,c30,0,up,0);t+=dt90;head3(t);
+       if(!bandOn || bandEpochSeen!=201 || local.bandAckEpoch!=201 || !bandSame(bandAnchor,applied) || bandYieldEpoch!=0)return 566;
+       t=runFor(t,1);
+       if(bandStateNow!=3 || !bandSame(applied,stay))return 567;
+       t=holdStart(t+.1);t=holdFor(t,.4,{.6,0,0},0);
+       if(closeTo(seen(rawHead),place,.2))return 568;
+       local.command=2;t+=dt90;head3(t);t=runFor(t,12);
+       if(!closeTo(seen(rawHead),place,1e-3) || bandStateNow!=3)return 569;
+     }
+     // 2. A band at rest yields with a zero carry; epoch 0 clears the memory (the same epoch written again runs and anchors), and so does a dead app.
+     {
+       clearFlight();fresh(12100);
+       startBand(210,1,omega5,c30,0,0,12100.01);
+       double t=runFor(12100.01,.2);
+       if(bandStateNow!=3)return 570;
+       const Transform rest=applied;
+       flightUpdate({0,0,0},42,A,alpha);
+       t+=dt90;head3(t);
+       if(local.carryEpoch!=42 || carryActive || bandNorm(carryParts[0].velocity)!=0 || bandNorm(carrySpinVector)!=0 || bandOn || bandYieldEpoch!=210 || !bandSame(applied,rest))return 571;
+       t=runFor(t,.5);
+       if(bandOn || !bandSame(applied,rest) || local.bandAckEpoch!=0)return 572;
+       band(0,0,omega5,0,0,up,0);t+=dt90;head3(t);
+       if(bandOn || bandYieldEpoch!=0 || bandNow.epoch!=0)return 573; // epoch 0 clears the memory
+       band(210,1,omega5,c30,0,up,0);t+=dt90;head3(t);
+       if(!bandOn || bandEpochSeen!=210 || local.bandAckEpoch!=210)return 574; // never stuck off: the next write of this epoch runs
+       // a dead app's forgotten block clears it too
+       clearFlight();fresh(12110);
+       startBand(211,1,omega5,c30,0,0,12110.01);
+       flightUpdate({0,0,0},43,A,alpha);
+       t=12110.02;head3(t);
+       if(bandOn || bandYieldEpoch!=211)return 575;
+       local.heartbeat=GetTickCount()-5000;
+       {auto q=base;flightTestTime=12110.03;process(0,q);}
+       if(bandYieldEpoch!=0 || bandNow.epoch!=0)return 576;
+     }
+     // 3. The keep-turn flag (bit 2): no spin in the carry, the head's velocity is still handed over, the rotation stays through the carry.
+     {
+       Handover h=releaseThenHandOver(220,1|4,12200,44);
+       if(bandNorm(h.vBand)<.3 || local.carryEpoch!=44 || bandNorm(carryParts[0].velocity-h.vBand)>.2*bandNorm(h.vBand))return 577;
+       if(bandNorm(carrySpinVector)!=0 || carrySpinSeconds!=0 || bandOn || bandYieldEpoch!=220)return 578;
+       double t=h.t;
+       for(int i=0;i<90 && carryActive;++i){t+=dt90;head3(t);if(gap(applied.rotation,h.r1)>1e-9)return 579;}
+       // the flag set in the very pose of the hand-over, while the band still turns (its rotation error is cleared only by the step that follows): no spin either
+       clearFlight();fresh(12250);
+       startBand(221,1,omega5,c30,0,0,12250.01);
+       t=holdStart(12250.2);t=holdFor(t,.5,{1,0,.5},1.2);
+       local.command=2;t+=dt90;head3(t);t=runFor(t,.15);
+       if(bandNorm(bandERate)<.3 || bandStateNow!=2)return 583;
+       const V vBand=bandVelocity;
+       band(221,1|4,omega5,c30,0,up,0);flightUpdate({0,0,0},47,A,alpha);
+       t+=dt90;head3(t);
+       if(local.carryEpoch!=47 || bandNorm(carryParts[0].velocity-vBand)>.2*bandNorm(vBand) || bandNorm(carrySpinVector)!=0 || bandOn)return 584;
+     }
+     // 4. A spin rate over 50 rad/s is limited to 50, a state that is not finite gives no spin.
+     {
+       clearFlight();fresh(12300);
+       startBand(230,1,omega5,c30,0,0,12300.01);
+       bandStateNow=2;bandVelocity={0,0,0};bandE={0,0,0};bandERate={0,200,0};
+       flightUpdate({0,0,0},45,A,alpha);
+       head3(12300.02);
+       if(std::abs(bandNorm(carrySpinVector)-50)>1e-3 || carrySpinVector.y<=0 || bandOn)return 580;
+       clearFlight();fresh(12310);
+       startBand(231,1,omega5,c30,0,0,12310.01);
+       bandStateNow=2;bandVelocity={0,0,0};bandE={0,0,0};bandERate={std::nan(""),0,0};
+       flightUpdate({0,0,0},46,A,alpha);
+       head3(12310.02);
+       if(bandNorm(carrySpinVector)!=0 || bandOn || bandYieldEpoch!=231)return 581;
+     }
+     // 5. Band off: the capture gives the old numbers. A stopped band block (epoch 0) with stale band velocity in the globals adds nothing to a flight's capture.
+     {
+       clearFlight();fresh(12400);
+       local.command=2;
+       flightUpdate({2,0,0},50,0,0); // a flight with no hand-over: only loads
+       head3(12400.01);head3(12400.02);
+       bandStateNow=2;bandVelocity={5,0,0};bandERate={0,3,0};
+       flightUpdate({0,0,0},51,A,alpha);
+       head3(12400.03);
+       if(local.carryEpoch!=51 || !closeTo(carryParts[0].velocity,V{2,0,0},1e-9) || bandNorm(carrySpinVector)!=0 || bandOn || bandYieldEpoch!=0)return 582;
+     }
+     // 6. The band's armed floor goes to the carry's floor guard: a band that falls onto its floor and a hand-over never take the head below the limit; the downward part travels exactly the gap.
+     {
+       clearFlight();fresh(12500);
+       const double g=9.80665,omega=2.5,c=2*zetaOf(s30)*omega,limit=-.5;
+       startBand(240,2,omega,c,g,limit,12500.01);
+       double t=12500.01;
+       for(int i=0;i<90*3 && !(bandVelocity.y<-1.5 && heightNow()-limit<.3);++i){t+=dt90;head3(t);}
+       if(!bandFloorArmed || bandStateNow!=2 || bandVelocity.y>-1.5 || heightNow()-limit<=0)return 586; // falling onto the floor, armed
+       flightUpdate({0,0,0},48,A,alpha);
+       t+=dt90;head3(t);
+       const double gapNow=heightNow()-limit,fall=-carryParts[1].velocity.y;
+       if(local.carryEpoch!=48 || bandOn || bandYieldEpoch!=240 || gapNow<=0 || carryParts[1].seconds<=.02 || fall<1)return 587;
+       if(std::abs(.5*fall*carryParts[1].seconds-gapNow)>1e-9 || carryParts[0].velocity.y!=0)return 588; // the downward part travels exactly the gap, the rest is flat
+       double lowest=heightNow();
+       for(int i=0;i<90*8 && carryActive;++i){t+=dt90;head3(t);lowest=(std::min)(lowest,heightNow());}
+       if(carryActive || lowest<limit-1e-6 || std::abs(heightNow()-limit)>1e-6)return 589; // never below the limit, ends on it
+       // no floor flag, or a floor not armed: the guard stays out (the old numbers: the whole speed carries)
+       clearFlight();fresh(12510);
+       startBand(241,0,omega,c,g,0,12510.01);
+       t=12510.01;
+       for(int i=0;i<90*3 && !(bandVelocity.y<-1.5);++i){t+=dt90;head3(t);}
+       flightUpdate({0,0,0},49,A,alpha);
+       t+=dt90;head3(t);
+       if(bandNorm(carryParts[1].velocity)!=0 || carryParts[0].velocity.y>-1.5)return 590;
+       // The floor flag set but the floor never armed (the head starts below the limit, a drag down, then the release): the guard stays out, the whole downward speed carries. The same release + hand-over with the flag
+       // clear must give the very same carry parts (unarmed, the band's own motion is the same: no gravity, no floor), compared exactly.
+       auto unarmedRun=[&](LONG epoch,LONG flags,double t0,LONG flightEpoch,bool& armedOut,double& vBandY,bool withFlightFloor)->std::array<CarryPart,2>{
+         clearFlight();fresh(t0);
+         startBand(epoch,flags,omega5,c30,0,.3,t0+.01); // the anchor's height 0 is below the limit .3
+         double tt=holdStart(t0+.2);tt=holdFor(tt,.3,{0,4,0},0);
+         local.command=2;tt+=dt90;head3(tt);
+         tt=runFor(tt,.05);
+         tt+=dt90;head3(tt);
+         armedOut=bandFloorArmed;vBandY=bandVelocity.y;
+         if(withFlightFloor){ // the capture reads the floor of the block loaded BEFORE it: load a flight block with a floor first (no hand-over fields), then the hand-over block
+           flightUpdate({0,0,0},flightEpoch+100,0,0);
+           {LONG seq=local.flightSequence&~1;local.flightSequence=seq+1;local.flightFloorOn=1;local.flightFloorAxis[1]=1;local.flightFloorLimit=float(flightTotal.y-.001);local.flightSequence=seq+2;}
+           tt+=dt90;head3(tt);
+         }
+         flightUpdate({0,0,0},flightEpoch,A,alpha);
+         tt+=dt90;head3(tt);
+         return {carryParts[0],carryParts[1]};
+       };
+       bool armedSet=true,armedClear=true;double vSet=0,vClear=0;
+       const auto partsSet=unarmedRun(260,2,12800,52,armedSet,vSet,false);
+       if(armedSet || vSet>-.3)return 603; // flag set, never armed, really moving down
+       if(partsSet[1].seconds!=0 || bandNorm(partsSet[1].velocity)!=0 || partsSet[0].velocity.y>.5*vSet || partsSet[0].seconds<=0)return 604; // the guard stays out: no second part, the downward speed kept
+       const auto partsClear=unarmedRun(261,0,12850,53,armedClear,vClear,false);
+       if(armedClear || vClear!=vSet)return 605; // the same band motion
+       for(int k=0;k<2;++k){
+         if(partsSet[k].velocity.x!=partsClear[k].velocity.x || partsSet[k].velocity.y!=partsClear[k].velocity.y || partsSet[k].velocity.z!=partsClear[k].velocity.z || partsSet[k].seconds!=partsClear[k].seconds
+            || partsSet[k].reported.x!=partsClear[k].reported.x || partsSet[k].reported.y!=partsClear[k].reported.y || partsSet[k].reported.z!=partsClear[k].reported.z)return 606; // exact, bit for bit
+       }
+       // No band floor (flag clear) and a flight floor in the hand-over's block: the old flightFloorOn branch still guards the carry (the downward part ends at the floor).
+       bool armedFlight=true;double vFlight=0;
+       const auto partsFlight=unarmedRun(262,0,12900,54,armedFlight,vFlight,true);
+       if(armedFlight || vFlight>-.3 || partsFlight[0].velocity.y!=0 || partsFlight[1].seconds<=0 || partsFlight[1].velocity.y>=0 || std::abs(.5*-partsFlight[1].velocity.y*partsFlight[1].seconds-.001)>1e-6)return 607;
+     }
+     // 7. The hand-over's spin is the band's world-frame angular velocity at the capture pose: a tilted anchor and a drag about two axes (bandE and bandERate are not parallel, the anchor is not the identity).
+     {
+       clearFlight();fresh(12600);
+       applied.rotation=unit(Q{std::cos(.15),0,0,std::sin(.15)});applied.translation={.2,.1,-.1};
+       startBand(250,1,omega5,c30,0,0,12600.01);
+       double t=holdStart(12600.2);
+       const V firstAxis=scaled(V{.6,.8,.3},1/std::sqrt(.36+.64+.09)),lastAxis{0,0,1}; // the drag turns about one axis, then about another: the rotation error and its rate end up on different axes
+       const int holdPoses=int(std::lround(.5/dt90));
+       for(int i=1;i<=holdPoses;++i){t+=dt90;handPos=handPos+scaled(V{1,0,.5},dt90);handRot=unit(mul(fromVector(scaled(i<=holdPoses/2 ? firstAxis : lastAxis,1.5*dt90)),handRot));head3(t);handPose(t);}
+       local.command=2;t+=dt90;head3(t);t=runFor(t,.15);
+       t+=dt90;head3(t);const Q rA=applied.rotation;
+       t+=dt90;head3(t);const Q rB=applied.rotation;
+       if(bandStateNow!=2 || bandNorm(cross(bandE,bandERate))<.2*bandNorm(bandE)*bandNorm(bandERate) || bandNorm(bandE)<.1)return 591; // really two axes
+       flightUpdate({0,0,0},52,A,alpha);
+       t+=dt90;head3(t);const Q rC=applied.rotation;
+       // the rate at the end of the capture step from the two steps before it (second order: the end value = 1.5 x the last step's mean - 0.5 x the one before)
+       const V dB=scaled(angularStep(unit(mul(rB,inverse(rA)))),1/dt90),dC=scaled(angularStep(unit(mul(rC,inverse(rB)))),1/dt90);
+       const V wEnd=scaled(dC,1.5)-scaled(dB,.5);
+       if(bandNorm(wEnd)<.1 || bandOn || bandYieldEpoch!=250)return 592;
+       if(bandNorm(carrySpinVector-wEnd)>.03*bandNorm(wEnd))return 593;
+     }
+     // 8. Two hand-overs in the very pose of another band event. (a) the pose that ends a hold: the release capture and the hand-over capture in one pose give exactly what the plain release pose gives (velocity, spin), the band yields, nothing glides.
+     {
+       auto holdEnds=[&](bool handOver,LONG epoch,LONG flightEpoch){
+         clearFlight();fresh(12700);
+         startBand(epoch,1,omega5,c30,0,0,12700.01);
+         double t=holdStart(12700.2);t=holdFor(t,.5,{1,0,.5},1.2);
+         local.command=2;
+         if(handOver)flightUpdate({0,0,0},flightEpoch,A,alpha);
+         t+=dt90;head3(t);
+         return t;
+       };
+       holdEnds(false,260,0);
+       if(bandStateNow!=2 || bandNorm(bandVelocity)<.3)return 594;
+       const V plainV=bandVelocity;
+       const Q Ra=bandAnchor.rotation;
+       const Q R0=unit(mul(fromVector(bandE),Ra)),R1=unit(mul(fromVector(bandE+scaled(bandERate,1e-3)),Ra));
+       const V plainW=scaled(angularStep(unit(mul(R1,inverse(R0)))),1e3);
+       if(bandNorm(plainW)<.3)return 595;
+       const double t=holdEnds(true,260,61);
+       if(local.carryEpoch!=61 || !carryActive || bandOn || bandYieldEpoch!=260 || bandNorm(glideVelocity)!=0 || bandNorm(angularVelocity)!=0)return 596;
+       if(!closeTo(carryParts[0].velocity,plainV,1e-9) || !closeTo(carrySpinVector,plainW,1e-9))return 597;
+       const V hC=seen(rawHead);
+       head3(t+dt90);
+       if(bandOn || bandNorm(scaled(seen(rawHead)-hC,1/dt90)-plainV)>.05*bandNorm(plainV))return 598; // the carry goes on at the band's speed, the band does not move the head
+     }
+     // (b) the pose that carries a new band epoch: the anchor is taken inside the capture (where `applied` is, before anything moves it), the old band's motion is dropped, the carry is zero, the new epoch yields.
+     {
+       clearFlight();fresh(12800);
+       startBand(270,0,omega5,c30,0,0,12800.01);
+       displace({.5,-.2,.3});
+       double t=runFor(12800.01,.1);
+       if(bandStateNow!=2 || bandNorm(bandVelocity)<.05)return 599;
+       const Transform before=applied;
+       band(271,0,omega5,c30,0,up,0);flightUpdate({0,0,0},62,A,alpha);
+       t+=dt90;head3(t);
+       if(!bandSame(bandAnchor,before))return 600; // the anchor is where `applied` was before the pose (the old band's displacement is not the anchor)
+       if(local.carryEpoch!=62 || carryActive || bandNorm(carryParts[0].velocity)!=0 || bandNorm(carrySpinVector)!=0 || bandOn || bandYieldEpoch!=271)return 601;
+       if(!closeTo(applied.translation,before.translation,1e-12) || gap(applied.rotation,before.rotation)>1e-12)return 602;
+     }
+     // 9. The free turn (flags bit 3): its spin joins the carry too (bandE is 0 there, the 1 ms formula gives the rate).
+     {
+       clearFlight();fresh(13500);
+       startBand(280,1|8,omega5,c30,0,0,13500.01,.2);
+       double t=holdStart(13500.2);t=holdFor(t,.5,{1,0,.5},1.2);
+       local.command=2;t+=dt90;head3(t);t=runFor(t,.15);
+       t+=dt90;head3(t);const Q r0=applied.rotation;
+       t+=dt90;head3(t);const Q r1=applied.rotation;
+       const V preW=scaled(angularStep(unit(mul(r1,inverse(r0)))),1/dt90),vBand=bandVelocity;
+       if(bandNorm(preW)<.5 || bandNorm(vBand)<.3 || bandStateNow!=2)return 701;
+       flightUpdate({0,0,0},63,A,alpha);
+       t+=dt90;head3(t);
+       if(local.carryEpoch!=63 || bandOn || bandYieldEpoch!=280 || bandNorm(carrySpinVector-preW)>.1*bandNorm(preW) || carrySpinSeconds<=0)return 702;
+       if(bandNorm(carryParts[0].velocity-vBand)>.2*bandNorm(vBand))return 703;
+     }
+     // 10. A paused band (state 4) hands over no velocity and no spin; it still yields.
+     {
+       clearFlight();fresh(13600);
+       startBand(281,1,omega5,c30,0,0,13600.01);
+       double t=holdStart(13600.2);t=holdFor(t,.5,{1,0,.5},1.2);
+       local.command=2;t+=dt90;head3(t);t=runFor(t,.15);
+       if(bandStateNow!=2 || bandNorm(bandVelocity)<.3)return 704;
+       band(281,1|16,omega5,c30,0,up,0);t+=dt90;head3(t);
+       if(bandStateNow!=4 || local.bandState!=4)return 705;
+       const Transform still=applied;
+       flightUpdate({0,0,0},64,A,alpha);
+       t+=dt90;head3(t);
+       if(local.carryEpoch!=64 || carryActive || bandNorm(carryParts[0].velocity)!=0 || bandNorm(carrySpinVector)!=0 || bandOn || bandYieldEpoch!=281 || !bandSame(applied,still))return 706;
+     }
+     clearFlight();
+   }
+   // (z) Rubber Band, band version 3: the turn damping, the free turn (flags bit 3), a floor that never bounces, no drag through the floor, the 5 mm arming tolerance, the pause (bit 4, state 4).
+   {
+     auto turnVec=[&](Q a,Q b){return angularStep(unit(mul(b,inverse(a))));}; // the left turn from a to b
+     auto turnBy=[&](Q a,Q b){return bandNorm(turnVec(a,b));};
+     auto axisHeight=[&](V axis){return dot(seen(rawHead)-rawHead,axis);};
+     auto turnAboutHead=[&](double angle){ // the offset turns by `angle` about +y, the head stays where it is seen
+       const Q turned=unit(mul(Q{std::cos(angle/2),0,std::sin(angle/2),0},applied.rotation));
+       applied.translation=applied.translation+rotate(applied.rotation,rawHead)-rotate(turned,rawHead);applied.rotation=turned;
+     };
+     auto drag=[&](double t,double yaw){t=holdStart(t);return holdFor(t,.5,{.5,0,0},yaw);};
+     const double omega=2.5,c=2*zetaOf(s30)*omega,g=9.80665;
+     const LONG freeFlags=1|8;
+     // (z1) Turn damping, return mode: the rotation's spring uses the block's turn damping, the position keeps its own; a bad value ignores the block; .01 is the lowest omega.
+     {
+       fresh(13000);
+       startBand(300,1,omega5,3,0,0,13000.01,10); // omega 5 with a turn damping of 10 is critical for the rotation; the position's damping 3 is another thing
+       const Q anchorRotation=applied.rotation;const V anchorHead=seen(rawHead);
+       const double x0=.5,alpha=5;
+       turnAboutHead(x0);
+       const int steps=45;
+       runFor(13000.01,steps*dt90);
+       const double time=steps*dt90;
+       if(std::abs(gap(applied.rotation,anchorRotation)-x0*std::exp(-alpha*time)*(1+alpha*time))>1e-9 || !closeTo(seen(rawHead),anchorHead,1e-12))return 609;
+       V headEnd[2];Q rotationEnd[2];
+       const double turnC[2]={c30,12};
+       for(int k=0;k<2;++k){
+         fresh(13010+k*10);
+         startBand(301+k,1,omega5,c30,0,0,13010.01+k*10,turnC[k]);
+         double t=drag(13010.2+k*10,1.2);
+         local.command=2;t+=dt90;head3(t);
+         t=runFor(t,.6);
+         headEnd[k]=seen(rawHead);rotationEnd[k]=applied.rotation;
+       }
+       if(!closeTo(headEnd[0],headEnd[1],1e-12))return 610; // the head's path does not depend on the turn damping
+       if(gap(rotationEnd[0],rotationEnd[1])<.01)return 611; // the rotation's does
+       fresh(13100);
+       band(5,1,5,3,0,up,0,2);head3(13100.01);
+       if(!bandOn || bandNow.turnDamping!=2 || bandNow.epoch!=5)return 612;
+       const double badTurn[]={std::nan(""),-.1,-1e-9,200.5,201,std::numeric_limits<double>::infinity()};
+       int k=0;
+       for(double bad:badTurn){
+         band(6,1,5,3,0,up,0,2);local.bandTurnDamping=float(bad);head3(13100.02+k*.001);++k;
+         if(bandNow.epoch!=5 || bandNow.turnDamping!=2 || bandEpochSeen!=5 || !bandOn)return 613;
+       }
+       band(7,1,5,3,0,up,0,0);head3(13100.03);
+       if(bandNow.epoch!=7 || bandNow.turnDamping!=0)return 614;
+       band(8,1,5,3,0,up,0,200);head3(13100.04);
+       if(bandNow.epoch!=8 || bandNow.turnDamping!=200)return 615;
+       band(9,1,.036,3,0,up,0,2);head3(13100.05); // 1 % band strength
+       if(bandNow.epoch!=9 || bandNow.omega!=double(.036f))return 616;
+       band(10,1,.01,3,0,up,0,2);head3(13100.06);
+       if(bandNow.epoch!=10)return 617;
+       band(11,1,.009,3,0,up,0,2);head3(13100.07);
+       if(bandNow.epoch!=10)return 618;
+       // an older app never writes 812 (the mapping is zero there): a turn damping of 0 in return mode must not leave an undamped spring, the position's damping is used and the turn comes back to rest
+       fresh(13110);
+       startBand(320,1,omega5,c30,0,0,13110.01,0);
+       const Q anchorRotationOld=applied.rotation;
+       double tOld=drag(13110.2,1.2);
+       local.command=2;tOld+=dt90;head3(tOld);
+       if(turnBy(applied.rotation,anchorRotationOld)<.1)return 700;
+       tOld=runFor(tOld,20);
+       if(bandStateNow!=3 || turnBy(applied.rotation,anchorRotationOld)>1e-3)return 701;
+     }
+     // (z2) The free turn: no rotational spring, the spin carries on and only the turn damping slows it. The head is the pivot, so the spin never moves it.
+     {
+       // C = 0: the spin stays constant for seconds and the band never rests; the release keeps the hold's spin; the head's path is the return mode's
+       V headAt[2][2];V anchorHead{};
+       for(int mode=0;mode<2;++mode){ // 0 = free, 1 = return (the same drag)
+         fresh(13200+mode*10);
+         startBand(310+mode,mode==0 ? freeFlags : 1,omega5,c30,0,0,13200.01+mode*10,mode==0 ? 0 : 1e-6); // return mode with a tiny turn damping (0 there means "not written": the position's damping)
+         if(mode==0)anchorHead=seen(rawHead);
+         double t=drag(13200.2+mode*10,1.2);
+         const Q held=applied.rotation;
+         local.command=2;t+=dt90;head3(t);
+         const double w=bandNorm(bandCaptureSpin);
+         if(mode==0 && (w<.5 || bandStateNow!=2 || std::abs(turnBy(held,applied.rotation)-w*dt90)>1e-9))return 619; // the release keeps the hold's spin
+         Q last=applied.rotation;double worst=0;
+         for(int i=1;i<=90*6;++i){
+           t+=dt90;head3(t);
+           if(mode==0){worst=(std::max)(worst,std::abs(turnBy(last,applied.rotation)/dt90-w));last=applied.rotation;}
+           if(i==90*2)headAt[mode][0]=seen(rawHead);
+         }
+         headAt[mode][1]=seen(rawHead);
+         if(mode==0 && (worst>1e-7 || bandStateNow!=2 || local.bandState!=2))return 620;
+       }
+       for(int k=0;k<2;++k)if(!closeTo(headAt[0][k],headAt[1][k],1e-10))return 621; // the spin does not move the head
+       if(!closeTo(headAt[0][1],anchorHead,1e-3))return 622;
+       // C > 0: the spin decays as exp(-C t) and the total angle is w / C
+       {
+         fresh(13220);
+         const double C=.8;
+         startBand(312,freeFlags,omega5,c30,0,0,13220.01,C);
+         double t=drag(13220.2,1.2);
+         const Q held=applied.rotation;
+         local.command=2;t+=dt90;head3(t);
+         const double w=bandNorm(bandCaptureSpin);
+         double total=turnBy(held,applied.rotation),worst=0;Q last=applied.rotation;
+         for(int i=1;i<=90*20;++i){
+           t+=dt90;head3(t);
+           total+=turnBy(last,applied.rotation);last=applied.rotation;
+           if(i==90*3)worst=std::abs(bandNorm(bandERate)/(w*std::exp(-C*(i+1)*dt90))-1);
+         }
+         if(w<.5 || worst>1e-5)return 623;
+         if(std::abs(total-w/C)>.004 || bandStateNow!=3)return 624; // the rest snap leaves less than .002 / C
+       }
+       // return -> free at a large rotation error: the spin goes on without a jump (the free step's turn is the return step's, to a few percent; a rate taken as the spin would be far off)
+       {
+         const double c10=2*zetaOf(.1)*omega5;
+         V stepOf[2];
+         for(int k=0;k<2;++k){
+           fresh(13300+k*10);
+           startBand(320,1,omega5,c10,0,0,13300.01+k*10,c10);
+           double t=holdStart(13300.2+k*10);
+           const V firstAxis=scaled(V{.6,.8,.3},1/std::sqrt(.36+.64+.09)),lastAxis{0,0,1}; // a turn about one axis, then about another: the rotation error and its rate are not parallel (then the rate is not the spin)
+           for(int i=1;i<=54;++i){t+=dt90;handRot=unit(mul(fromVector(scaled(i<=27 ? firstAxis : lastAxis,5*dt90)),handRot));head3(t);handPose(t);}
+           local.command=2;t+=dt90;head3(t);
+           t=runFor(t,.05);
+           if(bandNorm(bandE)<1.5 || bandStateNow!=2 || bandNorm(cross(bandE,bandERate))<.2*bandNorm(bandE)*bandNorm(bandERate))return 625; // a large error, still returning, on two axes
+           t+=dt90;head3(t);
+           const Q earlier=applied.rotation;
+           t+=dt90;head3(t);
+           const Q before=applied.rotation;
+           if(k==1)band(320,freeFlags,omega5,c10,0,up,0,0);
+           t+=dt90;head3(t);
+           stepOf[k]=turnVec(before,applied.rotation);
+           if(k==0){ // the return mode's own steps around the switch: the free step carries on with the spin at the switch, which is the mean of the step before it and the step after it
+             stepOf[0]=scaled(turnVec(earlier,before)+stepOf[0],.5);
+           }
+           if(k==1){ // free from here on: the same turn every step
+             Q last=applied.rotation;
+             for(int i=1;i<=30;++i){t+=dt90;head3(t);const double step=turnBy(last,applied.rotation);last=applied.rotation;if(std::abs(step-bandNorm(stepOf[1]))>1e-7)return 626;}
+           }
+         }
+         if(bandNorm(stepOf[0])<.02 || bandNorm(stepOf[1]-stepOf[0])>.01*bandNorm(stepOf[0]))return 627;
+       }
+       // free -> return: the anchor has the adopted rotation, so nothing turns back: it ends where the rotation was at the switch
+       {
+         fresh(13320);
+         startBand(321,freeFlags,omega5,c30,0,0,13320.01,0);
+         double t=drag(13320.2,1.2);
+         local.command=2;t+=dt90;head3(t);t=runFor(t,.5);
+         if(bandNorm(bandERate)<.5)return 628;
+         const Q atSwitch=applied.rotation;
+         band(321,1,omega5,c30,0,up,0);
+         double most=0;
+         for(int i=1;i<=90*25 && bandStateNow!=3;++i){t+=dt90;head3(t);most=(std::max)(most,turnBy(applied.rotation,atSwitch));}
+         if(bandStateNow!=3 || turnBy(applied.rotation,atSwitch)>1e-9 || most<.01)return 629;
+       }
+       // free -> keep turn: it freezes at once; keep wins over free from the start
+       {
+         fresh(13330);
+         startBand(322,freeFlags,omega5,c30,0,0,13330.01,0);
+         double t=drag(13330.2,1.2);
+         local.command=2;t+=dt90;head3(t);t=runFor(t,.5);
+         const Q atSwitch=applied.rotation;
+         band(322,1|4|8,omega5,c30,0,up,0,0);
+         for(int i=1;i<=90*12;++i){t+=dt90;head3(t);if(turnBy(applied.rotation,atSwitch)>1e-9)return 630;}
+         if(bandStateNow!=3 || bandNorm(bandERate)!=0)return 631;
+         fresh(13335);
+         startBand(323,1|4|8,omega5,c30,0,0,13335.01,0);
+         t=drag(13335.2,1.2);
+         const Q held=applied.rotation;
+         local.command=2;t+=dt90;head3(t);
+         if(turnBy(applied.rotation,held)>1e-9 || bandNorm(bandERate)!=0)return 632;
+         t=runFor(t,10);
+         if(turnBy(applied.rotation,held)>1e-9 || bandStateNow!=3)return 633;
+       }
+       // something else moves the offset while it spins: the spin is gone
+       {
+         fresh(13340);
+         startBand(324,freeFlags,omega5,c30,0,0,13340.01,0);
+         double t=drag(13340.2,1.2);
+         local.command=2;t+=dt90;head3(t);t=runFor(t,.2);
+         if(bandNorm(bandERate)<.5)return 634;
+         displace({.1,0,0});
+         t+=dt90;head3(t);
+         if(bandNorm(bandERate)!=0)return 635;
+         const Q stopped=applied.rotation;
+         t=runFor(t,2);
+         if(turnBy(applied.rotation,stopped)>1e-9)return 636;
+       }
+     }
+     // (z3) The floor never bounces: after the first contact the height never rises and never goes below the limit (soft and hard band, with and without sideways speed); the sideways motion is the floor-less one.
+     {
+       struct Case{double omega,springiness,limit,side;};
+       const Case cases[]={{3.6,.6,-.5,0},{3.6,.6,-.5,1.5},{.5,.3,-3,0},{.5,.3,-3,1.5},{2.5,.3,-1,0},{2.5,.3,-1,1.5}};
+       int k=0;
+       for(const Case& cs:cases){
+         V sideAt[2];
+         for(int floorOn=0;floorOn<2;++floorOn){
+           const double t0=20000+k*20+floorOn*10;
+           fresh(t0);
+           startBand(330+k*2+floorOn,floorOn ? 2 : 0,cs.omega,2*zetaOf(cs.springiness)*cs.omega,g,cs.limit,t0+.01);
+           bandVelocity={cs.side,0,0};
+           double t=t0+.01,previous=heightNow(),lowest=0;
+           bool touched=false,rose=false;
+           for(int i=1;i<=90*5;++i){
+             t+=dt90;head3(t);
+             const double height=heightNow();
+             lowest=(std::min)(lowest,height);
+             if(floorOn){
+               if(touched && height>previous+1e-9)rose=true;
+               if(height<=cs.limit+1e-9)touched=true;
+             }
+             previous=height;
+             if(i==90*2){const V d=seen(rawHead)-rawHead;sideAt[floorOn]={d.x,0,d.z};}
+           }
+           if(floorOn){
+             if(lowest<cs.limit-1e-9)return 641;
+             if(!touched)return 642;
+             if(rose)return 643;
+           }
+         }
+         if(!closeTo(sideAt[0],sideAt[1],1e-9))return 644; // the floor leaves the sideways motion alone
+         ++k;
+       }
+     }
+     // (z4) A drag cannot go through the floor.
+     {
+       // dragging 2 m down: the head is never below the limit at any pose (headset and controller poses), 3D rotation on, the pivot (the hand) away from the head, a tilted axis too; a pure down drag sits on the limit, and the way back up moves at once
+       const V tilted=scaled(V{.1,1,.05},1/std::sqrt(.01+1+.0025));
+       struct Case{V axis;double pitch;};
+       const Case cases[]={{up,0},{up,.6},{tilted,0},{tilted,.6}};
+       int k=0;
+       for(const Case& cs:cases){
+         const double t0=21000+k*20;
+         fresh(t0);
+         band(340+k,3,omega,c,0,cs.axis,0);head3(t0+.01);
+         double t=runFor(t0+.01,.2);
+         if(!bandFloorArmed)return 651;
+         t=holdStart(t+.1);
+         double lowest=0;
+         for(int i=1;i<=180;++i){ // the hand rises 2 m in 2 s: the world goes down
+           t+=dt90;handPos=handPos+scaled(V{0,1,0},dt90);
+           const double a=cs.pitch*dt90*.5;handRot=unit(mul(Q{std::cos(a),std::sin(a),0,0},handRot));
+           head3(t);lowest=(std::min)(lowest,axisHeight(cs.axis));
+           handPose(t);lowest=(std::min)(lowest,axisHeight(cs.axis));
+         }
+         if(lowest<-1e-9 || !bandFloorArmed)return 652;
+         if(cs.pitch==0){
+           if(std::abs(axisHeight(cs.axis))>1e-9)return 653;
+           t+=dt90;handPos=handPos+scaled(V{0,-1,0},dt90);head3(t);handPose(t);
+           if(axisHeight(cs.axis)<.004)return 654; // back up: it moves at once
+         }
+         ++k;
+       }
+       // a hold that starts 1e-6 below the limit cannot go through (the floor comes on while holding: the hold itself arms it)
+       {
+         fresh(21100);
+         const double limit=double(float(1e-6));
+         startBand(350,1,omega,c,0,limit,21100.01);
+         double t=holdStart(21100.2);t=holdFor(t,.1,{0,0,0},0);
+         band(350,3,omega,c,0,up,limit);t+=dt90;head3(t);handPose(t);
+         if(!bandFloorArmed || heightNow()<limit-1e-9 || heightNow()>limit+1e-9)return 655;
+         double lowest=heightNow();
+         for(int i=1;i<=180;++i){t+=dt90;handPos=handPos+scaled(V{0,1,0},dt90);head3(t);lowest=(std::min)(lowest,heightNow());handPose(t);lowest=(std::min)(lowest,heightNow());}
+         if(lowest<limit-1e-9 || heightNow()>limit+1e-9)return 656;
+       }
+       // a hold that starts .5 m below the limit stays free (no snap, not armed), arms when the head comes up to the limit, and holds from there
+       {
+         fresh(21200);
+         startBand(351,3,omega,c,0,.5,21200.01);
+         double t=runFor(21200.01,.2);
+         if(bandFloorArmed || std::abs(heightNow())>1e-9)return 657;
+         t=holdStart(t+.1);
+         if(std::abs(heightNow())>1e-9 || bandFloorArmed)return 658; // no snap up to the floor
+         t=holdFor(t,1,{0,1,0},0);
+         if(bandFloorArmed || std::abs(heightNow()+1)>.02)return 659; // dragged on down, not clamped
+         t=holdFor(t,3,{0,-1,0},0);
+         if(!bandFloorArmed || heightNow()<1.9)return 660; // through the limit, upward: armed there
+         double lowest=heightNow();
+         for(int i=1;i<=270;++i){t+=dt90;handPos=handPos+scaled(V{0,1,0},dt90);head3(t);lowest=(std::min)(lowest,heightNow());handPose(t);lowest=(std::min)(lowest,heightNow());}
+         if(lowest<.5-1e-9 || std::abs(heightNow()-.5)>1e-9)return 661;
+       }
+       // a cancel (command 3) puts the offset from before the hold back: a hold that began below the floor is not lifted onto it; one that began above is back there
+       {
+         fresh(21300);
+         startBand(352,3,omega,c,0,.5,21300.01);
+         double t=runFor(21300.01,.2);
+         t=holdStart(t+.1);t=holdFor(t,.8,{0,-1,0},0); // up through the limit: armed (the hold began below it)
+         if(!bandFloorArmed || heightNow()<.6)return 667;
+         local.command=3;t+=dt90;handPose(t);head3(t+dt90);t+=dt90;
+         local.command=2;
+         if(std::abs(heightNow())>1e-9 || bandFloorArmed)return 662;
+         t=runFor(t,3);
+         if(std::abs(heightNow())>1e-3 || bandFloorArmed || bandStateNow!=3)return 663;
+         fresh(21310);
+         startBand(353,3,omega,c,0,0,21310.01);
+         t=runFor(21310.01,.2);
+         const double before=heightNow();
+         t=holdStart(t+.1);t=holdFor(t,.5,{0,1,0},0);
+         if(std::abs(heightNow())>1e-9)return 664;
+         local.command=3;t+=dt90;handPose(t);head3(t+dt90);local.command=2;
+         if(std::abs(heightNow()-before)>1e-9 || !bandFloorArmed)return 665;
+       }
+       // the floor flag off: a drag goes through as before
+       {
+         fresh(21400);
+         startBand(354,1,omega,c,0,0,21400.01);
+         double t=runFor(21400.01,.2);
+         t=holdStart(t+.1);t=holdFor(t,2,{0,1,0},0);
+         if(heightNow()>-1.9)return 666;
+       }
+     }
+     // (z5) The floor arms from 5 mm below the limit and then puts the head on it; from 6 mm it does not. In the step and in the hold.
+     {
+       for(int k=0;k<2;++k){
+         const double limit=double(float(k==0 ? .004 : .006));
+         fresh(22000+k*10);
+         startBand(360+k,2,omega,c,0,limit,22000.01+k*10);
+         runFor(22000.01+k*10,.3);
+         if(bandFloorArmed!=(k==0) || std::abs(heightNow()-(k==0 ? limit : 0))>1e-9)return 671;
+         fresh(22100+k*10);
+         startBand(362+k,1,omega,c,0,limit,22100.01+k*10);
+         double t=holdStart(22100.2+k*10);t=holdFor(t,.05,{0,0,0},0);
+         band(362+k,3,omega,c,0,up,limit);t+=dt90;head3(t);handPose(t);
+         if(bandFloorArmed!=(k==0) || std::abs(heightNow()-(k==0 ? limit : 0))>1e-9)return 672;
+       }
+     }
+     // (z6) The pause (flags bit 4, state 4): the band stands still in the pose that sees the flag (any device's), keeps the anchor, the epoch and the armed floor, and goes on from speed 0 when the flag is gone.
+     {
+       // a moving band, the flag is seen on a controller's pose
+       {
+         fresh(23000);
+         startBand(370,3,omega,c,0,0,23000.01);
+         displace({.5,0,0});
+         double t=runFor(23000.01,.1);
+         if(bandStateNow!=2 || bandNorm(bandVelocity)<.1 || !bandFloorArmed)return 677;
+         const Transform before=applied,anchorBefore=bandAnchor;
+         band(370,3|16,omega,c,0,up,0);
+         t+=dt90/2;deviceAt(3,t,{0,1,1});
+         if(!bandSame(applied,before) || bandStateNow!=4 || bandNorm(bandVelocity)!=0 || bandNorm(bandERate)!=0)return 678;
+         for(int i=1;i<=90*3;++i){
+           t+=dt90;head3(t);
+           if(i%3==0)deviceAt(3,t+.001,{0,1,1});
+           if(!bandSame(applied,before) || bandStateNow!=4 || local.bandState!=4)return 679;
+         }
+         if(local.bandAckEpoch!=370 || !bandSame(bandAnchor,anchorBefore) || bandEpochSeen!=370 || !bandFloorArmed)return 680;
+         band(370,3,omega,c,0,up,0);t+=dt90;head3(t);
+         if(bandStateNow!=2 || local.bandState!=2 || !bandSame(applied,before) || bandNorm(bandVelocity)!=0)return 681; // goes on from speed 0, through "returning", not "at rest"
+         t+=dt90;head3(t);
+         const double firstStep=bandNorm(applied.translation-before.translation);
+         if(firstStep<=0 || firstStep>1e-3)return 682;
+         t=runFor(t,12);
+         if(!closeTo(applied.translation,anchorBefore.translation,1e-3) || bandStateNow!=3)return 683;
+       }
+       // a band at rest: paused, then free again: 4 -> 2 -> 3, never 4 -> 3
+       {
+         fresh(23100);
+         startBand(371,3,omega,c,0,0,23100.01);
+         displace({.5,0,0});
+         double t=runFor(23100.01,12);
+         if(bandStateNow!=3)return 684;
+         const Transform rest=applied;
+         band(371,3|16,omega,c,0,up,0);t+=dt90;head3(t);
+         if(bandStateNow!=4 || local.bandState!=4)return 685;
+         for(int i=1;i<=90;++i){t+=dt90;head3(t);if(bandStateNow!=4 || !bandSame(applied,rest))return 686;}
+         band(371,3,omega,c,0,up,0);t+=dt90;head3(t);
+         if(bandStateNow!=2 || local.bandState!=2)return 687;
+         t+=dt90;head3(t);
+         if(bandStateNow!=3 || !bandSame(applied,rest))return 688;
+       }
+       // a new epoch while paused: it anchors where the offset is and stays paused
+       {
+         fresh(23200);
+         startBand(372,3,omega,c,0,0,23200.01);
+         displace({.5,0,0});
+         double t=runFor(23200.01,.1);
+         band(372,3|16,omega,c,0,up,0);t+=dt90;head3(t);
+         displace({.3,0,0});
+         band(373,3|16,omega,c,0,up,0);t+=dt90;head3(t);
+         const Transform here=applied;
+         if(bandEpochSeen!=373 || local.bandAckEpoch!=373 || !bandSame(bandAnchor,here) || bandStateNow!=4 || bandNorm(bandVelocity)!=0)return 689;
+         for(int i=1;i<=90;++i){t+=dt90;head3(t);if(!bandSame(applied,here) || bandStateNow!=4)return 690;}
+         band(373,3,omega,c,0,up,0);t+=dt90;head3(t);
+         t=runFor(t,2);
+         if(!closeTo(applied.translation,here.translation,1e-9) || bandStateNow!=3)return 691; // it rests at the new anchor
+       }
+       // the release pose with the flag already set (the app lets go into the band when the dashboard opens): the head stays, nothing is carried
+       {
+         fresh(23300);
+         startBand(374,1,omega,c,0,0,23300.01);
+         const V anchorHead=seen(rawHead);
+         double t=holdStart(23300.2);t=holdFor(t,.5,{1,0,.5},0);
+         const V heldHead=seen(rawHead);
+         band(374,1|16,omega,c,0,up,0);
+         local.command=2;t+=dt90;head3(t);
+         if(!closeTo(seen(rawHead),heldHead,1e-9) || bandStateNow!=4 || bandNorm(bandVelocity)!=0 || bandCapture)return 692;
+         for(int i=1;i<=90*2;++i){t+=dt90;head3(t);if(!closeTo(seen(rawHead),heldHead,1e-9) || bandStateNow!=4)return 693;}
+         band(374,1,omega,c,0,up,0);t+=dt90;head3(t);
+         const V woken=seen(rawHead);
+         t+=dt90;head3(t);
+         if(!closeTo(woken,heldHead,1e-9) || bandNorm(seen(rawHead)-woken)>1.2e-3)return 694; // from speed 0, not at the hand's speed of 0.011 m per pose
+         t=runFor(t,12);
+         if(!closeTo(seen(rawHead),anchorHead,1e-3) || bandStateNow!=3)return 695;
+       }
+       // a free turn that spins: the dashboard stops it; Return rotation switched on during the pause turns nothing back (the anchor takes the rotation of the pause pose), and the same when the switch comes in the very block of the pause
+       for(int k=0;k<3;++k){
+         fresh(23400+k*20);
+         startBand(375+k,freeFlags,omega5,c30,0,0,23400.01+k*20,0);
+         double t=drag(23400.2+k*20,1.2);
+         local.command=2;t+=dt90;head3(t);t=runFor(t,.3);
+         if(bandNorm(bandERate)<.5)return 696;
+         band(375+k,(k==1 ? 1 : freeFlags)|16,omega5,c30,0,up,0,k==1 ? c30 : 0);t+=dt90;head3(t); // k == 1: Return rotation comes on in the same block as the pause
+         const Q atPause=applied.rotation;
+         if(bandStateNow!=4)return 697;
+         for(int i=1;i<=90;++i){
+           t+=dt90;head3(t);
+           if(k==2 && i==30)band(375+k,1|16,omega5,c30,0,up,0,c30); // k == 2: the switch comes later during the pause
+           if(turnBy(applied.rotation,atPause)>1e-12)return 698;
+         }
+         band(375+k,k==0 ? freeFlags : 1,omega5,c30,0,up,0,k==0 ? 0 : c30);t+=dt90;head3(t); // k == 0: it stays free
+         t=runFor(t,20);
+         if(bandStateNow!=3 || turnBy(applied.rotation,atPause)>1e-9)return 699;
+       }
+     }
+     resetBand();
+   }
+   resetBand();
+   local.command=0;{auto q=base;at(11000);process(0,q);process(0,q);}
+   local.heartbeat=GetTickCount();
+   flightClock=realFlightClock;
+ }
+ puts("Rubber Band passed: anchor at the epoch, return to the anchor (position and rotation, tilted anchor), overshoot = Springiness %, same path at 90 / 30 Hz and with other devices' poses, release carries on, bit 0 (hold rotates), spin past 180 degrees, gravity sag at rest, floor (never below, no bounce, rest on the floor, swing along it, below-floor start), command 0 / 3 / negative, new epoch / epoch 0 / dead app, bad and torn blocks ignored, ack inside the pose pair, block bytes untouched, no NaN, band off = old behaviour; floor arms where the head is (after a Reset, release crossing the limit), release keeps the hand's velocity (cross term) and a seen-frame turn, critical and over-damped steps = closed form, a dead app's block is forgotten; a changed floor limit / flag arms the floor again where the head is, an identical re-send does not; an air rest never ends below the floor; flags bit 2 (the turn stays): the release keeps the rotation and no spin, the head returns to the anchor point, set / cleared while returning, a Reset is the identity, without 3D mode the flag changes nothing; Smooth Reset's hand-over with the band on: the band's velocity and spin join the carry without a step and report nothing, the band yields (same epoch stays off, a new epoch anchors there, epoch 0 / a dead app clear it), at rest a zero carry, keep-turn = no spin, spin limit, band off = the old capture; the band's armed floor guards the carry (never below the limit), the spin on a tilted anchor with a drag about two axes, a hand-over in the pose that ends a hold and in the pose of a new epoch; band version 3: the turn damping (rotation only, bad values and the .01 omega limit), the free turn (constant spin at C = 0, exp(-C t) and w / C, mode changes, hand-over), the floor never bounces, a drag cannot go through the floor (every pose, 3D rotation, tilted axis, cancel), the 5 mm arming tolerance, the pause (state 4, same pose, a new epoch, a release, free -> return during the pause).");
+ puts("Snap Roll turn block passed: right-multiply about the pivot, easing on the driver's clock, nothing consumed late, no pivot fallback, bad blocks ignored, glide / flight / carry untouched, ack with the offset, fixed raw point pivot (65).");
+ puts("Hand-over passed: the glide, flight and an older carry are summed at the seen head and braked by the driver on its own clock, floor guard, published with the offset, cleared by epoch 0 / command 0 / a hold, nothing without the fields.");
  puts("Flight Mode motion passed: smooth over uneven intervals, velocity and turn reported, flip taken out, streamed frames matched to their own pose, bad input ignored.");
  puts("Native pose tests passed: pitch, roll, offset controller pivot, release, cancellation, reset, space flip.");
 }

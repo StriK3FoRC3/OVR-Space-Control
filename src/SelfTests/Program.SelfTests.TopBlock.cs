@@ -85,7 +85,7 @@ internal static partial class Program
         var badgeTiles = new List<Rectangle>();
         using (var bitmap = new Bitmap(1, 1))
         using (var g = Graphics.FromImage(bitmap))
-            foreach (var (mode, title) in new[] { (TeleportMode.ControllerTurn, "3D Space Drag"), (TeleportMode.Fly, "Flight Mode") })
+            foreach (var (mode, title) in new[] { (TeleportMode.SpaceDrag3D, "3D Space Drag"), (TeleportMode.Flight, "Flight Mode") })
             {
                 var rows = DashboardPanel.ModeRows(ctx.Panel with { Mode = mode, SettingsOpen = false, GimmicksOpen = false, InfoOpen = false });
                 var badges = rows.Where(r => r.Kind == RowKind.Badge).ToList();
@@ -110,7 +110,7 @@ internal static partial class Program
         var resetProblems = new List<string>();
         using (var panel = new DashboardPanel())
         {
-            foreach (var mode in new[] { TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Normal, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.SpaceDrag })
+            foreach (var mode in new[] { TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Teleport, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.SpaceDrag })
             {
                 var state = ctx.Panel with { Mode = mode, SettingsOpen = false, GimmicksOpen = false, InfoOpen = false };
                 var rows = DashboardPanel.ModeRows(state);
@@ -127,7 +127,7 @@ internal static partial class Program
                 if (tile.Y + tile.Height / 2 != main.Y + main.Height / 2) resetProblems.Add($"{mode}: Reset centre y {tile.Y + tile.Height / 2} is not the main card's {main.Y + main.Height / 2}");
                 if (tile.IntersectsWith(main)) resetProblems.Add($"{mode}: Reset touches the main card");
                 if (rows.Any(r => r.Kind == RowKind.Badge && r.Tile.IntersectsWith(tile))) resetProblems.Add($"{mode}: the badge touches Reset");
-                if (mode is TeleportMode.Normal or TeleportMode.Circle or TeleportMode.Sweep)
+                if (mode is TeleportMode.Teleport or TeleportMode.Circle or TeleportMode.Sweep)
                 {
                     var texts = new List<(string Value, int Size)>();
                     lock (DashboardPanel.TopBlocks) DashboardPanel.TopBlocks.Clear();

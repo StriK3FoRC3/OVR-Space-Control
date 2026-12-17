@@ -3,7 +3,7 @@ internal static partial class Program
 {
     private static void PreviewTeleportPages(DashboardPanel panel, string folder)
     {
-        var baseState = new PanelState(true, TeleportMode.Normal, CircleControls.Default, "Ready.", true, Custom: new CustomEditorState(false, true, false, 0, 1000, Selected: -1));
+        var baseState = new PanelState(true, TeleportMode.Teleport, CircleControls.Default, "Ready.", true, Custom: new CustomEditorState(false, true, false, 0, 1000, Selected: -1));
         void Save(PanelState state, string file)
         {
             panel.Render(state);

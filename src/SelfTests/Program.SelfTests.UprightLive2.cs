@@ -12,7 +12,7 @@ internal static partial class Program
     // T1: the live turn follows the smoothstep closed form (3p^2 - 2p^3), off-centre; a linear turn fails.
     private static void UprightEasingChecks()
     {
-        using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+        using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
         var wanted = UprightExpectedTarget(rig);
         rig.Window.Act(DashboardAction.WristUpright);
         long start = rig.Now;
@@ -33,7 +33,7 @@ internal static partial class Program
     // T2 + T3: the gimmick level runs eased over many steps and folds only at its end; the fold keeps the head in play-space coordinates and leaves the view upright.
     private static void UprightGimmickLevelChecks()
     {
-        using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+        using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
         var headBefore = UprightHeadInPlay(rig);
         var upBefore = rig.Calibration.Origin.Unrotate(Vector3.Transform(Vector3.UnitY, rig.Rotation));
         long start = rig.Now;
@@ -78,7 +78,7 @@ internal static partial class Program
         foreach (var (yaw, pitch, roll) in new[] { (30f, 20f, 40f), (-50f, 10f, -25f), (120f, -30f, 15f) })
         {
             var start = Quaternion.CreateFromYawPitchRoll(yaw * MathF.PI / 180, pitch * MathF.PI / 180, roll * MathF.PI / 180);
-            using var rig = new UprightRig(TeleportMode.ControllerTurn, start, UprightLift);
+            using var rig = new UprightRig(TeleportMode.SpaceDrag3D, start, UprightLift);
             rig.Window.Act(DashboardAction.WristUpright);
             for (int step = 0; step < 40 && rig.Window.DriverLevelling; step++) rig.Step();
             var delta = Quaternion.Normalize(rig.Rotation * Quaternion.Conjugate(start));
@@ -98,7 +98,7 @@ internal static partial class Program
     {
         foreach (bool hovering in new[] { true, false })
         {
-            using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+            using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
             rig.Window.Act(DashboardAction.GravityUp);
             if (hovering) rig.Window.BobStepForTest(rig.Now);
             bool hoverBefore = rig.Window.HoveringNow;
@@ -116,7 +116,7 @@ internal static partial class Program
             for (int step = 0; step < 40 && rig.Window.DriverLevelling; step++) rig.Step();
             Check(!rig.Window.DriverLevelling && UprightTiltSine(rig.Rotation) < .001f, "After the dashboard dropped an Upright turn a new Upright press runs to the end");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Window.Act(DashboardAction.GimmickToggle + Gimmicks.DirectWalkPage);
             bool levelling = rig.Window.DriverLevelling && rig.Window.LevelFoldForTest;
@@ -124,7 +124,7 @@ internal static partial class Program
             rig.Window.DashboardTakesOverUprightForTest();
             Check(levelling && rig.Window.DriverLevelling && rig.Window.LevelFoldForTest, "The dashboard opening does not drop a gimmick level in progress");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Window.BobStepForTest(rig.Now);
             rig.Window.Act(DashboardAction.WristUpright);
@@ -138,7 +138,7 @@ internal static partial class Program
     // T7 (P3): an untracked head.
     private static void UprightUntrackedChecks()
     {
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Window.BobStepForTest(rig.Now);
             int sequence = rig.ReplaySequence, command = rig.Channel.Driver.Command;
@@ -150,7 +150,7 @@ internal static partial class Program
             rig.Window.Act(DashboardAction.WristUpright);
             Check(rig.Window.DriverLevelling && rig.Window.PanelStateNow.Status == "Turning upright.", "With the head tracked again the same press turns upright");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Window.Act(DashboardAction.GravityUp);
             rig.Window.BobStepForTest(rig.Now);
@@ -174,7 +174,7 @@ internal static partial class Program
             for (int step = 0; step < 40 && rig.Window.DriverLevelling; step++) rig.Step();
             Check(!rig.Window.DriverLevelling && UprightTiltSine(rig.Rotation) < .001f, "After the give-up a later Upright press works again");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Window.Act(DashboardAction.WristUpright);
             rig.Channel.View.Write(60, 7); // a copy the driver never finishes writing: every read is inconsistent
@@ -187,14 +187,14 @@ internal static partial class Program
             rig.Now += 10; AppClock.TestNow = rig.Now; rig.Window.StepDriverLevelForTest(rig.Now);
             Check(pending && !rig.Window.UprightResumePendingForTest, "After a give-up the resume is handled once");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.Channel.View.Write(60, 7); // unreadable from the start: the press is refused with a message
             rig.Window.Act(DashboardAction.WristUpright);
             Check(!rig.Window.DriverLevelling && rig.Window.PanelStateNow.Status == "Upright stopped. The driver did not answer.",
                 $"An Upright press while the driver offset cannot be read is refused with a message (status \"{rig.Window.PanelStateNow.Status}\")");
         }
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             rig.HeadTracked = false;
             rig.Window.Act(DashboardAction.GimmickToggle + Gimmicks.DirectWalkPage);
@@ -209,7 +209,7 @@ internal static partial class Program
     private static void UprightMainModeChecks()
     {
         // Flight Mode with a flight offset: the turn ends upright, the flight offset is untouched, the driver is not reset.
-        using (var rig = new UprightRig(TeleportMode.Fly, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.Flight, UprightTilted, UprightLift))
         {
             var flight = new Vector3(5, 2, -3);
             rig.Window.Act(DashboardAction.Flight3D);
@@ -234,7 +234,7 @@ internal static partial class Program
             ("a smooth move", rig => rig.Window.StartTransitionForTest(rig.Calibration)),
         })
         {
-            using var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift);
+            using var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift);
             start(rig);
             int sequence = rig.ReplaySequence, command = rig.Channel.Driver.Command;
             rig.Window.Act(DashboardAction.WristUpright);
@@ -242,13 +242,13 @@ internal static partial class Program
                 $"Upright while {name} runs says \"Stop the pattern to turn upright.\" and writes nothing");
         }
         // Through the shared tick wrapper with Idle Bobbing carried by the driver.
-        foreach (var (name, mode, path) in new[] { ("3D Space Drag (Gravity 3D 0)", TeleportMode.ControllerTurn, BobPath.Turn3D), ("Flight Mode with 3D", TeleportMode.Fly, BobPath.Flight) })
+        foreach (var (name, mode, path) in new[] { ("3D Space Drag (Gravity 3D 0)", TeleportMode.SpaceDrag3D, BobPath.Turn3D), ("Flight Mode with 3D", TeleportMode.Flight, BobPath.Flight) })
         {
             using var rig = new UprightRig(mode, UprightTilted, UprightLift);
-            if (mode == TeleportMode.Fly) rig.Window.Act(DashboardAction.Flight3D);
+            if (mode == TeleportMode.Flight) rig.Window.Act(DashboardAction.Flight3D);
             rig.SetFlightOffset(Vector3.Zero);
             if (!rig.Window.BobbingNow) rig.Window.Act(DashboardAction.IdleHoverBobbing);
-            if (mode == TeleportMode.ControllerTurn) rig.Window.Set3DReleaseForTest(0, 0, 0, false);
+            if (mode == TeleportMode.SpaceDrag3D) rig.Window.Set3DReleaseForTest(0, 0, 0, false);
             bool levellingNow = false;
             string? blocker = null;
             Action work = () =>
@@ -286,7 +286,7 @@ internal static partial class Program
                 $"{name}: after the turn the bob is carried by the driver again ({writesAfter} writes in {afterTicks} ticks, never more than one write per tick)");
         }
         // A head that moves between steps: the turn still ends upright with the offset's yaw kept.
-        using (var rig = new UprightRig(TeleportMode.ControllerTurn, UprightTilted, UprightLift))
+        using (var rig = new UprightRig(TeleportMode.SpaceDrag3D, UprightTilted, UprightLift))
         {
             var wanted = UprightExpectedTarget(rig);
             rig.Jittery = true;

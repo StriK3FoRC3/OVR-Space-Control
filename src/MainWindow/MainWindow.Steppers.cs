@@ -22,7 +22,7 @@ internal sealed partial class MainWindow
                 else settings = settings with { Points = CircleControls.Default.Points };
                 break;
             case DashboardAction.IntervalDown:
-                if (mode == TeleportMode.Normal) turnSettings = turnSettings with { TransitionMs = TurnControls.Default.TransitionMs };
+                if (mode == TeleportMode.Teleport) turnSettings = turnSettings with { TransitionMs = TurnControls.Default.TransitionMs };
                 else if (mode == TeleportMode.Sweep) sweepSettings = sweepSettings with { IntervalMs = SweepControls.Default.IntervalMs };
                 else settings = settings with { IntervalMs = CircleControls.Default.IntervalMs };
                 break;
@@ -32,37 +32,37 @@ internal sealed partial class MainWindow
             case DashboardAction.TurnDown: turnSettings = turnSettings with { Multiplier = TurnControls.Default.Multiplier }; break;
             case DashboardAction.MultiplierDown: dragSettings = dragSettings with { Multiplier = DragControls.Default.Multiplier }; break;
             case DashboardAction.StrengthDown: dragSettings = dragSettings with { AccelerationStrength = DragControls.Default.AccelerationStrength }; break;
-            case DashboardAction.TurnDragDown: turnDragSteps = fresh.TurnDragSteps; break;
-            case DashboardAction.TurnStrengthDown: turnStrength = fresh.TurnStrength; break;
+            case DashboardAction.TurnDragDown: turnDragSteps = fresh.SpaceDrag3DDragSteps; break;
+            case DashboardAction.TurnStrengthDown: turnStrength = fresh.SpaceDrag3DAcceleration; break;
             case DashboardAction.FlySpeedDown:
-                flySpeed = fresh.FlySpeed;
+                flySpeed = fresh.FlightSpeed;
                 if (flyTopSpeed > 0) flyTopSpeed = Math.Max(flySpeed, flyTopSpeed);
                 break;
-            case DashboardAction.FlyTopSpeedDown: flyTopSpeed = Math.Max(fresh.FlyTopSpeed, flySpeed); break;
-            case DashboardAction.BoostSpeedDown: flyBoostSpeed = fresh.FlyBoostSpeed; break;
-            case DashboardAction.FlyAccelerationDown: flyAcceleration = fresh.FlyAcceleration; break;
-            case DashboardAction.FlySmoothingDown: flyRotationSmoothing = fresh.FlyRotationSmoothing; break;
-            case DashboardAction.FlyPitchDown: flyPitchOffset = fresh.FlyPitchOffset; break;
-            case DashboardAction.FlyYawDown: flyYawOffset = fresh.FlyYawOffset; break;
+            case DashboardAction.FlyTopSpeedDown: flyTopSpeed = Math.Max(fresh.FlightTopSpeed, flySpeed); break;
+            case DashboardAction.BoostSpeedDown: flyBoostSpeed = fresh.FlightBoostSpeed; break;
+            case DashboardAction.FlyAccelerationDown: flyAcceleration = fresh.FlightAcceleration; break;
+            case DashboardAction.FlySmoothingDown: flyRotationSmoothing = fresh.FlightRotationSmoothing; break;
+            case DashboardAction.FlyPitchDown: flyPitchOffset = fresh.FlightPitchOffset; break;
+            case DashboardAction.FlyYawDown: flyYawOffset = fresh.FlightYawOffset; break;
             case DashboardAction.GravityDown:
-                ref int gravity = ref (mode == TeleportMode.Fly ? ref flightGravity : ref (RegularDragSettings ? ref spaceDragGravity : ref gravity3D));
-                gravity = mode == TeleportMode.Fly ? fresh.FlightGravity ?? 0 : RegularDragSettings ? fresh.SpaceDragGravity : fresh.Gravity3D ?? 0;
+                ref int gravity = ref (mode == TeleportMode.Flight ? ref flightGravity : ref (RegularDragSettings ? ref spaceDragGravity : ref gravity3D));
+                gravity = mode == TeleportMode.Flight ? fresh.FlightGravity ?? 0 : RegularDragSettings ? fresh.SpaceDragGravity : fresh.SpaceDrag3DGravity ?? 0;
                 break;
             case DashboardAction.ResistanceDown:
-                if (mode == TeleportMode.Fly) flightResistance = fresh.FlightResistance ?? 80;
+                if (mode == TeleportMode.Flight) flightResistance = fresh.FlightResistance ?? 80;
                 else if (RegularDragSettings) spaceDragResistance = fresh.SpaceDragResistance;
-                else { glideResistance = fresh.GlideResistance; if (resistanceLocked) spinResistance = glideResistance; }
+                else { glideResistance = fresh.SpaceDrag3DResistance; if (resistanceLocked) spinResistance = glideResistance; }
                 break;
             case DashboardAction.SpinDown:
-                spinResistance = fresh.SpinResistance ?? AppSettings.DefaultResistance;
+                spinResistance = fresh.SpaceDrag3DTurnResistance ?? AppSettings.DefaultResistance;
                 if (resistanceLocked) glideResistance = spinResistance;
                 break;
             case DashboardAction.BrakeStrengthDown:
-                BrakeStrengthForMode = (mode == TeleportMode.ControllerTurn ? fresh.SpaceDrag3DBrakeStrength : fresh.SpaceDragBrakeStrength) ?? AppSettings.DefaultBrakeStrength;
+                BrakeStrengthForMode = (mode == TeleportMode.SpaceDrag3D ? fresh.SpaceDrag3DBrakeStrength : fresh.SpaceDragBrakeStrength) ?? AppSettings.DefaultBrakeStrength;
                 break;
             case DashboardAction.FloorOffsetDown:
                 if (RegularDragSettings) (spaceDragFloorOffsetCm, spaceDragFloorOffsetAuto) = (fresh.SpaceDragFloorOffsetCm, fresh.SpaceDragFloorOffsetAuto);
-                else (floorOffsetCm, floorOffsetAuto) = (fresh.FloorOffsetCm, fresh.FloorOffsetAuto);
+                else (floorOffsetCm, floorOffsetAuto) = (fresh.SpaceDrag3DFloorOffsetCm, fresh.SpaceDrag3DFloorOffsetAuto);
                 break;
             case DashboardAction.CeilingDown:
                 ceilingCm = AppSettings.DefaultCeilingCm;
@@ -104,6 +104,20 @@ internal sealed partial class MainWindow
             case DashboardAction.SpidermanWalkSpeedDown: spidermanWalkSpeed = AppSettings.DefaultSpidermanWalkSpeed; break;
             case DashboardAction.DirectWalkSpeedDown: directWalkSpeed = AppSettings.DefaultDirectWalkSpeed; break;
             case DashboardAction.DirectWalkTurnDown: directWalkTurnMultiplier = AppSettings.DefaultDirectWalkTurnMultiplier; break;
+            case DashboardAction.SmoothResetSpeedDown: smoothResetSpeed = AppSettings.DefaultSmoothResetSpeed; break;
+            case DashboardAction.SmoothResetAccelerationDown: smoothResetAcceleration = AppSettings.DefaultSmoothResetAcceleration; break;
+            case DashboardAction.SmoothResetSmoothnessDown: smoothResetSmoothness = AppSettings.DefaultSmoothResetSmoothness; break;
+            case DashboardAction.SmoothResetMaxTimeDown: smoothResetMaxSeconds = AppSettings.DefaultSmoothResetMaxSeconds; break;
+            case DashboardAction.SnapRollTimeDown: snapRollMs = AppSettings.DefaultSnapRollMs; break;
+            case DashboardAction.SnapRollDelayDown: snapRollDelayMs = AppSettings.DefaultSnapRollDelayMs; break;
+            case DashboardAction.SnapRollOffsetDown: snapRollOffsetCm = AppSettings.DefaultSnapRollOffsetCm; break;
+            case DashboardAction.ResetOffset1Down or DashboardAction.ResetOffset2Down or DashboardAction.ResetOffset3Down or DashboardAction.ResetOffset4Down:
+                SetResetOffsetCm(ResetOffsetSlotOf(stepper), AppSettings.DefaultResetOffsetCm);
+                break;
+            case DashboardAction.ResetOffsetXDown or DashboardAction.ResetOffsetZDown or DashboardAction.ResetOffsetYawDown or DashboardAction.ResetOffsetPitchDown or DashboardAction.ResetOffsetRollDown:
+                ResetResetOffsetCoordinate(stepper);
+                break;
+            case DashboardAction when IsRubberBandStep(stepper): ResetRubberBandStepper(stepper); break;
         }
         if (settingsFile is not null && before != CurrentSettings)
             saveSettingsAt = AppClock.Ms + 250;
@@ -135,7 +149,16 @@ internal sealed partial class MainWindow
         DashboardAction.AustralianFlipDown or DashboardAction.AustralianFlipUp or DashboardAction.AustralianDelayDown or DashboardAction.AustralianDelayUp or
         DashboardAction.SpidermanFlipDown or DashboardAction.SpidermanFlipUp or DashboardAction.SpidermanDelayDown or DashboardAction.SpidermanDelayUp or
         DashboardAction.SpidermanWalkSpeedDown or DashboardAction.SpidermanWalkSpeedUp or DashboardAction.SpidermanCeilingDown or DashboardAction.SpidermanCeilingUp or
-        DashboardAction.DirectWalkSpeedDown or DashboardAction.DirectWalkSpeedUp or DashboardAction.DirectWalkTurnDown or DashboardAction.DirectWalkTurnUp;
+        DashboardAction.DirectWalkSpeedDown or DashboardAction.DirectWalkSpeedUp or DashboardAction.DirectWalkTurnDown or DashboardAction.DirectWalkTurnUp or
+        DashboardAction.SmoothResetSpeedDown or DashboardAction.SmoothResetSpeedUp or DashboardAction.SmoothResetAccelerationDown or DashboardAction.SmoothResetAccelerationUp or
+        DashboardAction.SmoothResetSmoothnessDown or DashboardAction.SmoothResetSmoothnessUp or DashboardAction.SmoothResetMaxTimeDown or DashboardAction.SmoothResetMaxTimeUp or
+        DashboardAction.SnapRollTimeDown or DashboardAction.SnapRollTimeUp or DashboardAction.SnapRollDelayDown or DashboardAction.SnapRollDelayUp or
+        DashboardAction.SnapRollOffsetDown or DashboardAction.SnapRollOffsetUp or
+        DashboardAction.ResetOffset1Down or DashboardAction.ResetOffset1Up or DashboardAction.ResetOffset2Down or DashboardAction.ResetOffset2Up or
+        DashboardAction.ResetOffset3Down or DashboardAction.ResetOffset3Up or DashboardAction.ResetOffset4Down or DashboardAction.ResetOffset4Up or
+        DashboardAction.ResetOffsetXDown or DashboardAction.ResetOffsetXUp or DashboardAction.ResetOffsetZDown or DashboardAction.ResetOffsetZUp or DashboardAction.ResetOffsetYawDown or DashboardAction.ResetOffsetYawUp or
+        DashboardAction.ResetOffsetPitchDown or DashboardAction.ResetOffsetPitchUp or DashboardAction.ResetOffsetRollDown or DashboardAction.ResetOffsetRollUp ||
+        IsRubberBandStep(action);
 
     /// <summary>Whether holding this stepper may keep repeating in the current page and mode (the press itself always acts once).</summary>
     private bool RepeatAllowed(DashboardAction action) => action switch
@@ -152,25 +175,39 @@ internal sealed partial class MainWindow
             GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SpidermanPage,
         DashboardAction.DirectWalkSpeedDown or DashboardAction.DirectWalkSpeedUp or DashboardAction.DirectWalkTurnDown or DashboardAction.DirectWalkTurnUp =>
             GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.DirectWalkPage,
+        DashboardAction.SmoothResetSpeedDown or DashboardAction.SmoothResetSpeedUp or DashboardAction.SmoothResetAccelerationDown or DashboardAction.SmoothResetAccelerationUp or
+            DashboardAction.SmoothResetSmoothnessDown or DashboardAction.SmoothResetSmoothnessUp or DashboardAction.SmoothResetMaxTimeDown or DashboardAction.SmoothResetMaxTimeUp =>
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SmoothResetPage,
+        DashboardAction.SnapRollTimeDown or DashboardAction.SnapRollTimeUp =>
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SnapRollPage && !snapRollInstant,
+        DashboardAction.SnapRollDelayDown or DashboardAction.SnapRollDelayUp =>
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SnapRollPage,
+        DashboardAction.SnapRollOffsetDown or DashboardAction.SnapRollOffsetUp =>
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SnapRollPage && snapRollPivot == DragPivot.Headset,
+        DashboardAction.ResetOffset1Down or DashboardAction.ResetOffset1Up or DashboardAction.ResetOffset2Down or DashboardAction.ResetOffset2Up or
+            DashboardAction.ResetOffset3Down or DashboardAction.ResetOffset3Up or DashboardAction.ResetOffset4Down or DashboardAction.ResetOffset4Up =>
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.ResetOffsetPage,
+        _ when IsResetOffsetCoordinate(action) => GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.ResetOffsetPage,
+        _ when IsRubberBandStep(action) => GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.RubberBandPage,
         DashboardAction.HoverIntensityDown or DashboardAction.HoverIntensityUp or DashboardAction.BobbingTimeDown or DashboardAction.BobbingTimeUp =>
-            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.BobbingPage && idleBobbing,
+            GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.BobbingPage,
         _ when settingsOpen || infoOpen || GimmicksViewOpen => false,
-        DashboardAction.BrakeStrengthDown or DashboardAction.BrakeStrengthUp => mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn,
+        DashboardAction.BrakeStrengthDown or DashboardAction.BrakeStrengthUp => mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D,
         DashboardAction.MultiplierDown or DashboardAction.MultiplierUp => mode == TeleportMode.SpaceDrag,
         DashboardAction.StrengthDown or DashboardAction.StrengthUp => RegularDragSettings,
         DashboardAction.FlyPitchDown or DashboardAction.FlyPitchUp or DashboardAction.FlyYawDown or DashboardAction.FlyYawUp =>
-            mode == TeleportMode.Fly && flyDirection != DragPivot.Headset,
+            mode == TeleportMode.Flight && flyDirection != DragPivot.Headset,
         DashboardAction.FlySpeedDown or DashboardAction.FlySpeedUp or DashboardAction.FlyTopSpeedDown or DashboardAction.FlyTopSpeedUp or
-            DashboardAction.FlyAccelerationDown or DashboardAction.FlyAccelerationUp or DashboardAction.FlySmoothingDown or DashboardAction.FlySmoothingUp => mode == TeleportMode.Fly,
-        DashboardAction.BoostSpeedDown or DashboardAction.BoostSpeedUp => mode == TeleportMode.Fly,
-        DashboardAction.IntervalDown or DashboardAction.IntervalUp when mode == TeleportMode.Normal =>
+            DashboardAction.FlyAccelerationDown or DashboardAction.FlyAccelerationUp or DashboardAction.FlySmoothingDown or DashboardAction.FlySmoothingUp => mode == TeleportMode.Flight,
+        DashboardAction.BoostSpeedDown or DashboardAction.BoostSpeedUp => mode == TeleportMode.Flight,
+        DashboardAction.IntervalDown or DashboardAction.IntervalUp when mode == TeleportMode.Teleport =>
             turnSettings.SmoothTransition,
-        DashboardAction.TurnDown or DashboardAction.TurnUp => mode == TeleportMode.Normal && turnSettings.Enabled,
+        DashboardAction.TurnDown or DashboardAction.TurnUp => mode == TeleportMode.Teleport && turnSettings.Enabled,
         DashboardAction.CustomIntervalDown or DashboardAction.CustomIntervalUp => mode == TeleportMode.Custom,
         DashboardAction.GravityDown or DashboardAction.GravityUp or DashboardAction.ResistanceDown or DashboardAction.ResistanceUp or
             DashboardAction.FloorOffsetDown or DashboardAction.FloorOffsetUp or DashboardAction.CeilingDown or DashboardAction.CeilingUp => IsDragMode,
-        DashboardAction.SpinDown or DashboardAction.SpinUp or DashboardAction.TurnDragDown or DashboardAction.TurnDragUp => mode == TeleportMode.ControllerTurn,
-        DashboardAction.TurnStrengthDown or DashboardAction.TurnStrengthUp => mode == TeleportMode.ControllerTurn,
+        DashboardAction.SpinDown or DashboardAction.SpinUp or DashboardAction.TurnDragDown or DashboardAction.TurnDragUp => mode == TeleportMode.SpaceDrag3D,
+        DashboardAction.TurnStrengthDown or DashboardAction.TurnStrengthUp => mode == TeleportMode.SpaceDrag3D,
         _ => mode is TeleportMode.Circle or TeleportMode.Sweep
     };
 
@@ -215,7 +252,9 @@ internal sealed partial class MainWindow
         double interval = step switch
         {
             DashboardAction.GravityDown or DashboardAction.GravityUp or DashboardAction.AustralianGravityDown or DashboardAction.AustralianGravityUp or
-            DashboardAction.ResistanceDown or DashboardAction.ResistanceUp or
+            DashboardAction.ResistanceDown or DashboardAction.ResistanceUp or DashboardAction.RubberBandResistanceDown or DashboardAction.RubberBandResistanceUp or
+            DashboardAction.RubberBandTurnResistanceDown or DashboardAction.RubberBandTurnResistanceUp or
+            DashboardAction.RubberBandGravityDown or DashboardAction.RubberBandGravityUp or
             DashboardAction.SpinDown or DashboardAction.SpinUp or
             DashboardAction.BrakeStrengthDown or DashboardAction.BrakeStrengthUp or
             DashboardAction.FlySmoothingDown or DashboardAction.FlySmoothingUp => 45,

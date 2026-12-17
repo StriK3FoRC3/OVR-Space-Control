@@ -38,13 +38,18 @@ internal sealed partial class MainWindow
     private PanelState State => new(teleportEnabled, mode, settings, settingsError ?? status, vr is not null, dragSettings,
         displayedOffset, turnSettings, new CustomEditorState(recording, editorDrag, lockDragHeight, activePattern?.Points.Length ?? customPoints.Count,
             activePattern?.IntervalMs ?? SavedPattern.DefaultIntervalMs, naming ? EditingName : activePattern?.Name ?? draftName,
-            naming, confirmDelete, patternPage, patternNames, selectedPattern, activePattern?.Repeat ?? true, activePattern?.RandomOrder ?? false, saveRotation, headsetPose, saveHeight, activePattern, editPoint < 0 ? -1 : pointScroll.Pixels, editorDrag3D), settingsOpen, showCoordinates, autoLaunch, closeToTray, minimizeToTray, startMinimized, sweepSettings, rotationDriver.Ready, rotationDriver.Registered, rotationDriver.InstallMessage ?? rotationDriver.StateNote, rotationDriver.Busy, mode == TeleportMode.Fly ? flightResistance : RegularDragSettings ? spaceDragResistance : glideResistance, turnDragSteps, turnStrength, spinResistance, RegularDragSettings ? spaceDragFloorBounce : floorBounce, RegularDragSettings ? spaceDragFloorOffsetCm : floorOffsetCm, resistanceLocked, mode == TeleportMode.Fly ? flightGravity : RegularDragSettings ? spaceDragGravity : gravity3D, spaceDragLockHeight, RegularDragSettings ? spaceDragCeilingBounce : ceilingBounce, ceilingCm, displayedRotation, connectionStatus, spaceDragRotate, walls.Count, placingWalls, keepSpaceDragActive, showDragGrids, AppClock.Ms < desktopBindingsNoticeUntil, rotationPivot, showPlaySpaceCenter, playSpaceCenterColor, centerColorPickerOpen, playSpaceCenterTransparency, playSpaceCenterSize, scalePlaySpaceCenterWithDistance, flySpeed, flyDirection, flyTopSpeed, flyAcceleration, flyRotationSmoothing,
+            naming, confirmDelete, patternPage, patternNames, selectedPattern, activePattern?.Repeat ?? true, activePattern?.RandomOrder ?? false, saveRotation, headsetPose, saveHeight, activePattern, editPoint < 0 ? -1 : pointScroll.Pixels, editorDrag3D), settingsOpen, showCoordinates, autoLaunch, closeToTray, minimizeToTray, startMinimized, sweepSettings, rotationDriver.Ready, rotationDriver.Registered, rotationDriver.InstallMessage ?? rotationDriver.StateNote, rotationDriver.Busy, mode == TeleportMode.Flight ? flightResistance : RegularDragSettings ? spaceDragResistance : glideResistance, turnDragSteps, turnStrength, spinResistance, RegularDragSettings ? spaceDragFloorBounce : floorBounce, RegularDragSettings ? spaceDragFloorOffsetCm : floorOffsetCm, resistanceLocked, mode == TeleportMode.Flight ? flightGravity : RegularDragSettings ? spaceDragGravity : gravity3D, spaceDragLockHeight, RegularDragSettings ? spaceDragCeilingBounce : ceilingBounce, ceilingCm, displayedRotation, connectionStatus, spaceDragRotate, walls.Count, placingWalls, keepSpaceDragActive, showDragGrids, AppClock.Ms < desktopBindingsNoticeUntil, rotationPivot, showPlaySpaceCenter, playSpaceCenterColor, centerColorPickerOpen, playSpaceCenterTransparency, playSpaceCenterSize, scalePlaySpaceCenterWithDistance, flySpeed, flyDirection, flyTopSpeed, flyAcceleration, flyRotationSmoothing,
             flyPitchOffset, flyYawOffset, flightDirectionLineCm, directFlight, idleBobbing, bobbingIntensity, vr?.BindingLabels ?? default, BrakeStrengthForMode, flight3D, wristMenuHand, wristMenuSizePercent, wristSettingsOpen, wristMenuTransparency, wristMenuHideAngle, wristMenuPointedTransparency, wristSlots, flyBoostSpeed, wristColumns, wristLayoutOpen, vr is null ? null : trackerNames, wristRows, WristPatternList, wristScroll.Pixels, wristOutlineAlways, wristButtonBackground,
             debugPageOpen, debugLogging, debugStatus, debugExporting, wristResetConfirm, discardPrompt, WristEditorOpen ? wristDrag : null,
             GimmicksViewOpen, australianMode, ceilingCm, australianGravity, australianFlipMs, australianGravityDelayMs, australianInvertLeftRight, stickAxes, gimmickIndex, infoOpen, infoTopic,
             spidermanMode, spidermanFlipMs, spidermanGravityDelayMs, spidermanWalls.Count, placingSpidermanWalls, spidermanWallWalk, spidermanWalkSpeed, spidermanLockSticks, spidermanCeilingOff ? 0 : ceilingCm, bobbingTimeTenths,
             directWalkMode, directWalkSpeed, directWalkTurnMultiplier, directWalkLockSticks, InfoScrollOpen ? infoScroll.Pixels : 0, RegularDragSettings ? spaceDragFloorOffsetAuto : floorOffsetAuto, accentColor2, accentColorPick2, animatePatterns,
-            hexTyping && settingsOpen && centerColorPickerOpen ? hexText : null, patternSpeedPercent, wristShowTime, wristShowCoordinates, EditingWalls, walls.Count > 0 && GimmickSettling);
+            hexTyping && settingsOpen && centerColorPickerOpen ? hexText : null, patternSpeedPercent, wristShowTime, wristShowCoordinates, EditingWalls, walls.Count > 0 && GimmickSettling,
+            smoothResetOnController, smoothResetSpeed, smoothResetAcceleration, smoothResetSmoothness, smoothResetMaxSeconds,
+            snapRollPivot, snapRollInstant, snapRollMs, snapRollDirection, snapRollDelayMs, snapRollAbsolute, snapRollOffsetCm,
+            resetOffsetCm[0], resetOffsetCm[1], resetOffsetCm[2], resetOffsetCm[3], resetOffsetSlot,
+            rubberBandSpringiness, rubberBandStrength, rubberBandResistance, rubberBandGravity, rubberBandFloor, rubberBandDragSteps, rubberBandAcceleration, rubberBand3D, rubberBandReturnRotation, rubberBandTurnResistance,
+            resetOffsetAdvanced, resetOffsetEdit, ResetOffsetEditValues, resetOffsetFromHeadset);
 
     private string EditingName
     {
@@ -89,7 +94,7 @@ internal sealed partial class MainWindow
         Enabled = teleportEnabled,
         Circle = settings,
         Sweep = sweepSettings,
-        Gravity3D = gravity3D,
+        SpaceDrag3DGravity = gravity3D,
         SpaceDragResistance = spaceDragResistance,
         SpaceDragGravity = spaceDragGravity,
         FlightGravity = flightGravity,
@@ -97,22 +102,22 @@ internal sealed partial class MainWindow
             SpaceDragBrakeStrength = spaceDragBrakeStrength,
             SpaceDrag3DBrakeStrength = spaceDrag3DBrakeStrength,
             IdleBobbing = idleBobbing, BobbingIntensity = bobbingIntensity, BobbingTimeTenths = bobbingTimeTenths,
-            FlyBoostSpeed = flyBoostSpeed, DirectFlight = directFlight, Flight3D = flight3D, FlyPitchOffset = flyPitchOffset, FlyYawOffset = flyYawOffset, FlightDirectionLineCm = flightDirectionLineCm,
-            FlySpeed = flySpeed, FlyTopSpeed = flyTopSpeed, FlyAcceleration = flyAcceleration, FlyRotationSmoothing = flyRotationSmoothing, FlyDirection = flyDirection, EditorDrag = editorDrag, EditorDrag3D = editorDrag3D,
+            FlightBoostSpeed = flyBoostSpeed, DirectFlight = directFlight, Flight3D = flight3D, FlightPitchOffset = flyPitchOffset, FlightYawOffset = flyYawOffset, FlightDirectionLineCm = flightDirectionLineCm,
+            FlightSpeed = flySpeed, FlightTopSpeed = flyTopSpeed, FlightAcceleration = flyAcceleration, FlightRotationSmoothing = flyRotationSmoothing, FlightDirection = flyDirection, CustomPatternDrag = editorDrag, CustomPatternDrag3D = editorDrag3D,
         KeepSpaceDragActive = keepSpaceDragActive,
         SpaceDragRotate = spaceDragRotate,
         RotationPivot = rotationPivot,
         SpaceDragLockHeight = spaceDragLockHeight,
-        CeilingBounce = ceilingBounce,
+        SpaceDrag3DCeilingBounce = ceilingBounce,
         SharedCeilingCm = ceilingCm,
         SpidermanCeilingOff = spidermanCeilingOff,
         Walls = WallsForSave(),
-        TurnStrength = turnStrength,
-        TurnDragSteps = turnDragSteps,
-        ResistanceLocked = resistanceLocked,
-        FloorOffsetCm = floorOffsetCm,
-        FloorOffsetAuto = floorOffsetAuto,
-        FloorBounce = floorBounce,
+        SpaceDrag3DAcceleration = turnStrength,
+        SpaceDrag3DDragSteps = turnDragSteps,
+        SpaceDrag3DResistanceLocked = resistanceLocked,
+        SpaceDrag3DFloorOffsetCm = floorOffsetCm,
+        SpaceDrag3DFloorOffsetAuto = floorOffsetAuto,
+        SpaceDrag3DFloorBounce = floorBounce,
         SpaceDragFloorBounce = spaceDragFloorBounce,
         SpaceDragFloorOffsetCm = spaceDragFloorOffsetCm,
         SpaceDragFloorOffsetAuto = spaceDragFloorOffsetAuto,
@@ -130,24 +135,58 @@ internal sealed partial class MainWindow
         DirectWalkSpeed = directWalkSpeed,
         DirectWalkTurnMultiplier = directWalkTurnMultiplier,
         DirectWalkLockSticks = directWalkLockSticks,
-        SpinResistance = spinResistance,
-        GlideResistance = glideResistance,
-        Drag = dragSettings,
-        Turn = turnSettings,
+        SnapRollPivot = snapRollPivot,
+        SnapRollInstant = snapRollInstant,
+        SnapRollAbsolute = snapRollAbsolute,
+        SnapRollOffsetCm = snapRollOffsetCm,
+        SnapRollDirection = snapRollDirection,
+        SnapRollMs = snapRollMs,
+        SnapRollDelayMs = snapRollDelayMs,
+        ResetOffset1Cm = resetOffsetCm[0],
+        ResetOffset2Cm = resetOffsetCm[1],
+        ResetOffset3Cm = resetOffsetCm[2],
+        ResetOffset4Cm = resetOffsetCm[3],
+        ResetOffsetSlot = resetOffsetSlot,
+        ResetOffsetAdvanced = resetOffsetAdvanced,
+        ResetOffsetFromHeadset = resetOffsetFromHeadset,
+        ResetOffsetXCm = SlotInts.Of(resetOffsetXCm),
+        ResetOffsetZCm = SlotInts.Of(resetOffsetZCm),
+        ResetOffsetYawDeg = SlotInts.Of(resetOffsetYawDeg),
+        ResetOffsetPitchDeg = SlotInts.Of(resetOffsetPitchDeg),
+        ResetOffsetRollDeg = SlotInts.Of(resetOffsetRollDeg),
+        RubberBandSpringiness = rubberBandSpringiness,
+        RubberBandStrength = rubberBandStrength,
+        RubberBandResistance = rubberBandResistance,
+        RubberBandTurnResistance = rubberBandTurnResistance,
+        RubberBandGravity = rubberBandGravity,
+        RubberBandFloor = rubberBandFloor,
+        RubberBandDragSteps = rubberBandDragSteps,
+        RubberBandAcceleration = rubberBandAcceleration,
+        RubberBand3D = rubberBand3D,
+        RubberBandReturnRotation = rubberBandReturnRotation,
+        SmoothResetOnController = smoothResetOnController,
+        SmoothResetSpeed = smoothResetSpeed,
+        SmoothResetAcceleration = smoothResetAcceleration,
+        SmoothResetSmoothness = smoothResetSmoothness,
+        SmoothResetMaxSeconds = smoothResetMaxSeconds,
+        SpaceDrag3DTurnResistance = spinResistance,
+        SpaceDrag3DResistance = glideResistance,
+        SpaceDrag = dragSettings,
+        SpaceTurn = turnSettings,
         StartMinimized = startMinimized,
         WindowPosition = windowPosition,
         CloseToTray = closeToTray,
         MinimizeToTray = minimizeToTray,
         ShowCoordinates = showCoordinates,
             ShowPlaySpaceCenter = showPlaySpaceCenter,
-            PlaySpaceCenterColor = playSpaceCenterColor,
+            AccentColor1 = playSpaceCenterColor,
             AccentColor2 = accentColor2,
             PlaySpaceCenterTransparency = playSpaceCenterTransparency,
             PlaySpaceCenterSize = playSpaceCenterSize,
             ScalePlaySpaceCenterWithDistance = scalePlaySpaceCenterWithDistance,
             BobInDriver = bobInDriver,
             AnimatePatterns = animatePatterns,            PatternSpeedPercent = patternSpeedPercent,
-        LockDragHeight = lockDragHeight,
+        CustomPatternLockHeight = lockDragHeight,
         WristMenu = wristMenuHand,
         WristMenuSizePercent = wristMenuSizePercent,
         WristMenuTransparency = wristMenuTransparency,
@@ -162,9 +201,36 @@ internal sealed partial class MainWindow
         WristMenuSlots = wristSlots,
         WristMenuLeftPose = PoseArray(wristLeftPose, ref leftPoseArray),
         WristMenuRightPose = PoseArray(wristRightPose, ref rightPoseArray),
-        SaveRotation = saveRotation,
-        SaveHeight = saveHeight,
+        CustomPatternSaveRotation = saveRotation,
+        CustomPatternSaveHeight = saveHeight,
     };
+
+    /// <summary>
+    /// Loads settings.json at the start. A file with old names (see <see cref="SettingsMigration"/>) is copied to settings.json.old-yyyyMMdd-HHmmss first
+    /// (a failed copy is only logged) and saved again with today's names about a second later (a read-only file is neither copied nor saved); a file that cannot be read starts from the defaults.
+    /// </summary>
+    internal void LoadSettingsAtStart(SettingsFile file)
+    {
+        try
+        {
+            var (saved, wasOld) = file.LoadChecked();
+            bool readOnly = wasOld && file.IsReadOnly;
+            string? copy = wasOld && !readOnly ? file.BackUpOldFile() : null;
+            ApplySaved(saved);
+            if (!wasOld) return;
+            if (readOnly)
+            {
+                DebugLog.Write("Settings", "An old settings file is read-only. It is converted in memory and not copied or saved");
+                return;
+            }
+            DebugLog.Write("Settings", copy is null ? "Converted an old settings file to the new names. The copy of the old file failed" : $"Converted an old settings file to the new names. The old file was copied to {copy}");
+            saveSettingsAt = AppClock.Ms + 1000;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            StartFromFailedLoad(file, exception);
+        }
+    }
 
     /// <summary>The start when settings.json could not be read: the fresh-install values (mode, colours, window position), then the failure handler. The order matters: ApplySaved resets driverSetupAttempted and the handler sets it.</summary>
     internal void StartFromFailedLoad(SettingsFile file, Exception exception)

@@ -32,7 +32,7 @@ internal static partial class Program
         private readonly List<(double At, bool Head)> upcoming = [];
         private double nextInterval = -1;
 
-        public FlightStandIn(int size = 528, int flightVersion = 2)
+        public FlightStandIn(int size = 528, int flightVersion = 2, int turnVersion = 0, int bandVersion = 0)
         {
             this.size = size;
             string channel = @"Local\OVRSpaceControl.Poses.test" + Guid.NewGuid().ToString("N");
@@ -43,6 +43,8 @@ internal static partial class Program
             if (size >= 528) View.Write(524, Environment.TickCount);
             View.Write(376, 2);
             if (size >= 424) View.Write(420, flightVersion);
+            if (size >= 748) View.Write(704, turnVersion);
+            if (size >= 840) View.Write(760, bandVersion);
             Driver = new RotationDriver(channel);
             Driver.Poll();
             flight = Driver.SupportsFlight;
@@ -343,8 +345,8 @@ internal static partial class Program
 
     private static readonly (TeleportMode Mode, string Name)[] BobPaths =
     [
-        (TeleportMode.SpaceDrag, "Space Drag idle"), (TeleportMode.Normal, "Teleport (Normal) idle"), (TeleportMode.Circle, "Teleport (Circle) idle"),
-        (TeleportMode.Sweep, "Teleport (Sweep) idle"), (TeleportMode.Normal, "Keep Space Drag active idle"), (TeleportMode.Fly, "Flight idle"), (TeleportMode.Fly, "Flight idle after a glide")
+        (TeleportMode.SpaceDrag, "Space Drag idle"), (TeleportMode.Teleport, "Teleport (Normal) idle"), (TeleportMode.Circle, "Teleport (Circle) idle"),
+        (TeleportMode.Sweep, "Teleport (Sweep) idle"), (TeleportMode.Teleport, "Keep Space Drag active idle"), (TeleportMode.Flight, "Flight idle"), (TeleportMode.Flight, "Flight idle after a glide")
     ];
 
     private static Action BobPathStep(BobRig rig, string name) => name switch
@@ -412,7 +414,7 @@ internal static partial class Program
             ("Action pressed", rig => () => { rig.Window.DragPosesForTest = (_, _) => new TrackedPose { Matrix = Matrix34.FromBasis(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new Vector3(.2f, 1.1f, -.4f)), TrackingResult = 200, Valid = 1, Connected = 1 }; rig.Window.DragStepForTest(1, false); }),
             ("dashboard open (CancelAction)", rig => () => rig.Window.CancelActionForTest()),
             ("Idle Bobbing off", rig => () => { rig.Window.Act(DashboardAction.IdleHoverBobbing); rig.Window.DragStepForTest(0, false); }),
-            ("mode switch", rig => () => rig.Window.SelectMode(TeleportMode.Normal)),
+            ("mode switch", rig => () => rig.Window.SelectMode(TeleportMode.Teleport)),
             ("no idle step this tick (placing walls, a pattern running)", rig => () => { }),
         };
         foreach (var (name, stop) in stops)
@@ -442,7 +444,7 @@ internal static partial class Program
             Check(continued, $"Bob stop ({name}): the phase is kept ({phase:0.000} -> {phaseAtResume:0.000}) and the next run starts on its first wanted tick");
         }
         // Paused (the Enable button off): UpdateInput returns before any idle step, so the bob stops with the press of the button and stays stopped.
-        using (var paused = new BobRig(TeleportMode.Normal))
+        using (var paused = new BobRig(TeleportMode.Teleport))
         {
             for (int i = 0; i < 120; i++) paused.Tick(() => paused.Window.UpdateInputForTest(paused.Now));
             bool was = paused.Window.BobStateForTest.Owns;
@@ -463,7 +465,7 @@ internal static partial class Program
             Check(was && !rig.Window.BobStateForTest.Owns && rig.Driver.Velocity == Vector3.Zero && !rig.Window.BobServoForTest.Started, $"Bob owner ({name}): the bob lets go of the flight block and the servo starts clean");
         }
         // A real flight takes the flight block without a write of the bob's own: the bob lets go (stop: false) and the flight's single write stays.
-        using (var flying = new BobRig(TeleportMode.Fly))
+        using (var flying = new BobRig(TeleportMode.Flight))
         {
             var idle = BobPathStep(flying, "Flight idle");
             for (int i = 0; i < 120; i++) flying.Tick(idle);
@@ -477,8 +479,8 @@ internal static partial class Program
     // (e) The release glide of a fast flight keeps its block; the bob starts only after the glide ended in the driver.
     private static void BobGlideChecks()
     {
-        using var rig = new BobRig(TeleportMode.Fly);
-        using var reference = new BobRig(TeleportMode.Fly, bobInDriver: false);
+        using var rig = new BobRig(TeleportMode.Flight);
+        using var reference = new BobRig(TeleportMode.Flight, bobInDriver: false);
         foreach (var r in new[] { rig, reference }) r.Window.SetGlideForTest(true, false, new Vector3(0, 0, -20));
         var path = BobPathStep(rig, "Flight idle");
         var referencePath = BobPathStep(reference, "Flight idle");
@@ -520,7 +522,7 @@ internal static partial class Program
             ("driver not ready", 528, 2, TeleportMode.SpaceDrag, rig => rig.Window.AssumeDriverReady(false)),
             ("command is a glide with gravity (negative)", 528, 2, TeleportMode.SpaceDrag, rig => { rig.Driver.View.Write(48, 100); rig.Driver.View.Write(4, -101); }),
             ("command is a hold (16 or more)", 528, 2, TeleportMode.SpaceDrag, rig => rig.Driver.View.Write(4, 18)),
-            ("3D Space Drag", 528, 2, TeleportMode.ControllerTurn, _ => { }),
+            ("3D Space Drag", 528, 2, TeleportMode.SpaceDrag3D, _ => { }),
             ("a gimmick on", 528, 2, TeleportMode.SpaceDrag, rig => rig.Window.Act(DashboardAction.GimmickToggle)),
             ("a flip set", 528, 2, TeleportMode.SpaceDrag, rig => rig.Space.SetFlip(new SpaceFlip(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI)))),
             ("the setting off", 528, 2, TeleportMode.SpaceDrag, rig => rig.Window.SetBobInDriverForTest(false)),
@@ -549,7 +551,7 @@ internal static partial class Program
             Check(Vector3.Distance(mine, theirs) < 1e-5f, $"Bob fallback ({name}): the same height as before (off by {Vector3.Distance(mine, theirs) * 1000:0.000} mm)");
         }
         // Every caller without a driver path (3D Space Drag's app-gravity fallback in UpdateDrag among them) takes today's path even on a good driver.
-        using (var turn = new BobRig(TeleportMode.ControllerTurn))
+        using (var turn = new BobRig(TeleportMode.SpaceDrag3D))
         {
             int sequenceBefore = turn.Driver.FlightSequence, turnWrites = 0;
             for (int i = 0; i < 100; i++) turnWrites += turn.Tick(() => turn.Window.IdleBobForTest(BobPath.None, turn.Now));
@@ -738,10 +740,10 @@ internal static partial class Program
             var file = new SettingsFile(path);
             File.WriteAllText(path, "{\"Mode\":\"Fly\"}");
             var old = file.Load();
-            file.Save(new AppSettings { Mode = TeleportMode.Fly, BobInDriver = false });
+            file.Save(new AppSettings { Mode = TeleportMode.Flight, BobInDriver = false });
             string written = File.ReadAllText(path);
             var off = file.Load();
-            file.Save(new AppSettings { Mode = TeleportMode.Fly });
+            file.Save(new AppSettings { Mode = TeleportMode.Flight });
             var on = file.Load();
             using var window = new MainWindow(connectOnShow: false);
             bool windowDefault = window.SettingsNow.BobInDriver;

@@ -7,9 +7,9 @@ internal sealed partial class DashboardPanel
     /// <summary>The controls of the shown mode page (also the Teleport, Circle and Sweep pages) in drawing order (the main switch first, so its glow lies under the rest).</summary>
     internal static List<PanelRow> ModeRows(PanelState state) => state.Mode switch
     {
-        TeleportMode.ControllerTurn => Drag3DRows(state),
-        TeleportMode.Fly => FlightRows(state),
-        TeleportMode.Normal or TeleportMode.Circle or TeleportMode.Sweep => TeleportRows(state),
+        TeleportMode.SpaceDrag3D => Drag3DRows(state),
+        TeleportMode.Flight => FlightRows(state),
+        TeleportMode.Teleport or TeleportMode.Circle or TeleportMode.Sweep => TeleportRows(state),
         _ => SpaceDragRows(state)
     };
 
@@ -33,14 +33,14 @@ internal sealed partial class DashboardPanel
         var rotation = new PanelRow(RowKind.Stepper, Move(3), "Rotation resistance", $"{state.SpinResistance}%", DashboardAction.SpinDown, DashboardAction.SpinUp, LabelReserve: 40);
         var rows = new List<PanelRow>(MotionPageTopRows(state, "3D Space Drag"))
         {
-            new(RowKind.Stepper, Move(0), "Drag multiplier", $"{state.TurnDragSteps * .25m:0.##}x", DashboardAction.TurnDragDown, DashboardAction.TurnDragUp),
-            new(RowKind.Stepper, Move(1), "Acceleration strength", $"{state.TurnStrength:0.##}x", DashboardAction.TurnStrengthDown, DashboardAction.TurnStrengthUp),
-            new(RowKind.Stepper, Move(2), "Movement resistance", $"{state.Resistance}%", DashboardAction.ResistanceDown, DashboardAction.ResistanceUp, LabelReserve: 40),
+            new(RowKind.Stepper, Move(0), "Drag multiplier", QuarterStepsText(state.TurnDragSteps), DashboardAction.TurnDragDown, DashboardAction.TurnDragUp),
+            new(RowKind.Stepper, Move(1), "Acceleration strength", MultiplierText(state.TurnStrength), DashboardAction.TurnStrengthDown, DashboardAction.TurnStrengthUp),
+            new(RowKind.Stepper, Move(2), "Movement resistance", PercentText(state.Resistance), DashboardAction.ResistanceDown, DashboardAction.ResistanceUp, LabelReserve: 40),
             rotation,
             // The lock: 44 px circle 8 px left of the pills, centred on the gap between the Movement and Rotation resistance rows (it links the two), hit area 50 x 50.
             new(RowKind.IconButton, new(rotation.Pill.X - 55, rotation.Tile.Y - (RowStep - RowHeight) / 2 - 25, 50, 50), "", "", DashboardAction.ResistanceLock, On: state.ResistanceLocked,
                 Icon: state.ResistanceLocked ? GlassIcon.Lock : GlassIcon.LockOpen),
-            new(RowKind.Stepper, Move(4), "Gravity", $"{state.Gravity}%", DashboardAction.GravityDown, DashboardAction.GravityUp),
+            new(RowKind.Stepper, Move(4), "Gravity", PercentText(state.Gravity), DashboardAction.GravityDown, DashboardAction.GravityUp),
             new(RowKind.Stepper, Move(5), "Air brake strength", $"{state.BrakeStrength}%", DashboardAction.BrakeStrengthDown, DashboardAction.BrakeStrengthUp),
             new(RowKind.Stepper, Room(0), "Floor offset (cm)", FloorOffsetText(state), DashboardAction.FloorOffsetDown, DashboardAction.FloorOffsetUp),
             new(RowKind.Stepper, Room(1), "Ceiling height (cm)", CeilingText(state), DashboardAction.CeilingDown, DashboardAction.CeilingUp),
@@ -84,8 +84,8 @@ internal sealed partial class DashboardPanel
     /// <summary>The instruction sentence of a mode page (the words of the old two-line texts; they are wrapped to the width left of slots A and B).</summary>
     private static string ModeInstructions(PanelState state) => state.Mode switch
     {
-        TeleportMode.ControllerTurn => "Hold Action to move and turn your play space. Release Action to let go.",
-        TeleportMode.Fly => state.Flight3D
+        TeleportMode.SpaceDrag3D => "Hold Action to move and turn your play space. Release Action to let go.",
+        TeleportMode.Flight => state.Flight3D
             ? state.DirectFlight ? "Rotate the Action controller to turn in 3D." : "Tilt the Action controller to keep turning. Return it to its starting angle to fly straight."
             : state.DirectFlight ? "Hold Action to fly where you point. Release to let go."
             : "Hold Action. Tilt left or right to keep turning; return to the starting angle to fly straight. Aim up or down to climb or dive.",
@@ -111,7 +111,7 @@ internal sealed partial class DashboardPanel
     private static void DrawModePage(Graphics g, PanelState state)
     {
         if (state.Mode == TeleportMode.SpaceDrag) { DrawSpaceDragPage(g, state); return; }
-        bool fly = state.Mode == TeleportMode.Fly;
+        bool fly = state.Mode == TeleportMode.Flight;
         var rows = ModeRows(state);
         DrawRow(g, rows[0]);
         // The lines stay left of slots A and B (x up to 548).

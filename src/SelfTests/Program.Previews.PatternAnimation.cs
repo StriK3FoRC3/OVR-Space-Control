@@ -9,7 +9,7 @@ internal static partial class Program
     {
         long[] seconds = [0, 5, 10, 15, 20];
         const int pad = 12, labelHeight = 26, rowTile = 58, card = 84;
-        var wristGrid = WristLayout.Create(["SpaceDrag", "Fly", "Normal", "Circle", "toggle:Walls", "toggle:Boundaries", null, null], 4, 2, null);
+        var wristGrid = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "Circle", "toggle:Walls", "toggle:Boundaries", null, null], 4, 2, null);
         int flySlot = 1;
         var button = Rectangle.Inflate(wristGrid.Bounds(flySlot), WristMenu.OutlinePad, WristMenu.OutlinePad);
         int columnWidth = 480 + pad, rowsHeight = labelHeight + rowTile + pad + card + pad + button.Height + pad;
@@ -29,7 +29,7 @@ internal static partial class Program
                 g.DrawString($"{seconds[i]} s", labelFont, Brushes.White, x, 3);
                 DashboardPanel.SwitchTile(g, new Rectangle(x, labelHeight, 480, rowTile), "Show boundaries", true);
                 DashboardPanel.MainSwitchCard(g, new Rectangle(x, labelHeight + rowTile + pad, 480, card), "Space Drag", true);
-                var wrist = WristMenu.Render(TeleportMode.Fly, wristGrid, null, true, default, drawBackground: false);
+                var wrist = WristMenu.Render(TeleportMode.Flight, wristGrid, null, true, default, drawBackground: false);
                 using var wristPicture = new Bitmap(wristGrid.UploadSize.Width, wristGrid.UploadSize.Height, PixelFormat.Format32bppArgb);
                 for (int p = 0; p < wrist.Length; p += 4) (wrist[p], wrist[p + 2]) = (wrist[p + 2], wrist[p]);
                 var data = wristPicture.LockBits(new Rectangle(Point.Empty, wristPicture.Size), ImageLockMode.WriteOnly, wristPicture.PixelFormat);

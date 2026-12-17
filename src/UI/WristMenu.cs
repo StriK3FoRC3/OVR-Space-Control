@@ -6,17 +6,19 @@ internal enum WristMenuHand { Off, Left, Right }
 
 /// <summary>
 /// Optional wrist menu items that switch one option on or off for every mode that has it. Saved layouts store the names: append new values at the end, never rename or reorder.
-/// NextWall is a button, not a gimmick: it turns Spiderman mode to its next wall and is only available while that mode is on.
+/// NextWall is a button, not a gimmick: it turns Spiderman mode to its next wall and is only available while that mode is on. The four Roll values are Snap Roll's buttons: they work in every mode with no gimmick on, and are never on.
+/// RubberBand is the Rubber Band gimmick's button (a Gimmicks.All entry, in the catalog right after Spiderman, before Direct walk, not in the default menu). ResetOffset is the Offset button: it cycles the picked Reset Offset slot, is on while one is picked and is greyed with the flip gimmicks.
 /// </summary>
-internal enum WristToggle { IdleBobbing, FloorBounce, CeilingBounce, Walls, Boundaries, Australian, Spiderman, NextWall, DirectWalk, Upright }
+internal enum WristToggle { IdleBobbing, FloorBounce, CeilingBounce, Walls, Boundaries, Australian, Spiderman, NextWall, DirectWalk, Upright, SmoothReset, RollForward45, RollBack45, RollForward90, RollBack90, RubberBand, ResetOffset }
 
-/// <summary>What the toggle buttons show: one bit per <see cref="WristToggle"/> that is on, the label of the walls button, and one bit per toggle that is unavailable (greyed, never outlined) while a gimmick is on.</summary>
-internal readonly record struct WristToggleState(int OnMask, string? WallsLabel, int UnavailableMask = 0)
+/// <summary>What the toggle buttons show: one bit per <see cref="WristToggle"/> that is on, the label of the walls button, one bit per toggle that is unavailable (greyed, never outlined) while a gimmick is on, and the label of the Offset button ("Offset" or "Offset N").</summary>
+internal readonly record struct WristToggleState(int OnMask, string? WallsLabel, int UnavailableMask = 0, string? OffsetLabel = null)
 {
     public static int Bit(WristToggle toggle) => 1 << (int)toggle;
     public bool IsOn(WristToggle toggle) => (OnMask & Bit(toggle)) != 0 && !IsUnavailable(toggle);
     public bool IsUnavailable(WristToggle toggle) => (UnavailableMask & Bit(toggle)) != 0;
-    public string LabelFor(WristEntry entry) => entry.Toggle == WristToggle.Walls && WallsLabel is not null ? WallsLabel : entry.Label;
+    public string LabelFor(WristEntry entry) => entry.Toggle == WristToggle.ResetOffset && OffsetLabel is not null ? OffsetLabel
+        : entry.Toggle == WristToggle.Walls && WallsLabel is not null ? WallsLabel : entry.Label;
 }
 
 /// <summary>
@@ -104,9 +106,9 @@ internal static partial class WristMenu
     internal static readonly (string Label, string Name, TeleportMode Mode, DashboardAction Action)[] Items =
     [
         ("Space Drag", "Space Drag", TeleportMode.SpaceDrag, DashboardAction.SpaceDrag),
-        ("3D Space Drag", "3D Space Drag", TeleportMode.ControllerTurn, DashboardAction.ControllerTurn),
-        ("Flight", "Flight Mode", TeleportMode.Fly, DashboardAction.Fly),
-        ("Teleport", "Single Teleport", TeleportMode.Normal, DashboardAction.Normal),
+        ("3D Space Drag", "3D Space Drag", TeleportMode.SpaceDrag3D, DashboardAction.ControllerTurn),
+        ("Flight", "Flight Mode", TeleportMode.Flight, DashboardAction.Fly),
+        ("Teleport", "Single Teleport", TeleportMode.Teleport, DashboardAction.Normal),
         ("Circle", "Circle Teleport", TeleportMode.Circle, DashboardAction.Circle),
         ("Sweep", "Sweep Teleport", TeleportMode.Sweep, DashboardAction.Sweep)
     ];
@@ -122,7 +124,13 @@ internal static partial class WristMenu
         // Every gimmick of the registry (Australian's key is unchanged), so a new gimmick lands in the editor list by itself.
         .. Gimmicks.All.Select(gimmick => (gimmick.Toggle, gimmick.WristLabel, gimmick.WristLabel)),
         (WristToggle.NextWall, "Next wall", "Next wall"),
-        (WristToggle.Upright, "Upright", "Upright")
+        (WristToggle.Upright, "Upright", "Upright"),
+        (WristToggle.SmoothReset, "Smooth reset", "Smooth reset"),
+        (WristToggle.ResetOffset, "Offset", "Reset offset"),
+        (WristToggle.RollForward45, "+45°", "Roll +45°"),
+        (WristToggle.RollBack45, "−45°", "Roll −45°"),
+        (WristToggle.RollForward90, "+90°", "Roll +90°"),
+        (WristToggle.RollBack90, "−90°", "Roll −90°")
     ];
 
     public static int Count => Items.Length;
@@ -284,7 +292,7 @@ internal sealed record WristEntry(string Key, string Label, string Name, Telepor
     public static WristEntry ForToggle(int index)
     {
         var item = WristMenu.Toggles[index];
-        return new(ToggleKeyPrefix + item.Toggle, item.Label, item.Name, TeleportMode.Normal, null, item.Toggle);
+        return new(ToggleKeyPrefix + item.Toggle, item.Label, item.Name, TeleportMode.Teleport, null, item.Toggle);
     }
     public static string PatternKey(string file) => PatternPrefix + file;
 }
@@ -377,11 +385,11 @@ internal sealed class WristLayout
     }
 
     /// <summary>The default layout (3 x 3): Space Drag, 3D Space Drag, Flight on the top row, Teleport, Place walls, Idle bobbing below, then the Direct Walk, Australian and Spiderman toggles.</summary>
-    public static string?[] DefaultSlots() => Fill([TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Normal],
+    public static string?[] DefaultSlots() => Fill([TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Teleport],
         [WristToggle.Walls, WristToggle.IdleBobbing, WristToggle.DirectWalk, WristToggle.Australian, WristToggle.Spiderman]);
 
     /// <summary>Every mode (Space Drag, 3D Space Drag, Flight, Circle, Sweep, Teleport) then the Direct Walk, Australian and Spiderman toggles (3 x 3); what <see cref="All"/> shows.</summary>
-    public static string?[] EveryModeSlots() => Fill([TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Normal],
+    public static string?[] EveryModeSlots() => Fill([TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Teleport],
         [WristToggle.DirectWalk, WristToggle.Australian, WristToggle.Spiderman]);
 
     private static string?[] Fill(TeleportMode[] order, WristToggle[] toggles)

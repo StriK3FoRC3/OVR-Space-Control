@@ -21,13 +21,13 @@ internal static partial class Program
             var turn = file.Load();
             File.WriteAllText(path, "{\"Mode\":\"Normal\",\"SpaceDragHoverBobbingIntensity\":4}");
             var normal = file.Load();
-            File.WriteAllText(path, "{\"Mode\":\"Fly\",\"IdleBobbing\":false,\"BobbingIntensity\":99,\"BobbingTimeTenths\":3,\"IdleHoverBobbing\":true}");
+            File.WriteAllText(path, "{\"Mode\":\"Fly\",\"IdleBobbing\":false,\"BobbingIntensity\":1500,\"BobbingTimeTenths\":0,\"IdleHoverBobbing\":true}");
             var newer = file.Load();
             // What the app saves after loading it: the new values only (its settings never set the old ones).
             file.Save(new AppSettings { Mode = owner.Mode, IdleBobbing = owner.IdleBobbingSaved, BobbingIntensity = owner.BobbingIntensitySaved, BobbingTimeTenths = owner.BobbingTimeTenthsSaved });
             string written = File.ReadAllText(path);
             Check(owner is { IdleBobbingSaved: true, BobbingIntensitySaved: 15, BobbingTimeTenthsSaved: 60 } && turn is { IdleBobbingSaved: true, BobbingIntensitySaved: 7 } &&
-                normal is { IdleBobbingSaved: false, BobbingIntensitySaved: 4, BobbingTimeTenthsSaved: 60 } && newer is { IdleBobbingSaved: false, BobbingIntensitySaved: 20, BobbingTimeTenthsSaved: 10 } &&
+                normal is { IdleBobbingSaved: false, BobbingIntensitySaved: 4, BobbingTimeTenthsSaved: 60 } && newer is { IdleBobbingSaved: false, BobbingIntensitySaved: 1000, BobbingTimeTenthsSaved: 1 } &&
                 AppSettings.FreshDefaults is { IdleBobbingSaved: false, BobbingIntensitySaved: 10, BobbingTimeTenthsSaved: 60 } &&
                 !written.Contains("HoverBobbing") && file.Load() is { IdleBobbing: true, BobbingIntensity: 15, BobbingTimeTenths: 60 },
                 "Old per-mode bobbing settings migrate to one switch (on when any was on), the saved mode's intensity and 6.0 s; new values are clamped and the old names are never written");
@@ -42,7 +42,7 @@ internal static partial class Program
         var australianEntry = window.WristLayoutNow.Entries.First(entry => entry.Toggle == WristToggle.Australian);
         var bobbingEntry = window.WristLayoutNow.Entries.First(entry => entry.Toggle == WristToggle.IdleBobbing);
         bool notAGimmick = Gimmicks.For(WristToggle.IdleBobbing) is null && !Gimmicks.All.Any(gimmick => gimmick.Toggle == WristToggle.IdleBobbing) &&
-            Gimmicks.Pages.Length == Gimmicks.All.Length + 1 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" && Gimmicks.All[0].Toggle == WristToggle.Australian &&
+            Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" && Gimmicks.All[0].Toggle == WristToggle.Australian &&
             Gimmicks.All[1].Toggle == WristToggle.Spiderman && !window.IsGimmickOn && window.ActiveGimmick is null;
         window.ActivateWrist(bobbingEntry);
         bool onAlone = window.BobbingNow && window.WristToggles().IsOn(WristToggle.IdleBobbing) && !window.IsGimmickOn && window.ActiveGimmick is null && window.SettingsNow.IdleBobbing == true;
@@ -67,16 +67,16 @@ internal static partial class Program
         Check(notAGimmick && onAlone && pressDoesNothing && australianKeeps && australianOff && australianOn && spiderman && spidermanStill && !window.IsGimmickOn,
             "Idle Bobbing is not an exclusive gimmick: it is on or off with every mode and with Australian or Spiderman mode (Keep active off), never greyed, and turns no gimmick on or off");
 
-        // The Idle Bobbing page (third in the list): its button, then both steppers (grey while off), clamping and the triple-press reset.
+        // The Idle Bobbing page (fifth in the list): its button, then both steppers (never grey, also while off), clamping and the triple-press reset.
         using var page = new MainWindow(connectOnShow: false);
-        page.SelectMode(TeleportMode.Fly);
+        page.SelectMode(TeleportMode.Flight);
         page.Act(DashboardAction.Gimmicks);
         page.Act(DashboardAction.GimmickItem + Gimmicks.BobbingPage);
         var off = page.PanelStateNow;
-        bool pageOpen = off is { GimmicksOpen: true, Gimmick: 3, IdleHoverBobbing: false, HoverBobbingIntensity: 10, BobbingTimeTenths: 60, Mode: TeleportMode.Fly };
+        bool pageOpen = off is { GimmicksOpen: true, Gimmick: 4, IdleHoverBobbing: false, HoverBobbingIntensity: 10, BobbingTimeTenths: 60, Mode: TeleportMode.Flight };
         bool buttonHits = ClickCentreGives(off, DashboardAction.IdleHoverBobbing);
-        bool greyed = !HasTarget(off, DashboardAction.HoverIntensityDown) && !HasTarget(off, DashboardAction.HoverIntensityUp) && !HasTarget(off, DashboardAction.BobbingTimeDown) && !HasTarget(off, DashboardAction.BobbingTimeUp) &&
-            !page.RepeatAllowedNow(DashboardAction.HoverIntensityUp) && !page.RepeatAllowedNow(DashboardAction.BobbingTimeUp);
+        bool notGreyedOff = HasTarget(off, DashboardAction.HoverIntensityDown) && HasTarget(off, DashboardAction.HoverIntensityUp) && HasTarget(off, DashboardAction.BobbingTimeDown) && HasTarget(off, DashboardAction.BobbingTimeUp) &&
+            page.RepeatAllowedNow(DashboardAction.HoverIntensityUp) && page.RepeatAllowedNow(DashboardAction.BobbingTimeUp);
         page.Act(DashboardAction.IdleHoverBobbing);
         var on = page.PanelStateNow;
         bool stepperHits = ClickCentreGives(on, DashboardAction.HoverIntensityDown) && ClickCentreGives(on, DashboardAction.HoverIntensityUp) &&
@@ -86,26 +86,26 @@ internal static partial class Program
         page.Act(DashboardAction.BobbingTimeUp);
         bool stepped = page.PanelStateNow is { HoverBobbingIntensity: 11, BobbingTimeTenths: 61 } && page.SettingsNow is { BobbingIntensity: 11, BobbingTimeTenths: 61 };
         for (int i = 0; i < 40; i++) { page.Act(DashboardAction.HoverIntensityUp); page.Act(DashboardAction.BobbingTimeUp); }
-        bool top = page.PanelStateNow is { HoverBobbingIntensity: 20, BobbingTimeTenths: 101 };
+        bool top = page.PanelStateNow is { HoverBobbingIntensity: 250, BobbingTimeTenths: 110 };
         for (int i = 0; i < 300; i++) page.Act(DashboardAction.BobbingTimeUp);
-        bool timeTop = page.PanelStateNow.BobbingTimeTenths == 200;
+        bool timeTop = page.PanelStateNow.BobbingTimeTenths == 1000;
         for (int i = 0; i < 300; i++) { page.Act(DashboardAction.HoverIntensityDown); page.Act(DashboardAction.BobbingTimeDown); }
-        bool bottom = page.PanelStateNow is { HoverBobbingIntensity: 1, BobbingTimeTenths: 10 };
+        bool bottom = page.PanelStateNow is { HoverBobbingIntensity: 1, BobbingTimeTenths: 1 };
         page.ResetStepper(DashboardAction.HoverIntensityDown);
         page.ResetStepper(DashboardAction.BobbingTimeDown);
         bool reset = page.PanelStateNow is { HoverBobbingIntensity: 10, BobbingTimeTenths: 60 };
         // The value areas answer a triple press, and with Keep active on this page still takes the selected mode's input (not Space Drag's stand-in).
         bool values = DashboardPanel.StepperValueAt(GimmickValuePoint(on, DashboardAction.HoverIntensityDown), on) == DashboardAction.HoverIntensityDown && DashboardPanel.StepperValueAt(GimmickValuePoint(on, DashboardAction.BobbingTimeDown), on) == DashboardAction.BobbingTimeDown;
         page.Act(DashboardAction.KeepDragActive);
-        bool selectedMode = page.PanelStateNow is { GimmicksOpen: true, Mode: TeleportMode.Fly } && !page.PageDragNow;
+        bool selectedMode = page.PanelStateNow is { GimmicksOpen: true, Mode: TeleportMode.Flight } && !page.PageDragNow;
         page.Act(DashboardAction.GimmickItem);
         bool otherPageStandsIn = page.PageDragNow;
-        Check(pageOpen && buttonHits && greyed && stepperHits && stepped && top && timeTop && bottom && reset && values && selectedMode && otherPageStandsIn,
-            "The Idle Bobbing page has its own on/off button and, while it is on, an intensity (1-20 cm) and a time (1.0-20.0 s) stepper that repeat, clamp and reset to 10 cm and 6.0 s; input stays the selected mode's");
+        Check(pageOpen && buttonHits && notGreyedOff && stepperHits && stepped && top && timeTop && bottom && reset && values && selectedMode && otherPageStandsIn,
+            "The Idle Bobbing page has its own on/off button and, on or off, an intensity (1-1000 cm) and a time (0.1-100.0 s) stepper that repeat, clamp and reset to 10 cm and 6.0 s; input stays the selected mode's");
 
         // The mode tabs no longer have a bobbing button or stepper.
         bool noBobbingOnTabs = true;
-        foreach (var mode in new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly })
+        foreach (var mode in new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight })
         {
             var tab = panel with { Mode = mode, IdleHoverBobbing = true };
             for (int y = 140; y < 700; y += 6)
@@ -134,17 +134,58 @@ internal static partial class Program
 
         // The Teleport tab bobs too (Single, Circle, Sweep, Custom Patterns), but not while falling back to the floor after a gimmick,
         // and with Keep Space Drag active its Lock height stops it as in Space Drag. The other modes bob in their own code.
-        bool teleportTabBobs = new[] { TeleportMode.Normal, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom }
+        bool teleportTabBobs = new[] { TeleportMode.Teleport, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom }
             .All(mode => MainWindow.TeleportBobs(mode, bobbing: true, returningToFloor: false, keepActive: false, lockHeight: false)
                 && MainWindow.TeleportBobs(mode, true, false, keepActive: false, lockHeight: true)
                 && MainWindow.TeleportBobs(mode, true, false, keepActive: true, lockHeight: false));
-        bool teleportStops = !MainWindow.TeleportBobs(TeleportMode.Normal, bobbing: false, false, false, false)
-            && !MainWindow.TeleportBobs(TeleportMode.Normal, true, returningToFloor: true, false, false)
+        bool teleportStops = !MainWindow.TeleportBobs(TeleportMode.Teleport, bobbing: false, false, false, false)
+            && !MainWindow.TeleportBobs(TeleportMode.Teleport, true, returningToFloor: true, false, false)
             && !MainWindow.TeleportBobs(TeleportMode.Sweep, true, false, keepActive: true, lockHeight: true);
-        bool otherModesNot = new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly }
+        bool otherModesNot = new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight }
             .All(mode => !MainWindow.TeleportBobs(mode, true, false, false, false));
         Check(teleportTabBobs && teleportStops && otherModesNot,
             "Idle bobbing works in the Teleport tab (Single, Circle, Sweep, Custom), stops when off or falling to the floor, and Lock height stops it only with Keep Space Drag active");
-        ctx.Panel = panel;
+        IdleBobbingSwitchOffChecks();
+    }
+
+    /// <summary>The Idle Bobbing page's steppers never depend on the switch: with it off they are drawn enabled, answer a click, repeat while held, reset on a triple press, and the value is saved.</summary>
+    private static void IdleBobbingSwitchOffChecks()
+    {
+        using var page = new MainWindow(connectOnShow: false);
+        page.SelectMode(TeleportMode.Flight);
+        page.Act(DashboardAction.Gimmicks);
+        page.Act(DashboardAction.GimmickItem + Gimmicks.BobbingPage);
+        var off = page.PanelStateNow;
+        var downs = new[] { DashboardAction.HoverIntensityDown, DashboardAction.BobbingTimeDown };
+        var all = new[] { DashboardAction.HoverIntensityDown, DashboardAction.HoverIntensityUp, DashboardAction.BobbingTimeDown, DashboardAction.BobbingTimeUp };
+        bool rowsEnabled = !off.IdleHoverBobbing && DashboardPanel.GimmickRows(off).Where(row => row.Kind == RowKind.Stepper).All(row => row.Enabled) &&
+            DashboardPanel.GimmickRows(off).Count(row => row.Kind == RowKind.Stepper) == 2 && DashboardPanel.GimmickRows(off).Where(row => row.Kind != RowKind.Main).All(row => row.Enabled);
+        bool clicks = all.All(action => ClickCentreGives(off, action));
+        bool values = downs.All(down => DashboardPanel.StepperValueAt(GimmickValuePoint(off, down), off) == down);
+        bool repeat = all.All(page.RepeatAllowedNow);
+        // A click on the plus buttons really steps the value, with the switch still off, and it is saved.
+        page.Act(DashboardAction.HoverIntensityUp);
+        page.Act(DashboardAction.BobbingTimeUp);
+        bool stepped = !page.PanelStateNow.IdleHoverBobbing && page.PanelStateNow is { HoverBobbingIntensity: 11, BobbingTimeTenths: 61 } && page.SettingsNow is { BobbingIntensity: 11, BobbingTimeTenths: 61 };
+        // Hold repeat: one press steps once and the repeat is on (the timing itself is the shared stepper rule).
+        page.HoldStepper(DashboardAction.HoverIntensityDown);
+        page.ReleaseStepper();
+        bool held = page.PanelStateNow.HoverBobbingIntensity == 10;
+        // The triple press on the value areas sets 10 cm and 6.0 s again.
+        page.Act(DashboardAction.HoverIntensityUp);
+        page.Act(DashboardAction.BobbingTimeUp);
+        foreach (var down in downs)
+            for (int press = 0; press < 3; press++)
+            {
+                var point = GimmickValuePoint(page.PanelStateNow, down);
+                page.PointerAt(point, true);
+                page.PointerAt(point, false);
+            }
+        bool reset = page.PanelStateNow is { HoverBobbingIntensity: 10, BobbingTimeTenths: 60, IdleHoverBobbing: false } && page.SettingsNow is { BobbingIntensity: 10, BobbingTimeTenths: 60 };
+        // The limits clamp with the switch off.
+        for (int i = 0; i < 40; i++) { page.Act(DashboardAction.HoverIntensityUp); page.Act(DashboardAction.BobbingTimeUp); }
+        bool top = page.PanelStateNow is { HoverBobbingIntensity: 240, BobbingTimeTenths: 100 } && !page.PanelStateNow.IdleHoverBobbing;
+        Check(rowsEnabled && clicks && values && repeat && stepped && held && reset && top,
+            "Idle Bobbing page with the switch off: both steppers are enabled, hit by a click, repeat, step and are saved, reset on a triple press and clamp, and the switch stays off");
     }
 }

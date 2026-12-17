@@ -189,6 +189,60 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.DirectWalkLockSticks:
                 directWalkLockSticks = !directWalkLockSticks;
                 break;
+            case DashboardAction.SmoothResetOnController:
+                smoothResetOnController = !smoothResetOnController;
+                ready = status = smoothResetOnController ? "The Reset button now flies you back." : "The Reset button now resets at once.";
+                break;
+            case DashboardAction.SmoothResetSpeedDown:
+            case DashboardAction.SmoothResetSpeedUp:
+                smoothResetSpeed = SmoothReturn.StepSpeed(smoothResetSpeed, action == DashboardAction.SmoothResetSpeedUp);
+                break;
+            case DashboardAction.SmoothResetAccelerationDown:
+            case DashboardAction.SmoothResetAccelerationUp:
+                smoothResetAcceleration = SmoothReturn.StepAcceleration(smoothResetAcceleration, action == DashboardAction.SmoothResetAccelerationUp);
+                break;
+            case DashboardAction.SmoothResetSmoothnessDown:
+            case DashboardAction.SmoothResetSmoothnessUp:
+                smoothResetSmoothness = SmoothReturn.StepSmoothness(smoothResetSmoothness, action == DashboardAction.SmoothResetSmoothnessUp);
+                break;
+            case DashboardAction.SmoothResetMaxTimeDown:
+            case DashboardAction.SmoothResetMaxTimeUp:
+                smoothResetMaxSeconds = SmoothReturn.StepMaxSeconds(smoothResetMaxSeconds, action == DashboardAction.SmoothResetMaxTimeUp);
+                break;
+            case DashboardAction.ResetOffset1Down or DashboardAction.ResetOffset1Up or DashboardAction.ResetOffset2Down or DashboardAction.ResetOffset2Up or
+                DashboardAction.ResetOffset3Down or DashboardAction.ResetOffset3Up or DashboardAction.ResetOffset4Down or DashboardAction.ResetOffset4Up:
+                StepResetOffset(action);
+                break;
+            case DashboardAction.ResetOffsetXDown or DashboardAction.ResetOffsetXUp or DashboardAction.ResetOffsetZDown or DashboardAction.ResetOffsetZUp or DashboardAction.ResetOffsetYawDown or DashboardAction.ResetOffsetYawUp or
+                DashboardAction.ResetOffsetPitchDown or DashboardAction.ResetOffsetPitchUp or DashboardAction.ResetOffsetRollDown or DashboardAction.ResetOffsetRollUp: // the Advanced page's rows: the edited slot's value
+                StepResetOffsetCoordinate(action);
+                break;
+            case DashboardAction.ResetOffsetAdvanced:
+                ToggleResetOffsetAdvanced();
+                break;
+            case DashboardAction.ResetOffsetFromHeadset: // the Offset from choice: the chip that is not picked answers
+                resetOffsetFromHeadset = !resetOffsetFromHeadset;
+                break;
+            case DashboardAction.ResetOffsetEdit1 or DashboardAction.ResetOffsetEdit2 or DashboardAction.ResetOffsetEdit3 or DashboardAction.ResetOffsetEdit4: // which slot the rows edit; nothing is picked for a Reset
+                resetOffsetEdit = action - DashboardAction.ResetOffsetEdit1 + 1;
+                break;
+            case DashboardAction when IsRubberBandStep(action): // the Rubber Band page's steppers
+                StepRubberBand(action);
+                break;
+            case DashboardAction.RubberBandFloor:
+                rubberBandFloor = !rubberBandFloor;
+                break;
+            case DashboardAction.RubberBand3D:
+                rubberBand3D = !rubberBand3D;
+                break;
+            case DashboardAction.RubberBandReturnRotation:
+                rubberBandReturnRotation = !rubberBandReturnRotation;
+                break;
+            case DashboardAction.WristResetOffset when ResetOffsetFlipOn: // a greyed button (Australian or Spiderman mode) does nothing
+                break;
+            case DashboardAction.WristResetOffset:
+                CycleResetOffset();
+                break;
             case DashboardAction.SpidermanWalls:
                 // The shared walls, placed from Spiderman's page in any selected mode; changing them while a gimmick is on would pull the floor from under it.
                 // Placed walls: this press edits them (Edit walls) or only removes them (editing not possible now, or already editing: always possible).
@@ -212,10 +266,55 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.SpidermanNextWall:
                 NextSpidermanWall();
                 break;
+            case DashboardAction.SnapRollPivot:
+                if (vr is not null) trackerNames = vr.ConnectedTrackerNames();
+                var nextSnapRollPivot = snapRollPivot + 1;
+                snapRollPivot = (int)nextSnapRollPivot < (int)DragPivot.FirstTracker + (vr is null ? 0 : trackerNames.Length) ? nextSnapRollPivot : DragPivot.RightController;
+                break;
+            case DashboardAction.SnapRollDirection:
+                snapRollDirection = snapRollDirection == SnapRollDirection.Turn ? SnapRollDirection.ForwardBack : snapRollDirection + 1;
+                break;
+            case DashboardAction.SnapRollRotation:
+                snapRollInstant = !snapRollInstant;
+                break;
+            case DashboardAction.SnapRollAbsolute:
+                snapRollAbsolute = !snapRollAbsolute; // a press already queued keeps the state it was pressed with
+                break;
+            case DashboardAction.SnapRollOffsetDown:
+            case DashboardAction.SnapRollOffsetUp:
+                snapRollOffsetCm = StepSnapRollOffset(snapRollOffsetCm, action == DashboardAction.SnapRollOffsetUp);
+                break;
+            case DashboardAction.SnapRollTimeDown:
+            case DashboardAction.SnapRollTimeUp:
+                snapRollMs = Math.Clamp(snapRollMs + (action == DashboardAction.SnapRollTimeUp ? AppSettings.SnapRollStepMs : -AppSettings.SnapRollStepMs), AppSettings.MinSnapRollMs, AppSettings.MaxSnapRollMs);
+                break;
+            case DashboardAction.SnapRollDelayDown:
+            case DashboardAction.SnapRollDelayUp:
+                snapRollDelayMs = Math.Clamp(snapRollDelayMs + (action == DashboardAction.SnapRollDelayUp ? AppSettings.SnapRollStepMs : -AppSettings.SnapRollStepMs), 0, AppSettings.MaxSnapRollDelayMs);
+                break;
+            case DashboardAction.WristRollForward45 when !IsGimmickOn: // a greyed button while a gimmick is on does nothing
+            case DashboardAction.WristRollBack45 when !IsGimmickOn:
+            case DashboardAction.WristRollForward90 when !IsGimmickOn:
+            case DashboardAction.WristRollBack90 when !IsGimmickOn:
+                SnapRollPress(action);
+                break;
+            case DashboardAction.WristRollForward45:
+            case DashboardAction.WristRollBack45:
+            case DashboardAction.WristRollForward90:
+            case DashboardAction.WristRollBack90:
+                break;
+            case DashboardAction.WristUpright when SmoothResetRunning:
+                ready = status = "Smooth Reset turns you upright on the way.";
+                break;
             case DashboardAction.WristUpright when !IsGimmickOn: // a greyed button while a gimmick is on does nothing
                 BeginUprightTurn();
                 break;
             case DashboardAction.WristUpright:
+                break;
+            case DashboardAction.WristSmoothReset when SmoothResetGimmickBlocks || DashboardPanel.IsTeleportCategory(mode): // a greyed button (a gimmick but a running Rubber Band is on, teleport mode) does nothing
+                break;
+            case DashboardAction.WristSmoothReset:
+                WristSmoothReset();
                 break;
             case DashboardAction.SpidermanWallWalk:
                 spidermanWallWalk = !spidermanWallWalk;
@@ -384,7 +483,7 @@ internal sealed partial class MainWindow : Form
                 break;
             case DashboardAction.WristCeilingBounceAll when !IsGimmickOn:
                 ceilingBounce = spaceDragCeilingBounce = !WristToggleOn(WristToggle.CeilingBounce);
-                if (mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn)
+                if (mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D)
                 {
                     ceilingPreviewCm = ceilingCm;
                     ceilingPreviewUntil = ceilingBounce ? AppClock.Ms + 5500 : AppClock.Ms;
@@ -441,21 +540,21 @@ internal sealed partial class MainWindow : Form
                 customAngles.RemoveAt(customAngles.Count - 1);
                 ready = status = "Last point removed.";
                 break;
-            case DashboardAction.Normal: SelectMode(TeleportMode.Normal); break;
+            case DashboardAction.Normal: SelectMode(TeleportMode.Teleport); break;
             case DashboardAction.Circle: SelectMode(TeleportMode.Circle); break;
             case DashboardAction.Sweep: SelectMode(TeleportMode.Sweep); break;
             case DashboardAction.SweepDirection: sweepSettings = sweepSettings.Stacked ? sweepSettings with { Stacked = false, Vertical = false }
                     : sweepSettings.Vertical ? sweepSettings with { Stacked = true, Vertical = false }
                     : sweepSettings with { Vertical = true };
                 break;
-            case DashboardAction.Fly: SelectMode(TeleportMode.Fly); break;
+            case DashboardAction.Fly: SelectMode(TeleportMode.Flight); break;
             case DashboardAction.HoverIntensityDown:
             case DashboardAction.HoverIntensityUp:
-                bobbingIntensity = Math.Clamp(bobbingIntensity + (action == DashboardAction.HoverIntensityUp ? 1 : -1), AppSettings.MinBobbingIntensity, AppSettings.MaxBobbingIntensity);
+                bobbingIntensity = FlightSteering.StepBobbingIntensity(bobbingIntensity, action == DashboardAction.HoverIntensityUp);
                 break;
             case DashboardAction.BobbingTimeDown:
             case DashboardAction.BobbingTimeUp:
-                bobbingTimeTenths = Math.Clamp(bobbingTimeTenths + (action == DashboardAction.BobbingTimeUp ? 1 : -1), AppSettings.MinBobbingTimeTenths, AppSettings.MaxBobbingTimeTenths);
+                bobbingTimeTenths = FlightSteering.StepBobbingTime(bobbingTimeTenths, action == DashboardAction.BobbingTimeUp);
                 break;
             case DashboardAction.IdleHoverBobbing:
                 idleBobbing = !idleBobbing;
@@ -505,7 +604,7 @@ internal sealed partial class MainWindow : Form
                 flyAcceleration = Math.Clamp(flyAcceleration + (action == DashboardAction.FlyAccelerationUp ? .25m : -.25m), 0m, 30m);
                 break;
             case DashboardAction.SpaceDrag: SelectMode(TeleportMode.SpaceDrag); break;
-            case DashboardAction.ControllerTurn: SelectMode(TeleportMode.ControllerTurn); break;
+            case DashboardAction.ControllerTurn: SelectMode(TeleportMode.SpaceDrag3D); break;
             case DashboardAction.Custom: SelectMode(TeleportMode.Custom); break;
             case DashboardAction.CustomRecord: ToggleRecording(); break;
             case DashboardAction.CustomDrag:
@@ -601,7 +700,7 @@ internal sealed partial class MainWindow : Form
                 status = teleportEnabled ? ready : PausedStatus();
                 break;
             case DashboardAction.Reset: ResetPlaySpace(); break;
-            case DashboardAction.PatternTransition when mode == TeleportMode.Normal:
+            case DashboardAction.PatternTransition when mode == TeleportMode.Teleport:
                 turnSettings = turnSettings with { SmoothTransition = !turnSettings.SmoothTransition };
                 break;
             case DashboardAction.PatternTransition when mode == TeleportMode.Sweep:
@@ -633,7 +732,7 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.RadiusUp: settings = settings with { Radius = Math.Min(1000m, settings.Radius + .25m) }; break;
             case DashboardAction.PointsDown: settings = settings with { Points = Math.Max(3, settings.Points - 1) }; break;
             case DashboardAction.PointsUp: settings = settings with { Points = Math.Min(360, settings.Points + 1) }; break;
-            case DashboardAction.IntervalDown or DashboardAction.IntervalUp when mode == TeleportMode.Normal:
+            case DashboardAction.IntervalDown or DashboardAction.IntervalUp when mode == TeleportMode.Teleport:
                 if (turnSettings.SmoothTransition)
                     turnSettings = turnSettings with { TransitionMs = Math.Clamp(turnSettings.TransitionMs +
                         (action == DashboardAction.IntervalUp ? 10 : -10), 10, 60000) };
@@ -643,7 +742,7 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.Order: settings = settings with { Random = !settings.Random }; break;
             case DashboardAction.GravityDown:
             case DashboardAction.GravityUp:
-                ref int gravity = ref (mode == TeleportMode.Fly ? ref flightGravity : ref (RegularDragSettings ? ref spaceDragGravity : ref gravity3D));
+                ref int gravity = ref (mode == TeleportMode.Flight ? ref flightGravity : ref (RegularDragSettings ? ref spaceDragGravity : ref gravity3D));
                 bool increase = action == DashboardAction.GravityUp;
                 gravity = PercentStep(gravity, increase, 5, -100, 100);
                 break;
@@ -700,9 +799,9 @@ internal sealed partial class MainWindow : Form
                 ceilingPreviewUntil = AppClock.Ms + 5500;
                 break;
             case DashboardAction.TurnStrengthDown: turnStrength = Math.Max(0m, turnStrength - .25m); break;
-            case DashboardAction.TurnStrengthUp: turnStrength = Math.Min(int.MaxValue / 4m, turnStrength + .25m); break;
-            case DashboardAction.TurnDragDown: turnDragSteps = Math.Max(1, turnDragSteps - 1); break;
-            case DashboardAction.TurnDragUp: turnDragSteps = Math.Min(400, turnDragSteps + 1); break;
+            case DashboardAction.TurnStrengthUp: turnStrength = Math.Min(AppSettings.MaxTurnStrength, turnStrength + .25m); break;
+            case DashboardAction.TurnDragDown: turnDragSteps = Math.Max(AppSettings.MinTurnDragSteps, turnDragSteps - 1); break;
+            case DashboardAction.TurnDragUp: turnDragSteps = Math.Min(AppSettings.MaxTurnDragSteps, turnDragSteps + 1); break;
             case DashboardAction.FloorOffsetDown:
             case DashboardAction.FloorOffsetUp:
                 // Auto is the step below 0 cm.
@@ -721,12 +820,12 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.SpinDown: spinResistance = ResistanceStep(spinResistance, false); if (resistanceLocked) glideResistance = spinResistance; break;
             case DashboardAction.SpinUp: spinResistance = ResistanceStep(spinResistance, true); if (resistanceLocked) glideResistance = spinResistance; break;
             case DashboardAction.ResistanceDown:
-                if (mode == TeleportMode.Fly) flightResistance = ResistanceStep(flightResistance, false);
+                if (mode == TeleportMode.Flight) flightResistance = ResistanceStep(flightResistance, false);
                 else if (RegularDragSettings) spaceDragResistance = ResistanceStep(spaceDragResistance, false);
                 else { glideResistance = ResistanceStep(glideResistance, false); if (resistanceLocked) spinResistance = glideResistance; }
                 break;
             case DashboardAction.ResistanceUp:
-                if (mode == TeleportMode.Fly) flightResistance = ResistanceStep(flightResistance, true);
+                if (mode == TeleportMode.Flight) flightResistance = ResistanceStep(flightResistance, true);
                 else if (RegularDragSettings) spaceDragResistance = ResistanceStep(spaceDragResistance, true);
                 else { glideResistance = ResistanceStep(glideResistance, true); if (resistanceLocked) spinResistance = glideResistance; }
                 break;

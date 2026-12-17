@@ -44,6 +44,7 @@ internal static partial class Program
     /// <summary>Every distinct (action, bounds) pair the panel answers to in <paramref name="state"/>, found by probing every 2nd pixel (once per state; later calls get a copy after the stale check).</summary>
     private static List<(DashboardAction Action, Rectangle Bounds)> PanelTargets(PanelState state)
     {
+        if (!sweepsPreloaded) PreloadSweeps();
         if (PanelTargetsCache.TryGetValue(state, out var cached))
         {
             if (PanelTargetsStillTrue(state, cached))
@@ -127,12 +128,12 @@ internal static partial class Program
                 states.Add(panel with { SettingsOpen = true, RotationPivot = pivot, DriverRegistered = registered, AutoLaunch = registered, CloseToTray = registered });
         foreach (var hand in Enum.GetValues<WristMenuHand>())
             states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristMenu = hand, WristMenuSizePercent = WristMenu.MaxSizePercent,
-                WristMenuTransparency = WristMenu.MaxTransparency, WristMenuHideAngle = WristMenu.MaxHideAngle, WristSlots = ["Fly", null, "toggle:Walls", null, null, null, null, null] });
+                WristMenuTransparency = WristMenu.MaxTransparency, WristMenuHideAngle = WristMenu.MaxHideAngle, WristSlots = ["Flight", null, "toggle:Walls", null, null, null, null, null] });
         states.Add(panel with { SettingsOpen = true, CenterColorPickerOpen = true, AnimatePatterns = true, PlaySpaceCenterTransparency = 100, PlaySpaceCenterSize = DashboardPanel.MaxCenterSize });
         states.Add(panel with { SettingsOpen = true, CenterColorPickerOpen = true, AccentColorPick2 = true, AccentColor2 = 0xFF4689, HexInput = "FF46" });
         states.Add(panel with { SettingsOpen = true, RotationPivot = DragPivot.FirstTracker + 1, TrackerNames = ["Vive Tracker 3.0 (LHR-ABCDEF12)", "Vive Tracker Pro MV (LHR-12345678)"] });
         states.Add(panel with { SettingsOpen = true, RotationPivot = DragPivot.FirstTracker + 7, TrackerNames = ["Vive Tracker 3.0 (LHR-ABCDEF12)"] });
-        states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristSlots = ["Fly", null, null, null, null, null, null, null] });
+        states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristSlots = ["Flight", null, null, null, null, null, null, null] });
         states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristLayoutOpen = true });
         var longPatterns = Enumerable.Range(0, 9).Select(i => ($"p{i}.json", i == 0 ? "A very long recorded pattern name 32ch" : $"Pattern {i}")).ToArray();
         string?[] editorFull = Enumerable.Range(0, 24).Select(i => i % 3 == 2 ? null : i % 3 == 1 ? "toggle:Walls" : "pattern:p0.json").ToArray();
@@ -142,7 +143,7 @@ internal static partial class Program
                 WristDrag = new WristDragState("pattern:p0.json", -1, new Point(700, 420), true) });
         states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristLayoutOpen = true, WristColumns = 1, WristRows = 1, WristSlots = [null] });
         states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristLayoutOpen = true, WristColumns = 6, WristRows = 4, WristPatterns = longPatterns,
-            WristSlots = ["pattern:p0.json", WristLayout.SpanMarker, "toggle:Walls", null, "Fly", "Normal", null, null, null, null, "Circle", WristLayout.SpanMarker, null, null, null, null, null, null, null, null, null, null, null, null],
+            WristSlots = ["pattern:p0.json", WristLayout.SpanMarker, "toggle:Walls", null, "Flight", "Teleport", null, null, null, null, "Circle", WristLayout.SpanMarker, null, null, null, null, null, null, null, null, null, null, null, null],
             WristDrag = new WristDragState("toggle:Boundaries", -1, new Point(DashboardPanel.WristPictureCell(2, 6, 4).Right + 4, DashboardPanel.WristPictureCell(2, 6, 4).Top + 20), true) });
         foreach (int pointed in new[] { 0, 5, 50 })
             states.Add(panel with { SettingsOpen = true, WristSettingsOpen = true, WristMenu = WristMenuHand.Right, WristMenuPointedTransparency = pointed });
@@ -154,8 +155,14 @@ internal static partial class Program
                 {
                     GimmicksOpen = true, Gimmick = page, IdleHoverBobbing = on, AustralianInvertLeftRight = on, StickAxes = on ? 4 : 0, AustralianCeilingCm = on ? int.MaxValue : 300, AustralianFlipMs = on ? 3000 : 0,
                     SpidermanFlipMs = on ? 3000 : 0, SpidermanGravityDelayMs = on ? 5000 : 500, SpidermanCeilingCm = on ? 99999999 : 0, SpidermanWallCount = on ? 4 : 0, PlacingSpidermanWalls = !on,
-                    DirectWalkSpeed = on ? 99999.9f : .1f, SpidermanWalkSpeed = on ? 12345.6f : .1f, DirectWalkTurnMultiplier = on ? 10m : .25m
+                    DirectWalkSpeed = on ? 99999.9f : .1f, SpidermanWalkSpeed = on ? 12345.6f : .1f, DirectWalkTurnMultiplier = on ? 10m : .25m,
+                    SnapRollAbsolute = on, SnapRollInstant = on, SnapRollMs = on ? 600000 : 50, SnapRollDelayMs = on ? 600000 : 0, SnapRollDirection = on ? SnapRollDirection.Sideways : SnapRollDirection.ForwardBack,
+                    SnapRollOffsetCm = on ? 300 : AppSettings.SnapRollOffsetFloor
                 });
+        // Snap Roll with Absolute on, a smooth roll and an offset (the number near its largest, Floor) next to an enabled Roll time stepper; a controller as Rotation point: the dimmed Offset down row.
+        foreach (int cm in new[] { 299, AppSettings.SnapRollOffsetFloor })
+            states.Add(panel with { GimmicksOpen = true, Gimmick = Gimmicks.SnapRollPage, SnapRollAbsolute = true, SnapRollInstant = false, SnapRollOffsetCm = cm });
+        states.Add(panel with { GimmicksOpen = true, Gimmick = Gimmicks.SnapRollPage, SnapRollPivot = DragPivot.RightController, SnapRollOffsetCm = 120 });
         // Every Spiderman wall count in both placing states: nothing may pass the content bottom (checked in TestUniformSizes).
         int spiderPage = Array.FindIndex(Gimmicks.Pages, g => g.Name.Contains("Spider", StringComparison.OrdinalIgnoreCase));
         if (spiderPage >= 0)

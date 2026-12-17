@@ -97,7 +97,7 @@ internal static partial class Program
 
         // No driver, no play space: a gimmick turned on and off never leaves the level stuck.
         using var window = new MainWindow(connectOnShow: false);
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         bool idle = !window.DriverLevelling;
         window.Act(DashboardAction.GimmickToggle + Gimmicks.DirectWalkPage);
         bool on = window.IsGimmickOn && !window.DriverLevelling;

@@ -63,23 +63,23 @@ internal static partial class Program
             "Action while placing: aimed at the floor it places a wall; aimed away it drags (decided at the press), the drag lasts until release even if the laser then meets the floor");
 
         // Which drag placing uses: the 3D tab's own walls run the 3D tab's step (the driver's real 3D drag), everything else drags as the Space Drag tab.
-        bool own3D = MainWindow.PlacingUses3DDrag(false, TeleportMode.ControllerTurn);
+        bool own3D = MainWindow.PlacingUses3DDrag(false, TeleportMode.SpaceDrag3D);
         bool ownSpaceDrag = !MainWindow.PlacingUses3DDrag(false, TeleportMode.SpaceDrag);
-        bool spidermanIn3D = !MainWindow.PlacingUses3DDrag(true, TeleportMode.ControllerTurn);
-        bool spidermanElsewhere = !MainWindow.PlacingUses3DDrag(true, TeleportMode.SpaceDrag) && !MainWindow.PlacingUses3DDrag(true, TeleportMode.Normal);
+        bool spidermanIn3D = !MainWindow.PlacingUses3DDrag(true, TeleportMode.SpaceDrag3D);
+        bool spidermanElsewhere = !MainWindow.PlacingUses3DDrag(true, TeleportMode.SpaceDrag) && !MainWindow.PlacingUses3DDrag(true, TeleportMode.Teleport);
         Check(own3D && ownSpaceDrag && spidermanIn3D && spidermanElsewhere,
             "Placing drag kind: Space Drag's own walls in the 3D tab use the 3D drag, the Space Drag tab uses Space Drag, Spiderman's placing uses Space Drag in every mode");
 
         // Keep Space Drag active on a gimmick's page: input works like the Space Drag tab in any mode; off the page or with Keep active off nothing changes; the saved mode stays.
         using var page = new MainWindow(connectOnShow: false);
         page.AssumeDriverReady(true);
-        page.SelectMode(TeleportMode.Fly);
+        page.SelectMode(TeleportMode.Flight);
         page.Act(DashboardAction.Gimmicks);
         bool offByDefault = !page.PageDragNow;
         page.Act(DashboardAction.KeepDragActive);
-        bool onPage = page.PageDragNow && page.PanelStateNow.Mode == TeleportMode.Fly;
+        bool onPage = page.PageDragNow && page.PanelStateNow.Mode == TeleportMode.Flight;
         bool everyMode = true;
-        foreach (var mode in new[] { TeleportMode.Normal, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Custom })
+        foreach (var mode in new[] { TeleportMode.Teleport, TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Custom })
         {
             page.SelectMode(mode);
             page.Act(DashboardAction.Gimmicks);
@@ -94,29 +94,29 @@ internal static partial class Program
         page.Act(DashboardAction.KeepDragActive);
         bool keepOff = !page.PageDragNow;
         page.Act(DashboardAction.KeepDragActive);
-        page.SelectMode(TeleportMode.Normal);
+        page.SelectMode(TeleportMode.Teleport);
         Check(offByDefault && onPage && everyMode && secondPage && leaves && keepOff && !page.PageDragNow && page.SettingsNow.KeepSpaceDragActive,
             "On a gimmick's page with Keep Space Drag active on, input is Space Drag's in every mode (the saved mode never changes); leaving the page or Keep active off changes nothing");
 
         // The wrist menu outlines what works: Space Drag while a gimmick's page stands in for it, the selected mode everywhere else. Its bounce toggles follow.
         page.SelectMode(TeleportMode.SpaceDrag);
-        bool floor3D = page.SettingsNow.FloorBounce;
+        bool floor3D = page.SettingsNow.SpaceDrag3DFloorBounce;
         if (page.WristToggleOn(WristToggle.FloorBounce) == floor3D) page.Act(DashboardAction.Bounce); // Space Drag's floor bounce differs from 3D Space Drag's
-        page.SelectMode(TeleportMode.ControllerTurn);
-        bool wristOwnTab = page.WristShownMode == TeleportMode.ControllerTurn && page.WristToggleOn(WristToggle.FloorBounce) == floor3D;
+        page.SelectMode(TeleportMode.SpaceDrag3D);
+        bool wristOwnTab = page.WristShownMode == TeleportMode.SpaceDrag3D && page.WristToggleOn(WristToggle.FloorBounce) == floor3D;
         page.Act(DashboardAction.Gimmicks);
         bool wristStandIn = page.PageDragNow && page.WristShownMode == TeleportMode.SpaceDrag && page.WristToggleOn(WristToggle.FloorBounce) != floor3D &&
-            page.SettingsNow.Mode == TeleportMode.ControllerTurn;
+            page.SettingsNow.Mode == TeleportMode.SpaceDrag3D;
         page.Act(DashboardAction.GimmickItem + Gimmicks.DirectWalkPage);
-        bool wristOtherPage = !page.PageDragNow && page.WristShownMode == TeleportMode.ControllerTurn; // Direct Walk's page: the selected mode keeps working
+        bool wristOtherPage = !page.PageDragNow && page.WristShownMode == TeleportMode.SpaceDrag3D; // Direct Walk's page: the selected mode keeps working
         page.Act(DashboardAction.GimmickItem + Gimmicks.SpidermanPage);
         page.Act(DashboardAction.KeepDragActive);
-        bool wristKeepOff = page.WristShownMode == TeleportMode.ControllerTurn;
+        bool wristKeepOff = page.WristShownMode == TeleportMode.SpaceDrag3D;
         page.Act(DashboardAction.KeepDragActive);
         bool wristBack = page.WristShownMode == TeleportMode.SpaceDrag;
         page.Act(DashboardAction.Settings);
-        bool wristLeaves = page.WristShownMode == TeleportMode.ControllerTurn && page.WristToggleOn(WristToggle.FloorBounce) == floor3D;
-        page.SelectMode(TeleportMode.Normal);
+        bool wristLeaves = page.WristShownMode == TeleportMode.SpaceDrag3D && page.WristToggleOn(WristToggle.FloorBounce) == floor3D;
+        page.SelectMode(TeleportMode.Teleport);
         Check(wristOwnTab && wristStandIn && wristOtherPage && wristKeepOff && wristBack && wristLeaves,
             "The wrist menu outlines Space Drag (and shows its bounce toggles) while a gimmick's page stands in for it with Keep Space Drag active on; the selected mode again off that page");
 
@@ -135,7 +135,7 @@ internal static partial class Program
         tab.Act(DashboardAction.GimmickToggle + 1);
         tab.Act(DashboardAction.KeepDragActive);
         tab.Act(DashboardAction.GimmickToggle + 1);
-        bool tabSettingsUsed = tab.IsGimmickOn && tab.GimmickUsesDragTab && tab.DragNow == tab.SettingsNow.Drag && tab.DragNow != DragControls.Default && tab.BobbingNow && tab.SpaceDragLockHeightNow &&
+        bool tabSettingsUsed = tab.IsGimmickOn && tab.GimmickUsesDragTab && tab.DragNow == tab.SettingsNow.SpaceDrag && tab.DragNow != DragControls.Default && tab.BobbingNow && tab.SpaceDragLockHeightNow &&
             tab.SpaceDragRotateNow && tab.SpaceDragFloorBounceNow && tab.SpaceDragResistanceNow == tab.SettingsNow.SpaceDragResistance && tab.SpaceDragResistanceNow < AppSettings.FreshDefaults.SpaceDragResistance &&
             !tab.SpaceDragCeilingBounceNow && !tab.WallsBlock && !tab.ShowDragGridsNow && !tab.PlacingWallsNow;
         tab.Act(DashboardAction.GimmickToggle + 1);
@@ -202,7 +202,7 @@ internal static partial class Program
         using var grids = new MainWindow(connectOnShow: false);
         grids.AssumeDriverReady(true);
         grids.SetSpidermanWalls(room);
-        grids.SelectMode(TeleportMode.Normal);
+        grids.SelectMode(TeleportMode.Teleport);
         grids.Act(DashboardAction.ShowDragGrids);
         bool noPage = grids.ShowDragGridsNow && !grids.ShowAustralianSurfaceNow && !grids.ShowSpidermanWallsNow;
         grids.Act(DashboardAction.Gimmicks);

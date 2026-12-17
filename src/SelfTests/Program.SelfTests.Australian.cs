@@ -260,12 +260,12 @@ internal static partial class Program
         foreach (var action in new[] { DashboardAction.Bounce, DashboardAction.CeilingToggle, DashboardAction.IdleHoverBobbing, DashboardAction.DragRotate, DashboardAction.DragHeightLock,
             DashboardAction.MultiplierUp, DashboardAction.MultiplierUp, DashboardAction.StrengthUp, DashboardAction.ResistanceDown, DashboardAction.GravityUp, DashboardAction.ShowDragGrids })
             window.Act(action);
-        window.SelectMode(TeleportMode.Fly);
+        window.SelectMode(TeleportMode.Flight);
         window.SetWristGrid(4, 2, [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:Australian", "toggle:FloorBounce"]);
         var before = window.SettingsNow;
         var australian = window.WristLayoutNow.Entries.First(entry => entry.Toggle == WristToggle.Australian);
         bool configured = before.SpaceDragFloorBounce && before.SpaceDragCeilingBounce && before.IdleBobbing == true && before.SpaceDragRotate && before.SpaceDragLockHeight &&
-            before.Drag.Multiplier > DragControls.Default.Multiplier && before.SpaceDragResistance < AppSettings.FreshDefaults.SpaceDragResistance && !window.IsGimmickOn;
+            before.SpaceDrag.Multiplier > DragControls.Default.Multiplier && before.SpaceDragResistance < AppSettings.FreshDefaults.SpaceDragResistance && !window.IsGimmickOn;
 
         window.ActivateWrist(australian);
         var on = window.SettingsNow;
@@ -273,7 +273,7 @@ internal static partial class Program
             window.BobbingNow && !window.SpaceDragLockHeightNow && !window.SpaceDragRotateNow && !window.SpaceDragFloorBounceNow && !window.SpaceDragCeilingBounceNow &&
             !window.KeepSpaceDragActiveNow && !window.WallsBlock && !window.ShowDragGridsNow && !window.PlacingWallsNow;
         Check(configured && overridden, "While a gimmick is on, Space Drag's drag feel is the fresh install's and bounces, height lock, rotate, keep active, walls and grids are off (idle bobbing is global and stays on)");
-        Check(on == before with { AustralianMode = true } && on.Mode == TeleportMode.Fly,
+        Check(on == before with { AustralianMode = true } && on.Mode == TeleportMode.Flight,
             "Turning a gimmick on changes no saved setting (only the Australian flag), and the previous mode is still the saved mode");
 
         // Wrist feature toggles are unavailable and do nothing; the gimmick's own button still works; the panel shows its page.
@@ -294,7 +294,7 @@ internal static partial class Program
         // Off: everything is exactly as before (mode, every setting and toggle).
         window.ActivateWrist(australian);
         var restored = window.SettingsNow;
-        bool back = !window.IsGimmickOn && restored == before && window.PanelStateNow.Mode == TeleportMode.Fly && !window.PanelStateNow.GimmicksOpen && window.DragNow == window.SettingsNow.Drag &&
+        bool back = !window.IsGimmickOn && restored == before && window.PanelStateNow.Mode == TeleportMode.Flight && !window.PanelStateNow.GimmicksOpen && window.DragNow == window.SettingsNow.SpaceDrag &&
             window.SpaceDragFloorBounceNow && window.SpaceDragRotateNow && window.WristToggles().UnavailableMask == 0;
         Check(back, "Turning a gimmick off brings back the previous mode and every setting and toggle exactly as before");
 

@@ -101,7 +101,10 @@ internal sealed partial class MainWindow
         // Only one gimmick writes the driver's flip per tick (see WriteFlip): Australian first, then Spiderman.
         flipWritten = false;
         StepDriverLevel(AppClock.Ms);
+        StepSmoothReset(AppClock.Ms);
+        UpdateSnapRoll();
         UpdateAustralian();
+        UpdateRubberBand();
         UpdateSpiderman();
         UpdateStickInvert();
         Visual("walls, floor and ceiling", UpdateBoundaryOverlays);
@@ -114,8 +117,10 @@ internal sealed partial class MainWindow
             patternActionHeld = false;
             // Hovering (idle bobbing) is a deliberate stop at a height: remember it from the tick the dashboard opened, before CancelAction clears it.
             DashboardTakesOverUpright();
+            DashboardLandsSmoothReset();
             dashboardWasVisible = true;
             lastTurnTick = AppClock.Ms;
+            ReleaseRubberBandForDashboard();
             CancelAction();
             WallBoostIdle();
             status = DashboardStatus();
@@ -179,18 +184,20 @@ internal sealed partial class MainWindow
         {
             dashboardWasVisible = false;
             // The user may have recentred or run room setup in the dashboard: the play space is read again once, also when SteamVR sent no event for it.
-            PassChaperoneEvent(true);
+            NoteDashboardClosed();
             // The dashboard cancelled any fall or glide every tick it was open: a regular drag mode that was above its rest height falls on.
-            TryResumeFall(now, dashboardHovering, space.Offset.Y + FlightHeight);
+            TryResumeFall(now, dashboardHovering, ResumeFallHeight(space));
         }
         float turnSeconds = Math.Clamp((now - lastTurnTick) / 1000f, 0, .06f);
         lastTurnTick = now;
-        bool turnActive = teleportEnabled && normalTeleported && turnSettings.Enabled || WallWalkNow || DirectWalkNow;
+        // A flying Smooth Reset ended the Normal-mode turn when it started (EndSpaceTurn), and no stick turns the play space while it flies.
+        bool turnActive = !SmoothResetRunning && teleportEnabled && normalTeleported && turnSettings.Enabled || WallWalkNow || DirectWalkNow;
         // The wall walk's and Direct Walk's sticks are taken from the game only with their "Lock sticks" on; the Normal-mode Space Turn always takes them.
         bool captureSticks = WallWalkNow ? spidermanLockSticks : !DirectWalkNow || directWalkLockSticks;
         var (action, resetButton, stick, walkStick, bound) = ReadTurnControls(vr, now, turnActive, captureSticks);
         // A new Action press starts from a fresh read of the play space (one read per press), in case an outside change sent no event. patternActionHeld still holds the last tick's state here.
-        if (action.Held && !patternActionHeld) PassChaperoneEvent(true);
+        // The press only makes that live read stale; it never checks the start (rule R4: the main modes press Action about once a second and nothing new may happen on it).
+        if (action.Held && !patternActionHeld) NoteActionPress();
         patternActionHeld = action.Held; // the pattern clock stands still while the user drags or flies
         if (DebugLog.Enabled) LogInputs(action, resetButton);
         // Spiderman's wall walk: the left stick walks, the right stick turns (the turn set captures both while it is on a wall).
@@ -205,9 +212,9 @@ internal sealed partial class MainWindow
             CancelAction();
         }
         var selectedMode = mode;
-        if (pageDrag) mode = TeleportMode.SpaceDrag;
+        if (pageDrag) { pickedModeInSwap = selectedMode; mode = TeleportMode.SpaceDrag; }
         try { UpdateInput(now, turnSeconds, turnActive, action, resetButton, stick, bound); }
-        finally { mode = selectedMode; }
+        finally { mode = selectedMode; pickedModeInSwap = null; }
     }
 
     /// <summary>
@@ -330,7 +337,7 @@ internal sealed partial class MainWindow
     /// While Space Drag walls are placed, the tick draws them only when UpdatePlacing does not (dashboard open, or no placing mode). Placing stays on in Flight Mode, but UpdatePlacing
     /// does not run there (PlacingNow): the tick draws then (opacity 0 for GridMode Fly), so the last placing frame does not stay frozen.
     /// </summary>
-    internal static bool TickDrawsPlacedWalls(bool dashboardVisible, bool dragMode, TeleportMode mode) => dashboardVisible || !(dragMode && mode != TeleportMode.Fly);
+    internal static bool TickDrawsPlacedWalls(bool dashboardVisible, bool dragMode, TeleportMode mode) => dashboardVisible || !(dragMode && mode != TeleportMode.Flight);
 
     /// <summary>Space Drag's walls, Spiderman's walls, the gimmick surface, the ceiling and the floor grid for this tick.</summary>
     private void UpdateBoundaryOverlays()
@@ -349,7 +356,7 @@ internal sealed partial class MainWindow
         if (PlacingWallsNow ? TickDrawsPlacedWalls(DashboardVisibleNow(), IsDragMode, mode) : ShowDragGridsNow || wallFadeUntil != 0)
         {
             float opacity = PlacingWallsNow || ShowDragGridsNow ? 1 : Math.Clamp((wallFadeUntil - AppClock.Ms) / 500f, 0, 1);
-            Visual("walls", () => ShowWallsIfChanged(false, walls, GridMode == TeleportMode.Fly ? 0 : opacity));
+            Visual("walls", () => ShowWallsIfChanged(false, walls, GridMode == TeleportMode.Flight ? 0 : opacity));
             if (opacity == 0) wallFadeUntil = 0;
         }
         // Spiderman's walls have overlays of their own: placing shows them (UpdateWallPlacement), Show boundaries keeps them, and otherwise they fade out after placing like Space Drag's.
@@ -388,8 +395,8 @@ internal sealed partial class MainWindow
         }
         // The Gimmicks page's ceiling preview shows in every mode (Flight Mode otherwise has no ceiling).
         bool australianPreview = GimmicksViewOpen && !settingsOpen && ceilingPreviewUntil != 0;
-        if (GridMode == TeleportMode.Fly && !australianPreview) Visual("ceiling off", () => vr.ShowCeiling(0, 0));
-        if (ShowDragGridsNow && GridMode != TeleportMode.Fly)
+        if (GridMode == TeleportMode.Flight && !australianPreview) Visual("ceiling off", () => vr.ShowCeiling(0, 0));
+        if (ShowDragGridsNow && GridMode != TeleportMode.Flight)
         {
             // Upside down (Australian mode): the surface you stand on is the ceiling plane, the normal ceiling limit is off.
             int height = ceilingCm;
@@ -398,7 +405,7 @@ internal sealed partial class MainWindow
         // The floor grid is not tied to Space Drag's boundaries: it shows in every tab and with a gimmick on, and follows the user.
         if (ShowFloorGridNow) Visual("floor grid", () => vr.ShowFloor(0f));
         else Visual("floor off", () => vr.ShowFloor(null));
-        if ((GridMode != TeleportMode.Fly || australianPreview) && !ShowDragGridsNow && ceilingPreviewUntil != 0)
+        if ((GridMode != TeleportMode.Flight || australianPreview) && !ShowDragGridsNow && ceilingPreviewUntil != 0)
         {
             long remaining = ceilingPreviewUntil - AppClock.Ms;
             Visual("ceiling preview", () => vr.ShowCeiling(ceilingPreviewCm / 100f, Math.Clamp(remaining / 500f, 0, 1)));
@@ -411,7 +418,7 @@ internal sealed partial class MainWindow
     /// with nothing dragged, no hovering, gravity above 0, the height not locked and the play space above its rest height.
     /// </summary>
     internal static bool FallShouldResume(TeleportMode mode, bool dragging, bool hovering, bool gimmickActive, int gravity, bool heightLocked, float height) =>
-        mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn or TeleportMode.Fly &&
+        mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D or TeleportMode.Flight &&
         !dragging && !hovering && !gimmickActive && gravity > 0 && !heightLocked && height > .002f;
 
     /// <summary>Starts the fall again (from rest, a cancelled glide stays cancelled) when <see cref="FallShouldResume"/> says so.</summary>
@@ -419,10 +426,10 @@ internal sealed partial class MainWindow
     {
         // A Gimmicks page that stands in for Space Drag (Keep Space Drag active) parked the driver's 3D offset on purpose: no driver fall then.
         var mode = PageDragNow ? TeleportMode.SpaceDrag : this.mode;
-        int gravity = mode == TeleportMode.Fly ? flightGravity : mode == TeleportMode.ControllerTurn ? gravity3D : spaceDragGravity;
+        int gravity = mode == TeleportMode.Flight ? flightGravity : mode == TeleportMode.SpaceDrag3D ? gravity3D : spaceDragGravity;
         bool gimmickActive = IsGimmickOn || AustralianOn || spiderman.Active || australian.GravityDelayed(now) || spiderman.GravityDelayed(now);
         // 3D Space Drag with the driver: the height and the fall live in the driver's offset, so measure that and let the driver fall (the dashboard stopped its motion).
-        bool driverFall = mode == TeleportMode.ControllerTurn && space is not null && rotationDriver.Ready;
+        bool driverFall = mode == TeleportMode.SpaceDrag3D && space is not null && rotationDriver.Ready;
         if (driverFall) height = DriverDragHeight;
         if (!FallShouldResume(mode, drag.HasValue || driverFall && rotationDriver.Holding, hovering, gimmickActive, gravity, mode == TeleportMode.SpaceDrag && SpaceDragLockHeightNow, height)) return false;
         if (driverFall)
@@ -457,13 +464,30 @@ internal sealed partial class MainWindow
                 CancelAction();
                 ready = status = "Action cancelled.";
             }
+            else if (resetButton.JustPressed && SmoothResetRunning) FinishSmoothReset(); // a second Reset lands at once
             else if (mode == TeleportMode.Custom && activePattern is null && recording)
             {
                 if (resetButton.JustPressed) CaptureCustomPoint();
             }
-            else if (resetButton.JustPressed) ResetPlaySpace();
-            else CancelAction();
+            else if (resetButton.JustPressed) ControllerReset();
+            else if (!SmoothResetRunning) CancelAction(); // holding Reset must not cancel the flight it started
             return;
+        }
+        if (SmoothResetRunning || smoothResetLanded)
+        {
+            // Nothing else moves the user while the Smooth Reset flies (the mode paths would stop its flight block) or in the tick it landed; the idle gesture stays armed.
+            if (!action.Held || smoothResetLanded)
+            {
+                gesture.Update(action); // a press in the landing tick waits for the next one: the driver has to see command 0 first
+                return;
+            }
+            StopSmoothReset(); // the same press goes on below and starts the drag, flight or aim
+            if (rubberBandMode)
+            {
+                // Rubber Band: no hold in this tick. The band was suspended and arms where the user is on the next tick (UpdateRubberBand), the press takes its hold after that.
+                gesture.Update(action);
+                return;
+            }
         }
         // Direct Walk: the Action button does nothing (Reset above still works); the sticks are handled in Tick. Space Drag's idle part still runs
         // (its stand-in mode, never a drag), so Idle Bobbing and gravity work as with the other gimmicks.
@@ -518,6 +542,9 @@ internal sealed partial class MainWindow
         bool custom = mode == TeleportMode.Custom;
         bool wasAiming = gesture.InProgress;
         var (origin, release) = gesture.Update(action);
+        if (rubberBandMode) { RubberBandInput(origin, release, now); return; } // Rubber Band: the driver's hold and the band, never the app's own drag
+        // A real Action press (a drag, a 3D hold, a flight, the Custom editor's drag) ends a running Snap Roll before it writes the driver; plain aiming for a teleport does not.
+        if (origin != 0 && !release && !wasAiming && (mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D or TeleportMode.Flight || custom && activePattern is null && editorDrag)) CancelSnapRoll();
         // Idle Bobbing in the Teleport tab stops while Action is held; it starts again once the play space has been still for a moment.
         if (origin != 0 && DashboardPanel.IsTeleportCategory(mode)) IdleBobDelta(false, now);
         if (BackgroundDragEnabled)
@@ -535,6 +562,7 @@ internal sealed partial class MainWindow
                 var (head, controller) = vr.Poses(origin);
                 if (head.Tracked && controller.Tracked)
                     routingDrag = !teleportEnabled || PlaySpace.Aim(head.Matrix, controller.Matrix, circle || sweep) is not { CanTeleport: true };
+                if (routingDrag) CancelSnapRoll(); // Keep Space Drag active: the press starts a drag
                 if (!routingDrag || BrakeNow == 100) spaceDragFalling = false;
             }
 
@@ -561,6 +589,7 @@ internal sealed partial class MainWindow
                     HideTarget();
                     if (customStart is Vector3 start)
                     {
+                        CancelSnapRoll(); // the pattern's playback writes absolute orientations
                         customPlayback = new CustomPlayback(saved, start);
                         AdvanceCustom(now);
                     }
@@ -588,7 +617,7 @@ internal sealed partial class MainWindow
             else status = ready;
             return;
         }
-        if (mode == TeleportMode.Fly)
+        if (mode == TeleportMode.Flight)
         {
             UpdateFly(origin, release, now);
             return;
@@ -598,7 +627,7 @@ internal sealed partial class MainWindow
             UpdateDrag(origin, release);
             return;
         }
-        if (mode == TeleportMode.ControllerTurn)
+        if (mode == TeleportMode.SpaceDrag3D)
         {
             UpdateControllerTurn(origin, release);
             return;

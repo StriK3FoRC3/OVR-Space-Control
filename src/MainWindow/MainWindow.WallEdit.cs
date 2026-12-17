@@ -116,7 +116,7 @@ internal sealed partial class MainWindow
     private bool StartWallEditing(bool forSpiderman)
     {
         if (PlacingAnyWalls || walls.Count == 0 || GimmickSettling) return false;
-        forSpiderman |= !(IsDragMode && mode != TeleportMode.Fly);
+        forSpiderman |= !(IsDragMode && mode != TeleportMode.Flight);
         CancelAction();
         placeDragging = false;
         placingWalls = !forSpiderman;

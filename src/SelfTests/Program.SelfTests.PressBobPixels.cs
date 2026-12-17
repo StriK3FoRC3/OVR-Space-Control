@@ -94,7 +94,7 @@ internal static partial class Program
         var noPointer = new DashboardPointerFrame(null, Rectangle.Empty, 0);
         var drag = ctx.Panel with { Mode = TeleportMode.SpaceDrag };
         var accent = ctx.Panel with { SettingsOpen = true, CenterColorPickerOpen = true };
-        var turn3D = ctx.Panel with { Mode = TeleportMode.ControllerTurn };
+        var turn3D = ctx.Panel with { Mode = TeleportMode.SpaceDrag3D };
         var kinds = new List<(string Name, PanelState State, Func<Rectangle> Target)>
         {
             ("row tile", drag, () => DashboardPanel.SpaceDragRows(drag).First(r => r.Action == DashboardAction.Bounce).Tile),

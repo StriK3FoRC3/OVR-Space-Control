@@ -74,7 +74,7 @@ internal static partial class Program
         // The editor checks below were written for the 4 x 2 grid with the modes in item order; the built-in default is 3 x 3 now.
         string?[] fourByTwo = [.. WristMenu.Items.Select(item => item.Mode.ToString()), null, null];
         ui.SetWristGrid(4, 2, fourByTwo.ToArray());
-        ui.SelectMode(TeleportMode.Normal);
+        ui.SelectMode(TeleportMode.Teleport);
         ui.Act(DashboardAction.Settings);
         ui.Act(DashboardAction.WristSettings);
         ui.Act(DashboardAction.WristLayoutEdit);
@@ -99,8 +99,8 @@ internal static partial class Program
         var editor0 = ui.PanelStateNow;
         int extra = editor0.WristPatterns!.Length; // the saved test pattern is in the list too
         Check(editor0 is { WristSettingsOpen: true, WristLayoutOpen: true, WristColumns: 4, WristRows: 2, WristDrag: null } && Slots().Length == 8 && Slots()[0] == "SpaceDrag" && Slots()[7] is null &&
-            DashboardPanel.WristItemCount(editor0) == 10 + extra && extra == 1 && ui.WristLayoutNow.Entries.Count == 6,
-            "The wrist menu editor opens on the default 4 x 2 grid with the six modes placed and the ten toggles in the list");
+            DashboardPanel.WristItemCount(editor0) == 17 + extra && extra == 1 && ui.WristLayoutNow.Entries.Count == 6,
+            "The wrist menu editor opens on the default 4 x 2 grid with the six modes placed and the seventeen toggles in the list");
         ui.PointerAt(ListRow(0), true);
         var pressedItem = ui.PanelStateNow.WristDrag;
         ui.PointerAt(ListRow(0) + new Size(2, 3), null);
@@ -109,27 +109,27 @@ internal static partial class Program
         var dragging = ui.PanelStateNow.WristDrag;
         ui.PointerAt(CellMiddle(7), false);
         Check(pressedItem is { Key: "toggle:IdleBobbing", From: -1, Active: false } && tinyMove is { Active: false } && dragging is { Active: true, Key: "toggle:IdleBobbing" } &&
-            ui.PanelStateNow.WristDrag is null && Slots()[7] == "toggle:IdleBobbing" && ui.WristLayoutNow.Entries.Count == 7 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 9 + extra,
+            ui.PanelStateNow.WristDrag is null && Slots()[7] == "toggle:IdleBobbing" && ui.WristLayoutNow.Entries.Count == 7 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 16 + extra,
             "Dragging a listed item onto an empty cell places it there; a few pixels of movement is still a tap, and the drag shows while it moves");
         Drag(CellMiddle(0), CellMiddle(1));
-        Check(Slots()[0] == "ControllerTurn" && Slots()[1] == "SpaceDrag" && ui.WristLayoutNow.Entries[0].Mode == TeleportMode.ControllerTurn,
+        Check(Slots()[0] == "SpaceDrag3D" && Slots()[1] == "SpaceDrag" && ui.WristLayoutNow.Entries[0].Mode == TeleportMode.SpaceDrag3D,
             "Dragging a placed button onto another one swaps them");
         Drag(CellMiddle(7), ListRow(1));
-        Check(Slots()[7] is null && ui.WristLayoutNow.Entries.Count == 6 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 10 + extra,
+        Check(Slots()[7] is null && ui.WristLayoutNow.Entries.Count == 6 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 17 + extra,
             "Dragging a placed button back to the list takes it off the menu");
         Drag(CellMiddle(2), CellMiddle(7));
-        Check(Slots()[2] is null && Slots()[7] == "Fly",
+        Check(Slots()[2] is null && Slots()[7] == "Flight",
             "Dragging a placed button onto an empty cell moves it");
         Drag(CellMiddle(3), new Point(300, 650));
         Check(Slots()[3] is null && ui.WristLayoutNow.Entries.Count == 5,
             "Dropping a placed button anywhere off the grid takes it off the menu");
         Drag(ListRow(4), CellMiddle(4)); // the list now starts with the mode taken off the menu, so Place walls is the fifth row
-        Check(Slots()[4] == "toggle:Walls" && DashboardPanel.WristItemCount(ui.PanelStateNow) == 11 + extra && ui.PanelStateNow.WristDrag is null &&
+        Check(Slots()[4] == "toggle:Walls" && DashboardPanel.WristItemCount(ui.PanelStateNow) == 18 + extra && ui.PanelStateNow.WristDrag is null &&
             DashboardPanel.WristPalette(ui.PanelStateNow).Any(e => e.Mode == TeleportMode.Circle && !e.IsToggle),
             "Dropping a listed item onto an occupied cell replaces it, and the replaced item goes back to the list");
         ui.PointerAt(ListRow(0), true);
         ui.PointerAt(ListRow(0), false);
-        Check(Slots()[2] == "Normal" && Slots()[3] is null,
+        Check(Slots()[2] == "Teleport" && Slots()[3] is null,
             "Tapping a listed item puts it in the first free cell");
         var before = Slots().ToArray();
         ui.PointerAt(CellMiddle(1), true);
@@ -154,7 +154,7 @@ internal static partial class Program
         for (int i = 0; i < 8; i++) ui.Act(DashboardAction.WristColumnsDown);
         for (int i = 0; i < 8; i++) ui.Act(DashboardAction.WristRowsDown);
         Check(ui.PanelStateNow is { WristColumns: 1, WristRows: 1 } && Slots().Length == 1 && ui.WristLayoutNow.TextureSize == new Size(253, 159) &&
-            ui.WristLayoutNow.Entries.Count <= 1 && DashboardPanel.WristItemCount(ui.PanelStateNow) >= 14 + extra && shownBefore > 1,
+            ui.WristLayoutNow.Entries.Count <= 1 && DashboardPanel.WristItemCount(ui.PanelStateNow) >= 15 + extra && shownBefore > 1,
             "Shrinking the grid to 1 x 1 keeps only the first cell and puts the other items back in the list");
         for (int i = 0; i < 12; i++) { ui.Act(DashboardAction.WristColumnsUp); ui.Act(DashboardAction.WristRowsUp); }
         Check(ui.PanelStateNow is { WristColumns: 10, WristRows: 10 } && Slots().Length == 100 && ui.WristLayoutNow.TextureSize == new Size(2368, 1428),
@@ -163,7 +163,7 @@ internal static partial class Program
         for (int cell = 0; cell < 100; cell++)
             if (ui.WristSlotsNow[cell] is not null) Drag(CellMiddle(cell), ListRow(0));
         Check(ui.WristLayoutNow.Entries.Count == 0 && ui.WristLayoutNow.Items.Count == 0 && ui.WristLayoutNow.HitTest(new Vector2(.5f, .5f)) == -1 &&
-            WristMenu.Render(TeleportMode.Normal, ui.WristLayoutNow).Length == ui.WristLayoutNow.UploadSize.Width * ui.WristLayoutNow.UploadSize.Height * 4,
+            WristMenu.Render(TeleportMode.Teleport, ui.WristLayoutNow).Length == ui.WristLayoutNow.UploadSize.Width * ui.WristLayoutNow.UploadSize.Height * 4,
             "A menu with every cell empty has no buttons and renders without error (the overlay is hidden then)");
         ui.Act(DashboardAction.WristLayoutEdit);
         for (int i = 0; i < 12; i++) ui.Act(DashboardAction.WristPointedDown); // start from 0 (the default is 10)
@@ -207,7 +207,7 @@ internal static partial class Program
             Slots()[4] == "Circle" && Slots()[5] == "Sweep" && ui.PanelStateNow.WristDrag is null,
             "A drag over the line between two cells (within a fifth of a cell either side) targets both; elsewhere in a cell it targets that cell, and nothing spans past the row end");
         Drag(CellMiddle(6), CellMiddle(1));
-        Check(Slots()[1] == "toggle:IdleBobbing" && Slots()[0] == "SpaceDrag" && Slots()[6] == "ControllerTurn" && Slots()[7] is null && !Slots().Contains(WristLayout.SpanMarker),
+        Check(Slots()[1] == "toggle:IdleBobbing" && Slots()[0] == "SpaceDrag" && Slots()[6] == "SpaceDrag3D" && Slots()[7] is null && !Slots().Contains(WristLayout.SpanMarker),
             "Dragging a wide button onto the middle of one cell makes it a single cell again and swaps what was there into the cell it left");
         string?[] wideBefore = Slots().ToArray();
         Drag(CellMiddle(0), EdgeAfter(2));
@@ -242,24 +242,24 @@ internal static partial class Program
         ui.Act(DashboardAction.WristLayoutEdit);
         ui.Act(DashboardAction.WristColumnsDown);
         ui.Act(DashboardAction.WristLayoutEdit);
-        Check(WristLayout.Create(["Custom", "Fly"], 4, 2).Entries.Count == 1 && !WristLayout.Catalog(null).Any(e => e.Key == "Custom"),
+        Check(WristLayout.Create(["Custom", "Flight"], 4, 2).Entries.Count == 1 && !WristLayout.Catalog(null).Any(e => e.Key == "Custom"),
             "The removed Custom wrist item is dropped from a saved layout");
         ui.Act(DashboardAction.WristResetSettings);
         ui.Act(DashboardAction.WristResetConfirm);
         ui.SetWristGrid(4, 2, fourByTwo.ToArray());
 
         // A saved pattern placed on the wrist menu drops out of it when the pattern is deleted.
-        ui.SetWristGrid(5, 2, [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", null]); // three toggles on the menu, so the pattern card is within the visible part of the list
+        ui.SetWristGrid(9, 2, [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:SmoothReset", "toggle:Walls", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:DirectWalk", "toggle:RubberBand", null, null]); // ten toggles on the menu, so the pattern card is within the visible part of the list
         ui.Act(DashboardAction.WristLayoutEdit);
         string patternKey = ui.PanelStateNow.WristPatterns![0].Key;
-        Drag(ListRow(7), CellMiddle(9));
-        Check(Slots()[9] == WristEntry.PatternKey(patternKey) && ui.WristLayoutNow.Entries[^1].Pattern == patternKey,
+        Drag(ListRow(DashboardPanel.WristPalette(ui.PanelStateNow).ToList().FindIndex(e => e.Pattern == patternKey)), CellMiddle(16)); // the pattern card comes after the toggles
+        Check(Slots()[16] == WristEntry.PatternKey(patternKey) && ui.WristLayoutNow.Entries[^1].Pattern == patternKey,
             "A saved pattern can be dragged from the list onto the wrist menu");
         ui.Act(DashboardAction.Custom);
         ui.Act(DashboardAction.PatternRow);
         ui.Act(DashboardAction.DeletePattern);
         ui.Act(DashboardAction.ConfirmDelete);
-        Check(Slots()[9] is null && ui.WristLayoutNow.Entries.All(entry => !entry.IsPattern),
+        Check(Slots()[16] is null && ui.WristLayoutNow.Entries.All(entry => !entry.IsPattern),
             "Deleting a saved pattern takes its button off the wrist menu");
         ui.SetWristGrid(4, 2, fourByTwo.ToArray());
 
@@ -269,14 +269,14 @@ internal static partial class Program
         bool startsOff = !toggles.WristToggleOn(WristToggle.IdleBobbing);
         toggles.Act(DashboardAction.IdleHoverBobbing); // global: on in every mode
         bool allOn = true;
-        foreach (var m in new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Circle })
+        foreach (var m in new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Circle })
         {
             toggles.SelectMode(m);
             allOn &= toggles.WristToggleOn(WristToggle.IdleBobbing);
         }
         toggles.Act(DashboardAction.WristBobbingAll);
         bool allOff = true;
-        foreach (var m in new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn, TeleportMode.Fly, TeleportMode.Normal })
+        foreach (var m in new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D, TeleportMode.Flight, TeleportMode.Teleport })
         {
             toggles.SelectMode(m);
             allOff &= !toggles.WristToggleOn(WristToggle.IdleBobbing);
@@ -285,18 +285,18 @@ internal static partial class Program
         Check(startsOff && allOn && allOff && toggles.WristToggleOn(WristToggle.IdleBobbing),
             "Idle bobbing is one global switch: every mode shows the same value and a press flips it for all");
 
-        toggles.SelectMode(TeleportMode.ControllerTurn);
+        toggles.SelectMode(TeleportMode.SpaceDrag3D);
         toggles.Act(DashboardAction.Bounce);
         toggles.Act(DashboardAction.CeilingToggle); // 3D Space Drag only
         toggles.SelectMode(TeleportMode.SpaceDrag);
         bool dragShowsOff = !toggles.WristToggleOn(WristToggle.FloorBounce) && !toggles.WristToggleOn(WristToggle.CeilingBounce);
-        toggles.SelectMode(TeleportMode.Fly);
+        toggles.SelectMode(TeleportMode.Flight);
         bool flyShowsAny = toggles.WristToggleOn(WristToggle.FloorBounce) && toggles.WristToggleOn(WristToggle.CeilingBounce);
         toggles.Act(DashboardAction.WristFloorBounceAll);
         toggles.Act(DashboardAction.WristCeilingBounceAll);
         toggles.SelectMode(TeleportMode.SpaceDrag);
         bool spaceDragOff = !toggles.WristToggleOn(WristToggle.FloorBounce) && !toggles.WristToggleOn(WristToggle.CeilingBounce);
-        toggles.SelectMode(TeleportMode.ControllerTurn);
+        toggles.SelectMode(TeleportMode.SpaceDrag3D);
         bool turnOff = !toggles.WristToggleOn(WristToggle.FloorBounce) && !toggles.WristToggleOn(WristToggle.CeilingBounce);
         toggles.Act(DashboardAction.WristFloorBounceAll);
         toggles.Act(DashboardAction.WristCeilingBounceAll);
@@ -323,7 +323,7 @@ internal static partial class Program
             "Place walls and Show boundaries act like their buttons in the app; the walls item reads Place walls, Cancel while placing and Edit walls with four walls");
         var offState = new WristToggleState(0, "Place walls");
         bool defaultHasToggles = toggles.WristToggles() != default;
-        toggles.SetWristGrid(3, 2, ["SpaceDrag", "ControllerTurn", "Fly", "Circle", "Sweep", "Normal"]);
+        toggles.SetWristGrid(3, 2, ["SpaceDrag", "SpaceDrag3D", "Flight", "Circle", "Sweep", "Teleport"]);
         Check(defaultHasToggles && toggles.WristToggles() == default && offState != new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing), "Place walls") &&
             offState != new WristToggleState(0, "Remove walls") && new WristToggleState(5, "Place walls") == new WristToggleState(5, "Place walls"),
             "The wrist panel's toggle state is a value that only differs when a toggle or the walls label does, and is empty while no toggle is on the menu");
@@ -338,7 +338,7 @@ internal static partial class Program
             using var saving = new MainWindow(connectOnShow: false);
             saving.UsePatternLibrary(library);
             saving.UseSettingsFileForTest(new SettingsFile(patternPath + ".settings"));
-            saving.SelectMode(TeleportMode.Fly);
+            saving.SelectMode(TeleportMode.Flight);
             saving.ClearSaveScheduleForTest();
             saving.ActivateWrist(WristEntry.ForPattern(library.KeyOf(1)!, "Pattern A"));
             bool opened = saving.PanelStateNow.Mode == TeleportMode.Custom && saving.SaveScheduledNow;

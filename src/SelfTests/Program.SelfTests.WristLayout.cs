@@ -97,7 +97,7 @@ internal static partial class Program
                         if (other != item) layoutsOk &= !r.IntersectsWith(layout.Bounds(other));
                 }
             }
-            var twoModes = WristLayout.Create(["SpaceDrag", "Fly"], 2, 1);
+            var twoModes = WristLayout.Create(["SpaceDrag", "Flight"], 2, 1);
             Check(layoutsOk && twoModes.Items.Count == 2 && twoModes.Bounds(0).Y == twoModes.Bounds(1).Y && twoModes.Bounds(0).X < twoModes.Bounds(1).X &&
                 WristLayout.All.Bounds(0) == new Rectangle(14, 14, 225, 131) && WristLayout.All.Bounds(4).Y > WristLayout.All.Bounds(0).Y &&
                 WristLayout.All.RowOfSlot(2) == 0 && WristLayout.All.RowOfSlot(3) == 1 && WristLayout.All.Entries.Count == WristMenu.Count + 3 && WristLayout.All.RowOfSlot(8) == 2,
@@ -137,7 +137,6 @@ internal static partial class Program
             TargetOf(wristRight, DashboardAction.WristLayoutEdit).Y > TargetOf(wristRight, DashboardAction.WristTransparencyDown).Y &&
             TargetOf(wristRight, DashboardAction.WristBackground).Y > TargetOf(wristRight, DashboardAction.WristOutlineAlways).Y,
             "On the wrist menu settings page Reset settings sits left of Done on one line, and the steppers of each card line up in one column");
-        ctx.WristPage = wristPage;
     }
 
     private static void TestWristLayoutEditor(SelfTestContext ctx)
@@ -200,12 +199,12 @@ internal static partial class Program
             var morePatterns = Enumerable.Range(0, 10).Select(i => ($"p{i}.json", $"Pattern {i}")).ToArray();
             var withPatterns = layoutPage with { WristPatterns = morePatterns };
             var scrolled = withPatterns with { WristScroll = 100 };
-            var withoutFly = layoutPage with { WristSlots = ["SpaceDrag", "ControllerTurn", null, "Normal", "Circle", "Sweep", null, null] };
+            var withoutFly = layoutPage with { WristSlots = ["SpaceDrag", "SpaceDrag3D", null, "Teleport", "Circle", "Sweep", null, null] };
             int listTop = DashboardPanel.WristListBounds.Top, listBottom = DashboardPanel.WristListBounds.Bottom;
             var thumbTop = DashboardPanel.WristScrollThumb(0, 15);
             var thumbEnd = DashboardPanel.WristScrollThumb(DashboardPanel.WristScrollMax(15), 15);
-            Check(DashboardPanel.WristItemCount(layoutPage) == 10 && DashboardPanel.WristItemCount(withPatterns) == 20 && DashboardPanel.WristItemCount(withoutFly) == 11 &&
-                DashboardPanel.WristPalette(withoutFly)[0].Mode == TeleportMode.Fly && DashboardPanel.WristPalette(layoutPage)[0].Toggle == WristToggle.IdleBobbing &&
+            Check(DashboardPanel.WristItemCount(layoutPage) == 17 && DashboardPanel.WristItemCount(withPatterns) == 27 && DashboardPanel.WristItemCount(withoutFly) == 18 &&
+                DashboardPanel.WristPalette(withoutFly)[0].Mode == TeleportMode.Flight && DashboardPanel.WristPalette(layoutPage)[0].Toggle == WristToggle.IdleBobbing &&
                 DashboardPanel.WristScrollMax(6) == 0 && DashboardPanel.WristScrollMax(7) > 0 && DashboardPanel.WristScrollMax(15) == 656 - DashboardPanel.WristListBounds.Height &&
                 DashboardPanel.HitTest(ListCard(0), layoutPage) == DashboardAction.WristPaletteItem &&
                 DashboardPanel.HitTest(ListCard(1), layoutPage) == DashboardAction.WristPaletteItem + 1 &&
@@ -221,7 +220,7 @@ internal static partial class Program
                 DashboardPanel.HitTarget(new PointF(1008, listBottom - 1), scrolled).Bounds.Bottom == listBottom &&
                 DashboardPanel.HitTest(new Point(1008, listTop + 1), scrolled) == DashboardAction.WristPaletteItem + 3 &&
                 DashboardPanel.HitTest(new Point(1008, listTop - 1), scrolled) == DashboardAction.None &&
-                DashboardPanel.HitTest(new Point(868, listBottom - 34), withPatterns with { WristScroll = 5000 }) == DashboardAction.WristPaletteItem + 18,
+                DashboardPanel.HitTest(new Point(868, listBottom - 34), withPatterns with { WristScroll = 5000 }) == DashboardAction.WristPaletteItem + 26,
                 "The wrist item list holds what is not on the menu in two columns, scrolls by pixels, hits cards at their scrolled position and clips them at the list edges");
             // Expected indices computed from the card geometry (not literals): the card under a point of the scrolled list, clipped to the list.
             DashboardAction CardAt(PanelState state, Point p) => Enumerable.Range(0, DashboardPanel.WristItemCount(state))
@@ -236,22 +235,22 @@ internal static partial class Program
 
             // The grid: every button keeps its size, so the texture and the overlay grow with the columns and rows (default 3 x 3 = 723 x 441).
             var library = new[] { ("a.json", "Pattern 1"), ("b.json", "Pattern 2"), ("c.json", "Corkscrew dive") };
-            var smallest = WristLayout.Create(["Fly"], 1, 1);
-            var biggest = WristLayout.Create(["Fly"], 6, 4);
-            var clamped = WristLayout.Create(["Fly"], 99, 0);
+            var smallest = WristLayout.Create(["Flight"], 1, 1);
+            var biggest = WristLayout.Create(["Flight"], 6, 4);
+            var clamped = WristLayout.Create(["Flight"], 99, 0);
             float growWidth = WristMenu.WidthFor(100, biggest), growHeight = WristMenu.HeightFor(growWidth, biggest);
             Check(WristLayout.All.TextureSize == new Size(723, 441) && smallest.TextureSize == new Size(253, 159) && biggest.TextureSize == new Size(1428, 582) &&
                 biggest.TextureWidth <= 2048 && clamped.Columns == 10 && clamped.Rows == 1 &&
                 WristLayout.TextureWidthFor(5) > WristLayout.TextureWidthFor(4) && WristLayout.TextureHeightFor(3) > WristLayout.TextureHeightFor(2) &&
                 Math.Abs(WristMenu.WidthFor(100, WristLayout.All) - .16f) < 1e-6f && Math.Abs(growWidth - .16f * 1428 / 723) < 1e-5f &&
                 Math.Abs(growHeight / growWidth - 582f / 1428) < 1e-5f && Math.Abs(WristMenu.WidthFor(50, biggest) - growWidth / 2) < 1e-6f &&
-                WristMenu.Render(TeleportMode.Fly, biggest).Length == 1428 * 582 * 4 && WristMenu.Render(TeleportMode.Fly, smallest).Length == 253 * 159 * 4 &&
+                WristMenu.Render(TeleportMode.Flight, biggest).Length == 1428 * 582 * 4 && WristMenu.Render(TeleportMode.Flight, smallest).Length == 253 * 159 * 4 &&
                 WristMenu.RenderGrabOutline(biggest.TextureSize).Length == 1428 * 582 * 4 &&
                 WristLayout.All.Bounds(0).Width == biggest.Bounds(0).Width && WristLayout.All.Bounds(0).Height == biggest.Bounds(0).Height,
                 "The wrist menu texture and overlay grow with the columns and rows while every button keeps its size, and stay unscaled up to 6 x 4 (the 2048 pixel upload cap only applies to wider grids, see the 10 x 10 checks)");
             CheckTenByTen(ctx);
             // Hit-testing in a grid that is not the default: buttons, empty cells, gaps, and the overlay maths for its different aspect ratio.
-            string?[] wideSlots = ["Fly", "toggle:Walls", null, "pattern:b.json", "Sweep", null, "toggle:IdleBobbing", "ghost", "SpaceDrag", null, "pattern:gone.json", "Fly", "Normal", null, "Circle"];
+            string?[] wideSlots = ["Flight", "toggle:Walls", null, "pattern:b.json", "Sweep", null, "toggle:IdleBobbing", "ghost", "SpaceDrag", null, "pattern:gone.json", "Flight", "Teleport", null, "Circle"];
             var wide = WristLayout.Create(wideSlots, 5, 3, library);
             int[] wideCells = [0, 1, 3, 4, 6, 8, 12, 14];
             bool wideHits = wide.Items.All(i => wide.CellOfSlot(i) == wideCells[i] && wide.Bounds(i) == WristLayout.CellBounds(wideCells[i], 5) &&
@@ -273,36 +272,36 @@ internal static partial class Program
                 wide.Entries.Count(e => e.IsToggle) == 2 && wide.Entries[2].Pattern == "b.json" && wide.Entries.Select(e => e.Key).Distinct().Count() == 8,
                 "In a non-default grid every placed button hits where it is drawn, empty cells and gaps hit nothing, unknown and repeated items are left out, and overlays sit on their buttons");
             // Resizing keeps every item in its row and column; items in cells that are gone are back in the list.
-            string?[] grid42 = ["SpaceDrag", "ControllerTurn", "Fly", "Normal", "Circle", "Sweep", "Custom", null];
+            string?[] grid42 = ["SpaceDrag", "SpaceDrag3D", "Flight", "Teleport", "Circle", "Sweep", "Custom", null];
             var narrower = WristLayout.Resize(grid42, 4, 2, 3, 2);
             var shorter = WristLayout.Resize(grid42, 4, 2, 4, 1);
             var bigger = WristLayout.Resize(grid42, 4, 2, 5, 3);
-            Check(narrower.SequenceEqual(["SpaceDrag", "ControllerTurn", "Fly", "Circle", "Sweep", "Custom"]) && shorter.SequenceEqual(["SpaceDrag", "ControllerTurn", "Fly", "Normal"]) &&
-                bigger.Length == 15 && bigger[0] == "SpaceDrag" && bigger[3] == "Normal" && bigger[4] == null && bigger[5] == "Circle" && bigger[7] == "Custom" && bigger.Skip(10).All(key => key is null) &&
-                WristLayout.Palette(narrower, library).Any(e => e.Mode == TeleportMode.Normal && !e.IsPattern) && WristLayout.Palette(narrower, library).Count == 14 &&
+            Check(narrower.SequenceEqual(["SpaceDrag", "SpaceDrag3D", "Flight", "Circle", "Sweep", "Custom"]) && shorter.SequenceEqual(["SpaceDrag", "SpaceDrag3D", "Flight", "Teleport"]) &&
+                bigger.Length == 15 && bigger[0] == "SpaceDrag" && bigger[3] == "Teleport" && bigger[4] == null && bigger[5] == "Circle" && bigger[7] == "Custom" && bigger.Skip(10).All(key => key is null) &&
+                WristLayout.Palette(narrower, library).Any(e => e.Mode == TeleportMode.Teleport && !e.IsPattern) && WristLayout.Palette(narrower, library).Count == 21 &&
                 WristLayout.Resize(null, 4, 2, 2, 2).Length == 4 && WristLayout.Resize(grid42, 4, 2, 4, 2).SequenceEqual(grid42),
                 "Resizing the grid keeps each item in its row and column and drops the ones in removed cells (they return to the list)");
             // Dragging: from the list onto an empty or occupied cell, between cells (swap or move) and back to the list or off the grid.
-            string?[] strip = ["Fly", "Normal", null, null];
-            Check(WristLayout.Drop(strip, "Circle", -1, 2).SequenceEqual(["Fly", "Normal", "Circle", null]) &&
-                WristLayout.Drop(strip, "Circle", -1, 1).SequenceEqual(["Fly", "Circle", null, null]) &&
-                WristLayout.Drop(strip, "Normal", 1, 0).SequenceEqual(["Normal", "Fly", null, null]) &&
-                WristLayout.Drop(strip, "Normal", 1, 3).SequenceEqual(["Fly", null, null, "Normal"]) &&
-                WristLayout.Drop(strip, "Normal", 1, -1).SequenceEqual(["Fly", null, null, null]) &&
-                WristLayout.Drop(strip, "Fly", 0, 0).SequenceEqual(strip) && WristLayout.Drop(strip, "Fly", 0, 9).SequenceEqual([null, "Normal", null, null]) &&
-                WristLayout.Drop(strip, "Circle", -1, -1).SequenceEqual(strip) && WristLayout.Drop(strip, "Fly", -1, 3).Count(key => key == "Fly") == 1 &&
+            string?[] strip = ["Flight", "Teleport", null, null];
+            Check(WristLayout.Drop(strip, "Circle", -1, 2).SequenceEqual(["Flight", "Teleport", "Circle", null]) &&
+                WristLayout.Drop(strip, "Circle", -1, 1).SequenceEqual(["Flight", "Circle", null, null]) &&
+                WristLayout.Drop(strip, "Teleport", 1, 0).SequenceEqual(["Teleport", "Flight", null, null]) &&
+                WristLayout.Drop(strip, "Teleport", 1, 3).SequenceEqual(["Flight", null, null, "Teleport"]) &&
+                WristLayout.Drop(strip, "Teleport", 1, -1).SequenceEqual(["Flight", null, null, null]) &&
+                WristLayout.Drop(strip, "Flight", 0, 0).SequenceEqual(strip) && WristLayout.Drop(strip, "Flight", 0, 9).SequenceEqual([null, "Teleport", null, null]) &&
+                WristLayout.Drop(strip, "Circle", -1, -1).SequenceEqual(strip) && WristLayout.Drop(strip, "Flight", -1, 3).Count(key => key == "Flight") == 1 &&
                 WristLayout.FirstEmptyCell(strip) == 2 && WristLayout.FirstEmptyCell(["a", "b"]) == -1 && strip[2] is null,
                 "Dropping an item places it, swaps or replaces on an occupied cell, moves it to an empty one, removes it off the grid, and never repeats it");
             // Wide buttons: the key sits in the left cell and the span marker in the right one; they cover two cells of a row.
             string? wm = WristLayout.SpanMarker;
-            string?[] baseRow = ["Fly", "Normal", null, null, "Circle", null, null, null];
+            string?[] baseRow = ["Flight", "Teleport", null, null, "Circle", null, null, null];
             string?[] wideCard = ["Sweep", wm, null, null, "Circle", null, null, null];
-            string?[] twoWide = ["Fly", wm, "Normal", wm, null, null, null, null];
-            Check(WristLayout.Drop(baseRow, 4, "Sweep", -1, 2, true).SequenceEqual(["Fly", "Normal", "Sweep", wm, "Circle", null, null, null]) &&
+            string?[] twoWide = ["Flight", wm, "Teleport", wm, null, null, null, null];
+            Check(WristLayout.Drop(baseRow, 4, "Sweep", -1, 2, true).SequenceEqual(["Flight", "Teleport", "Sweep", wm, "Circle", null, null, null]) &&
                 WristLayout.Drop(baseRow, 4, "Sweep", -1, 0, true).SequenceEqual(wideCard) &&
-                WristLayout.Drop(baseRow, 4, "Circle", 4, 0, true).SequenceEqual(["Circle", wm, null, null, "Fly", null, null, null]) &&
-                WristLayout.Drop(baseRow, 4, "Sweep", -1, 3, true).SequenceEqual(["Fly", "Normal", null, "Sweep", "Circle", null, null, null]) &&
-                WristLayout.Drop(baseRow, 4, "Sweep", -1, 7, true).SequenceEqual(["Fly", "Normal", null, null, "Circle", null, null, "Sweep"]) &&
+                WristLayout.Drop(baseRow, 4, "Circle", 4, 0, true).SequenceEqual(["Circle", wm, null, null, "Flight", null, null, null]) &&
+                WristLayout.Drop(baseRow, 4, "Sweep", -1, 3, true).SequenceEqual(["Flight", "Teleport", null, "Sweep", "Circle", null, null, null]) &&
+                WristLayout.Drop(baseRow, 4, "Sweep", -1, 7, true).SequenceEqual(["Flight", "Teleport", null, null, "Circle", null, null, "Sweep"]) &&
                 WristLayout.Drop(wideCard, 4, "Sweep", 0, 1, true).SequenceEqual([null, "Sweep", wm, null, "Circle", null, null, null]) &&
                 WristLayout.Drop(wideCard, 4, "Sweep", 0, 0, true).SequenceEqual(wideCard),
                 "Dropping on the line between two cells makes a wide button; the buttons under it are swapped into the cells it left or go back to the list; it never spills over a row end");
@@ -310,13 +309,13 @@ internal static partial class Program
                 WristLayout.Drop(wideCard, 4, "Sweep", 0, 0, false).SequenceEqual(["Sweep", null, null, null, "Circle", null, null, null]) &&
                 WristLayout.Drop(wideCard, 4, "Sweep", 0, 4, false).SequenceEqual(["Circle", null, null, null, "Sweep", null, null, null]) &&
                 WristLayout.Drop(wideCard, 4, "Circle", 4, 1, false).SequenceEqual([null, "Circle", null, null, "Sweep", null, null, null]) &&
-                WristLayout.Drop(wideCard, 4, "Normal", -1, 1, false).SequenceEqual([null, "Normal", null, null, "Circle", null, null, null]) &&
+                WristLayout.Drop(wideCard, 4, "Teleport", -1, 1, false).SequenceEqual([null, "Teleport", null, null, "Circle", null, null, null]) &&
                 WristLayout.Drop(wideCard, 4, "Sweep", 0, -1, false).SequenceEqual([null, null, null, null, "Circle", null, null, null]) &&
-                WristLayout.Drop(twoWide, 4, "Fly", 0, 2, true).SequenceEqual(["Normal", wm, "Fly", wm, null, null, null, null]),
+                WristLayout.Drop(twoWide, 4, "Flight", 0, 2, true).SequenceEqual(["Teleport", wm, "Flight", wm, null, null, null, null]),
                 "A wide button dropped on the middle of one cell is a single one again; a button dropped on a wide one replaces or swaps the whole wide button");
             var wideLayout = WristLayout.Create(wideCard, 4, 2);
-            var wideRight = WristLayout.Create(["Fly", "Normal", wm, "Sweep", null, null, null, wm], 4, 2);
-            var wideSlot = WristLayout.Create(["Fly", wm, "Normal", null, "Circle", null, null, null], 4, 2);
+            var wideRight = WristLayout.Create(["Flight", "Teleport", wm, "Sweep", null, null, null, wm], 4, 2);
+            var wideSlot = WristLayout.Create(["Flight", wm, "Teleport", null, "Circle", null, null, null], 4, 2);
             var wideCell = WristLayout.CellBounds(0, 4);
             var widePanelRel = Matrix34.FromBasis(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Zero);
             var widePanelPose = Matrix34.FromBasis(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new Vector3(0, 1, -.5f));
@@ -339,57 +338,57 @@ internal static partial class Program
                 Math.Abs(WristMenu.SelectedOutlineWidth(wideSlotWidth, 0, wideSlot) - wideSlotWidth * (460 + 2 * WristMenu.OutlinePad) / wideSlot.TextureWidth) < 1e-6f &&
                 Math.Abs(wideHighlight.Position.X - (wideSlotWidth * ((14 + 230f) / wideSlot.TextureWidth - .5f))) < 1e-5f &&
                 WristMenu.RenderSelectedOutline(wideSlot.Bounds(0).Size).Length == (460 + 2 * WristMenu.OutlinePad) * (131 + 2 * WristMenu.OutlinePad) * 4 &&
-                WristMenu.Render(TeleportMode.Fly, wideSlot).Length == wideSlot.TextureWidth * wideSlot.TextureHeight * 4 &&
-                !WristMenu.Render(TeleportMode.Fly, wideSlot).SequenceEqual(WristMenu.Render(TeleportMode.Fly, WristLayout.Create(["Fly", null, "Normal", null, "Circle", null, null, null], 4, 2))) &&
-                WristMenu.SelectedSlot(TeleportMode.Fly, wideSlot) == 0 && wideRight.Entries.Count == 3 && wideRight.SpanOfSlot(2) == 1,
+                WristMenu.Render(TeleportMode.Flight, wideSlot).Length == wideSlot.TextureWidth * wideSlot.TextureHeight * 4 &&
+                !WristMenu.Render(TeleportMode.Flight, wideSlot).SequenceEqual(WristMenu.Render(TeleportMode.Flight, WristLayout.Create(["Flight", null, "Teleport", null, "Circle", null, null, null], 4, 2))) &&
+                WristMenu.SelectedSlot(TeleportMode.Flight, wideSlot) == 0 && wideRight.Entries.Count == 3 && wideRight.SpanOfSlot(2) == 1,
                 "A wide button on the wrist covers two cells (and the gap): it hits on both halves, its highlight and selected outline are two cells wide, and a marker with no button before it is ignored");
-            string?[] fromFile = WristLayout.Normalize([wm, "Fly", wm, wm, "Normal", wm], 2, 3, null);
-            Check(fromFile.SequenceEqual([null, "Fly", null, null, "Normal", wm]) &&
-                WristLayout.Normalize(["Fly", wm, wm, "Normal"], 4, 1, null).SequenceEqual(["Fly", wm, null, "Normal"]) &&
-                WristLayout.Normalize(["Fly", "Normal", null, wm], 4, 1, null).SequenceEqual(["Fly", "Normal", null, null]) &&
-                WristLayout.Palette(["Fly", wm, "Normal"], null).Count == WristMenu.Count + WristMenu.Toggles.Length - 2 && WristLayout.FirstEmptyCell(["Fly", wm, null]) == 2,
+            string?[] fromFile = WristLayout.Normalize([wm, "Flight", wm, wm, "Teleport", wm], 2, 3, null);
+            Check(fromFile.SequenceEqual([null, "Flight", null, null, "Teleport", wm]) &&
+                WristLayout.Normalize(["Flight", wm, wm, "Teleport"], 4, 1, null).SequenceEqual(["Flight", wm, null, "Teleport"]) &&
+                WristLayout.Normalize(["Flight", "Teleport", null, wm], 4, 1, null).SequenceEqual(["Flight", "Teleport", null, null]) &&
+                WristLayout.Palette(["Flight", wm, "Teleport"], null).Count == WristMenu.Count + WristMenu.Toggles.Length - 2 && WristLayout.FirstEmptyCell(["Flight", wm, null]) == 2,
                 "A wide button's marker is kept only right of a button in the same row; the list and the first free cell ignore it");
-            string?[] cutWide = ["Fly", "Normal", "Circle", wm, "Sweep", wm, null, null];
+            string?[] cutWide = ["Flight", "Teleport", "Circle", wm, "Sweep", wm, null, null];
             var cutColumns = WristLayout.Resize(cutWide, 4, 2, 3, 2);
             var cutRows = WristLayout.Resize(cutWide, 4, 2, 4, 1);
             var cutBoth = WristLayout.Resize(cutWide, 4, 2, 2, 2);
-            var cutAtEdge = WristLayout.Resize(["Fly", wm, null, null], 4, 1, 1, 1);
+            var cutAtEdge = WristLayout.Resize(["Flight", wm, null, null], 4, 1, 1, 1);
             var cutLayout = WristLayout.Create(cutColumns, 3, 2);
-            Check(cutColumns.SequenceEqual(["Fly", "Normal", "Circle", "Sweep", wm, null]) && cutLayout.SpanOfSlot(2) == 1 && cutLayout.Entries.Count == 4 && cutLayout.SpanOfSlot(3) == 2 &&
-                cutRows.SequenceEqual(["Fly", "Normal", "Circle", wm]) && cutBoth.SequenceEqual(["Fly", "Normal", "Sweep", wm]) && cutAtEdge.SequenceEqual(["Fly"]) &&
-                WristLayout.Create(cutAtEdge, 1, 1).SpanOfSlot(0) == 1 && WristLayout.Create(["Fly", wm], 1, 2).Entries.Count == 1 && WristLayout.Create(["Fly", wm], 1, 2).SpanOfSlot(0) == 1,
+            Check(cutColumns.SequenceEqual(["Flight", "Teleport", "Circle", "Sweep", wm, null]) && cutLayout.SpanOfSlot(2) == 1 && cutLayout.Entries.Count == 4 && cutLayout.SpanOfSlot(3) == 2 &&
+                cutRows.SequenceEqual(["Flight", "Teleport", "Circle", wm]) && cutBoth.SequenceEqual(["Flight", "Teleport", "Sweep", wm]) && cutAtEdge.SequenceEqual(["Flight"]) &&
+                WristLayout.Create(cutAtEdge, 1, 1).SpanOfSlot(0) == 1 && WristLayout.Create(["Flight", wm], 1, 2).Entries.Count == 1 && WristLayout.Create(["Flight", wm], 1, 2).SpanOfSlot(0) == 1,
                 "Shrinking the columns so they cut a wide button leaves a normal one in its first cell");
             // The items that are not on the menu: modes, the toggles that are not placed and the saved patterns, each exactly once, in that order.
             var notPlaced = WristLayout.Palette(WristLayout.DefaultSlots(), library).Select(e => e.Key).ToArray();
             var afterDelete = WristLayout.Create(["pattern:b.json", "Sweep", "pattern:c.json"], 4, 2, library.Where(item => item.Item1 != "b.json"));
             var renamed = WristLayout.Create(["pattern:b.json", "Sweep"], 4, 2, [("a.json", "Pattern 1"), ("b.json", "Renamed")]);
             var shownPatterns = WristLayout.Create(["pattern:b.json", "Sweep", "pattern:c.json", "toggle:Walls", "SpaceDrag"], 3, 2, library);
-            Check(notPlaced.SequenceEqual(["Circle", "Sweep", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Boundaries", "toggle:NextWall", "toggle:Upright", "pattern:a.json", "pattern:b.json", "pattern:c.json"]) &&
+            Check(notPlaced.SequenceEqual(["Circle", "Sweep", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Boundaries", "toggle:RubberBand", "toggle:NextWall", "toggle:Upright", "toggle:SmoothReset", "toggle:ResetOffset", "toggle:RollForward45", "toggle:RollBack45", "toggle:RollForward90", "toggle:RollBack90", "pattern:a.json", "pattern:b.json", "pattern:c.json"]) &&
                 WristLayout.Catalog(library).Count == WristMenu.Count + WristMenu.Toggles.Length + 3 && WristLayout.Palette(null, null).Count == WristMenu.Count + WristMenu.Toggles.Length &&
                 afterDelete.Entries.Count == 2 && afterDelete.Entries[0].Mode == TeleportMode.Sweep && afterDelete.Entries[1].Pattern == "c.json" &&
                 renamed.Entries[0].Pattern == "b.json" && renamed.Entries[0].Label == "Renamed" && renamed.Key != WristLayout.Create(["pattern:b.json", "Sweep"], 4, 2, library).Key &&
                 shownPatterns.Entries.Count == 5 && shownPatterns.Entries[0].Pattern == "b.json" && shownPatterns.Entries[2].Pattern == "c.json" && shownPatterns.Entries[3].Toggle == WristToggle.Walls &&
                 shownPatterns.Entries.Any(e => e.Label == "Corkscrew dive") && shownPatterns.Rows == 2 && shownPatterns.RowOfSlot(3) == 1 &&
-                WristLayout.Normalize(["Fly", "fly", "pattern:zzz.json", "toggle:Nope"], 2, 2, library).SequenceEqual(["Fly", null, null, null]),
+                WristLayout.Normalize(["Flight", "flight", "pattern:zzz.json", "toggle:Nope"], 2, 2, library).SequenceEqual(["Flight", null, null, null]),
                 "Saved patterns and toggles are wrist menu items: matched by file name or key, dropped when deleted, renamed in place, never repeated");
 
             // Settings from before the grid become its first cells; new settings round-trip with their empty cells.
-            var migrated = WristLayout.Migrate(["Custom", "pattern:b.json", "Sweep", "nonsense"], [TeleportMode.Fly], ["b.json", "ghost.json"]);
+            var migrated = WristLayout.Migrate(["Custom", "pattern:b.json", "Sweep", "nonsense"], [TeleportMode.Flight], ["b.json", "ghost.json"]);
             var migratedDefault = WristLayout.Migrate(null, null, null);
-            var migratedFew = WristLayout.Migrate(null, [TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.Fly], null);
+            var migratedFew = WristLayout.Migrate(null, [TeleportMode.Circle, TeleportMode.Sweep, TeleportMode.Custom, TeleportMode.Flight], null);
             var migratedAllHidden = WristLayout.Migrate(null, WristMenu.Items.Select(item => item.Mode), null);
             var migratedMany = WristLayout.Migrate(null, null, Enumerable.Range(0, 20).Select(i => $"p{i}.json"));
-            var restoredNew = WristLayout.Restore(99, 0, ["Fly", " ", "toggle:Walls"], null, null, null);
+            var restoredNew = WristLayout.Restore(99, 0, ["Flight", " ", "toggle:Walls"], null, null, null);
             Check(migrated.Columns == 4 && migrated.Rows == 2 &&
-                migrated.Slots.SequenceEqual(["pattern:b.json", "Sweep", "SpaceDrag", "ControllerTurn", "Normal", "Circle", "pattern:ghost.json", null]) &&
+                migrated.Slots.SequenceEqual(["pattern:b.json", "Sweep", "SpaceDrag", "SpaceDrag3D", "Teleport", "Circle", "pattern:ghost.json", null]) &&
                 migratedDefault.Columns == 4 && migratedDefault.Rows == 2 && migratedDefault.Slots.SequenceEqual(WristMenu.Items.Select(item => item.Mode.ToString()).Append(null).Append(null)) &&
                 WristLayout.Restore(0, 0, null, null, null, null) is { Columns: 3, Rows: 3 } fresh && fresh.Slots.SequenceEqual(WristLayout.DefaultSlots()) &&
                 WristLayout.Create(fresh.Slots, 3, 3).Key == WristLayout.Default.Key && WristLayout.All.Entries.Count == WristMenu.Count + 3 &&
-                migratedFew is { Columns: 3, Rows: 1 } && migratedFew.Slots.SequenceEqual(["SpaceDrag", "ControllerTurn", "Normal"]) &&
+                migratedFew is { Columns: 3, Rows: 1 } && migratedFew.Slots.SequenceEqual(["SpaceDrag", "SpaceDrag3D", "Teleport"]) &&
                 migratedAllHidden.Slots.Count(key => key is not null) == WristMenu.Count &&
                 migratedMany is { Columns: 6, Rows: 4 } && migratedMany.Slots.Length == 24 && migratedMany.Slots.All(key => key is not null) && migratedMany.Slots[6] == "pattern:p0.json" &&
-                restoredNew is { Columns: 10, Rows: 1 } && restoredNew.Slots.SequenceEqual(["Fly", null, "toggle:Walls", null, null, null, null, null, null, null]) &&
-                WristLayout.Restore(3, 3, WristLayout.DefaultSlots(), ["Fly"], [TeleportMode.Circle], null).Slots.SequenceEqual(WristLayout.DefaultSlots()) &&
+                restoredNew is { Columns: 10, Rows: 1 } && restoredNew.Slots.SequenceEqual(["Flight", null, "toggle:Walls", null, null, null, null, null, null, null]) &&
+                WristLayout.Restore(3, 3, WristLayout.DefaultSlots(), ["Flight"], [TeleportMode.Circle], null).Slots.SequenceEqual(WristLayout.DefaultSlots()) &&
                 WristLayout.GridFor(0) == (1, 1) && WristLayout.GridFor(5) == (4, 2) && WristLayout.GridFor(17) == (5, 4) && WristLayout.GridFor(99) == (6, 4),
                 "Settings from before the grid migrate in order (hidden modes left out, ticked patterns kept) into the smallest standard grid; slots from the grid are kept as saved");
 
@@ -403,14 +402,14 @@ internal static partial class Program
             var outlined = new int[WristLayout.MaxOutlines];
             int outlinedCount = WristMenu.SelectedSlots(outlined, TeleportMode.Custom, layoutForOutline, "c.json", bothOn);
             Check(outlineSlot == 0 && WristMenu.SelectedSlot(TeleportMode.Custom, layoutForOutline, "ghost.json") == -1 &&
-                WristMenu.SelectedSlot(TeleportMode.SpaceDrag, layoutForOutline) == 2 && WristMenu.SelectedSlot(TeleportMode.Normal, layoutForOutline) == -1 &&
+                WristMenu.SelectedSlot(TeleportMode.SpaceDrag, layoutForOutline) == 2 && WristMenu.SelectedSlot(TeleportMode.Teleport, layoutForOutline) == -1 &&
                 outlinedCount == 3 && outlined[0] == 0 && outlined[1] == 3 && outlined[2] == 4 &&
-                WristMenu.SelectedSlots(outlined, TeleportMode.Normal, layoutForOutline, null, default) == 0 &&
+                WristMenu.SelectedSlots(outlined, TeleportMode.Teleport, layoutForOutline, null, default) == 0 &&
                 !WristMenu.Render(TeleportMode.Custom, layoutForOutline, "c.json").SequenceEqual(WristMenu.Render(TeleportMode.Custom, layoutForOutline, "c.json", drawOutline: false)) &&
-                !WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, true, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Fly, layoutForOutline)) &&
-                !WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, false, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, false, new WristToggleState(WristToggleState.Bit(WristToggle.Walls), "Remove walls"))) &&
-                !WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, true, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Walls), "Remove walls"))) &&
-                !WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, false, new WristToggleState(0, "Cancel")).SequenceEqual(WristMenu.Render(TeleportMode.Fly, layoutForOutline, null, false, new WristToggleState(0, "Remove walls"))) &&
+                !WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, true, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Flight, layoutForOutline)) &&
+                !WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, false, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, false, new WristToggleState(WristToggleState.Bit(WristToggle.Walls), "Remove walls"))) &&
+                !WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, true, wallsOn).SequenceEqual(WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Walls), "Remove walls"))) &&
+                !WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, false, new WristToggleState(0, "Cancel")).SequenceEqual(WristMenu.Render(TeleportMode.Flight, layoutForOutline, null, false, new WristToggleState(0, "Remove walls"))) &&
                 WristMenu.Render(TeleportMode.SpaceDrag, layoutForOutline, null, drawOutline: false).Length == layoutForOutline.TextureWidth * layoutForOutline.TextureHeight * 4 &&
                 outlineTexture.Length == (outlineButton.Width + 2 * WristMenu.OutlinePad) * (outlineButton.Height + 2 * WristMenu.OutlinePad) * 4 &&
                 outlineTexture.Where((value, i) => i % 4 == 3 && value > 0).Any() &&

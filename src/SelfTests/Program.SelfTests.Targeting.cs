@@ -6,7 +6,7 @@ internal static partial class Program
 {
     private static void TestTargeting(SelfTestContext ctx)
     {
-        var head = new Matrix34(1, 0, 0, 1, 0, 1, 0, 1.7f, 0, 0, 1, 0);
+        var head = ctx.Head;
         var controller = new Matrix34(1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0);
         var aim = PlaySpace.Aim(head, controller);
         var target = aim?.FloorPoint;
@@ -27,11 +27,9 @@ internal static partial class Program
         Check(PlaySpace.ReleaseMovement(head, new Vector3(1, 0, -5000)) == new Vector3(0, 0, -5000),
             "Release has no distance cap");
 
-        var snapshot = new CalibrationSnapshot(
-            new Matrix34(0, 0, 1, 4, 0, 1, 0, 0, -1, 0, 0, 2),
-            [new Vector3(1, 0, -1)]);
-        var shifted = snapshot.Shift(new Vector3(3, 0, -2));
-        Vector3 oldCorner = snapshot.Origin.Position + snapshot.Origin.Rotate(snapshot.Corners[0]);
+        var snapshot = ctx.Snapshot;
+        var shifted = ctx.Shifted;
+        Vector3 oldCorner = ctx.OldCorner;
         Vector3 newCorner = shifted.Origin.Position + shifted.Origin.Rotate(shifted.Corners[0]);
         Check(oldCorner == newCorner, "Physical boundary placement after rotated-room shift");
         Check(shifted.Shift(new Vector3(-3, 0, 2)).Matches(snapshot), "Reversible translation");
@@ -61,22 +59,18 @@ internal static partial class Program
             gesture.Update(press).Origin == 5, "A cancelled Action hold stays cancelled until released");
         Check(Marshal.SizeOf<Matrix34>() == 48 && Marshal.SizeOf<TrackedPose>() == 80,
             "Native OpenVR pose layout");
-        ctx.Head = head;
-        ctx.Snapshot = snapshot;
-        ctx.Shifted = shifted;
-        ctx.OldCorner = oldCorner;
     }
 
     private static void TestPanelHits(SelfTestContext ctx)
     {
-        var panel = new PanelState(true, TeleportMode.Circle, CircleControls.Default, "", true);
+        var panel = ctx.Panel;
         var mainCard = TargetOf(panel, DashboardAction.Toggle);
         Check(ClickCentreGives(panel, DashboardAction.Toggle) &&
             DashboardPanel.HitTest(new PointF(mainCard.Right - 4, mainCard.Y + 4), panel) == DashboardAction.Toggle &&
             // In Normal mode the main switch still answers on its card, and the strips just outside the card answer nothing (the old check only sampled a gap beside it).
-            ClickCentreGives(panel with { Mode = TeleportMode.Normal }, DashboardAction.Toggle) &&
-            DashboardPanel.HitTest(new PointF(TargetOf(panel with { Mode = TeleportMode.Normal }, DashboardAction.Toggle).X - 6, mainCard.Y + 20), panel with { Mode = TeleportMode.Normal }) == DashboardAction.None &&
-            DashboardPanel.HitTest(new PointF(TargetOf(panel with { Mode = TeleportMode.Normal }, DashboardAction.Toggle).Right + 6, mainCard.Y + 20), panel with { Mode = TeleportMode.Normal }) == DashboardAction.None &&
+            ClickCentreGives(panel with { Mode = TeleportMode.Teleport }, DashboardAction.Toggle) &&
+            DashboardPanel.HitTest(new PointF(TargetOf(panel with { Mode = TeleportMode.Teleport }, DashboardAction.Toggle).X - 6, mainCard.Y + 20), panel with { Mode = TeleportMode.Teleport }) == DashboardAction.None &&
+            DashboardPanel.HitTest(new PointF(TargetOf(panel with { Mode = TeleportMode.Teleport }, DashboardAction.Toggle).Right + 6, mainCard.Y + 20), panel with { Mode = TeleportMode.Teleport }) == DashboardAction.None &&
             ClickCentreGives(panel, DashboardAction.Reset) &&
             ClickCentreGives(panel, DashboardAction.RadiusDown) &&
             ClickCentreGives(panel, DashboardAction.PointsUp) &&
@@ -87,9 +81,9 @@ internal static partial class Program
             DashboardPanel.HitTest(new PointF(550, 110), panel) == DashboardAction.Fly &&
             ClickCentreGives(panel, DashboardAction.Circle) &&
             ClickCentreGives(panel, DashboardAction.Sweep) &&
-            !HasTarget(panel with { Mode = TeleportMode.Normal }, DashboardAction.RadiusDown),
+            !HasTarget(panel with { Mode = TeleportMode.Teleport }, DashboardAction.RadiusDown),
             "Shared controls map to the displayed hit areas");
-        var flyPanel = panel with { Mode = TeleportMode.Fly, FlyDirection = DragPivot.Headset };
+        var flyPanel = panel with { Mode = TeleportMode.Flight, FlyDirection = DragPivot.Headset };
         DashboardAction[] flyClicks = [DashboardAction.FlySpeedDown, DashboardAction.FlySpeedUp, DashboardAction.FlyAccelerationDown, DashboardAction.FlyAccelerationUp, DashboardAction.FlyTopSpeedDown,
             DashboardAction.FlyTopSpeedUp, DashboardAction.BoostSpeedDown, DashboardAction.BoostSpeedUp, DashboardAction.ResistanceDown, DashboardAction.ResistanceUp, DashboardAction.GravityDown, DashboardAction.GravityUp,
             DashboardAction.FlyDirection, DashboardAction.DirectFlight, DashboardAction.Flight3D, DashboardAction.FlySmoothingDown, DashboardAction.FlySmoothingUp];
@@ -122,6 +116,5 @@ internal static partial class Program
             boostDown.Y > accelerationDown.Y && boostDown.X == accelerationDown.X && smoothingDown.X > boostDown.X + 400 &&
             TargetOf(flyPanel, DashboardAction.FlySpeedDown).Y < TargetOf(flyPanel, DashboardAction.GravityDown).Y,
             "Fly controls match their displayed positions");
-        ctx.Panel = panel;
     }
 }

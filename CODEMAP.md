@@ -1,192 +1,242 @@
 # OVR Space Control - code map
 
-C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src/`. `MainWindow`, `Program`, `DashboardPanel` and `OpenVr` are `partial` classes split by topic. Line 1 of every file says what it holds.
+C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src/`. `MainWindow`, `Program`, `DashboardPanel` and `OpenVr` are `partial` classes split by topic. Line 1 of every file says what it holds. The words after a colon are names to search for in that file.
 
 ## Working on the code
 - New code goes in the matching topic file. If a file grows past ~500 lines, start a new partial `<Class>.<Topic>.cs` in the same folder and add it to this map.
-- New self-test checks go in the matching topic file `src/SelfTests/Program.SelfTests.<Topic>.cs`; `Test()` only calls the topic methods in order.
+- New self-test checks go in the matching topic file `src/SelfTests/Program.SelfTests.<Topic>.cs`; a new topic goes in the topic table in `Program.SelfTests.cs`. A topic never relies on another topic's state.
 - `HandleAction` in `src/MainWindow/MainWindow.Actions.cs` holds all button actions: search for the `case DashboardAction.<Name>` line.
-- Build: `dotnet build -c Release -p:SkipNativeDriver=true` (without the flag it also builds the C++ driver via CMake).
-- Verify: `"bin/Release/net10.0-windows7.0/OVR Space Control.exe" --self-test <out.txt>` -> exit 0, file says "checks passed". UI images: `--preview-ui <folder>`.
+- Renaming a saved setting: rename the `AppSettings` property and add a step to `src/App/SettingsMigration.cs`, so old settings files are converted.
+- Build: `dotnet build -c Release -p:SkipNativeDriver=true` (without the flag it also builds and tests the C++ driver via CMake).
+- Verify: `"bin/Release/net10.0-windows7.0/OVR Space Control.exe" --self-test <out.txt>` -> exit 0, the file says "checks passed". Only some topics: set `OVR_SELFTEST_ONLY` to parts of their names, with commas. UI images: `--preview-ui <folder>`.
 
 ## src/App
-- `Program.cs` - Main, `--probe` diagnostic, RunDiagnostic.
-- `AppSettings.cs` - AppSettings (the built-in defaults: Default* consts and property initializers; FreshDefaults adds the ones that stay null so old files can migrate), WristMenuSettings, SettingsFile (JSON load/save).
-- `DebugLog.cs` - DebugLog (also Fatal: logs/crash.log, always on, scrubbed, 256 KB cap, never throws) and LogExport (log files, scrubbing).
-- `InfoPages.cs` - the Info page (opened by the logo): the built-in topic texts (Topics), first-start check.
-- `TimerResolution.cs` - TimerResolution.Apply: opts the process out of Windows 11's timer slowdown for minimized/covered windows (PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION), called at start in Program.Main and the bench.
-- `AppClock.cs` - AppClock.Ms: 1 ms clock on the Environment.TickCount64 epoch (use it instead of TickCount64; the native driver stamps stay on Environment.TickCount).
-- `AppVersion.cs` - AppVersion: the one place with the version text (Main, Dev, Display); shown centered above the panel title.
+- `Program.cs` - App entry point and --probe diagnostic run: Main, RunDiagnostic
+- `AppSettings.cs` - Saved settings defaults, limits and migration: AppSettings, FreshDefaults, ClampRubberBandSpringiness, StepRubberBandStrength
+- `DebugLog.cs` - Debug log, crash log and log export with scrubbing: DebugLog, Fatal, LogExport
+- `InfoPages.cs` - Info page built-in topic texts and first-start check: Topics
+- `TimerResolution.cs` - Opts out of Windows timer slowdown for minimized windows: TimerResolution.Apply
+- `AppClock.cs` - Millisecond app clock, used instead of TickCount64: AppClock.Ms
+- `AppVersion.cs` - Single place for the version text shown above the panel title: AppVersion, Main, Dev, Display
+- `SettingsMigration.cs` - Old settings.json names to today's: SettingsMigration.Read, KeyRenames, ModeRenames, CurrentVersion
 
 ## src/MainWindow (app window, tray, per-frame logic)
-- `MainWindow.cs` - fields, constructor, OnHandleCreated, SavePanelPreview.
-- `MainWindow.State.cs` - tray, State, CurrentSettings, SaveSettings, StartFromFailedLoad (fresh defaults, then HandleSettingsLoadFailure), desktop hover.
-- `MainWindow.Tick.cs` - Tick (= RunTick(TickCore): the one tick wrapper with the dashboard reads and the end-of-tick FlushBob, also used by the self-tests), UpdateInput, ReadTurnControls (driver stick lock or SteamVR capture fallback).
-- `MainWindow.FrameSync.cs` - frame pump: background thread reads the headset frame counter and posts one Tick per frame (coalesced); WinForms timer is the fallback (TimerTick).
-- `MainWindow.Actions.cs` - SelectMode, ApplyMode, HandleAction (all button actions), ResizeWristGrid.
-- `MainWindow.Pointer.cs` - PausedStatus, PointerPress (a press also starts the dashboard press bob), CountValueTap, CancelDesktopDrags / CancelVrColorDrag (drags that end without a release: capture lost, VR pointer gone), HandlePointer.
-- `MainWindow.PressBob.cs` - dashboard press bob glue: PressBobs (pure rule: buttons bob; dragged things (colour sliders, scroll bars, wrist editor cards and placed buttons) and point table cells do not), StartPressBob (from PointerPress, on a press only, before the action runs), UpdatePressBob (every tick after UpdatePatterns: steps the spring on AppClock, invalidates the desktop only over the bob's area), PaintScreenOverlay (screen.Paint: the bob, then the hover), DropGonePressBob (in RefreshPanel after a render: the bob ends when no control with the same rectangle is drawn under the press point, or a question page opened / closed: QuestionKey), PanelUploadDue (pure upload rule of UploadPanel: a changed bob is never throttled).
-- `MainWindow.Steppers.cs` - stepper repeat and triple-press reset (ResetStepper, RepeatStep, RepeatIntervalMs).
-- `MainWindow.TestHooks.cs` - self-test hooks (incl. HeadPoseForTest, the head pose seam of the driver level / Upright paths, and StepDriverLevelForTest).
-- `MainWindow.Drag.cs` - Space Drag / 3D drag (its idle bob is BobPath.Turn3D), wall placing (UpdatePlacing, UpdateWallPlacement, PlaceWall; Boost press goes in), momentum, gravity and bounce (wall frame on a wall), controller turn; AdvanceBob (the bob phase with its 1 s soft start, bobRunSeconds).
-- `MainWindow.WallEdit.cs` - wall editing while placing: Boost undo (ApplyWallBoost, WallBoostPress edge), Edit walls mode (EditingWalls = placing + flag, StartWallEditing), PointedWall (pure ray vs wall grids as drawn now, optional head), red wall highlight (SetWallHighlight, ReleaseWallHighlight).
-- `MainWindow.Flight.cs` - flight (UpdateFly); driver integrates motion (SetFlight), old drivers fall back to space.Drag.
-- `MainWindow.BobDriver.cs` - Idle Bobbing through the driver's flight block: BobPath (SpaceDrag, Teleport, KeepActive, Flight, Turn3D = 3D Space Drag idle), BobBlocker (checked every tick: a hold from 16 or a glide with gravity blocks, a glide without gravity (command below 0) does not; Turn3D is also blocked while Gravity 3D is set), BobOnDriver (called by IdleBobDelta: notes the step, returns 0), FlushBob (the one write per tick, called by RunTick's finally; a fallback because the offset is unreadable also writes the deferred stop), ReleaseBob / YieldBob / StopDriverFlight (one owner of the flight block), glideEnded flag, self-test hooks (BobTickForTest runs the shared RunTick, TickForTest the real Tick). Hidden setting BobInDriver is the kill switch. The bob's phase speed eases in over 1 s after a start or a pause over 500 ms (AdvanceBob).
-- `MainWindow.HexInput.cs` - typing a hex code into the Accent color page's chips: desktop keys (HexKey, Ctrl+V paste), SteamVR keyboard result (OpenHexKeyboard, FinishHexKeyboard), SetPickedColor (sliders and chips set the picked colour through it), no stuck state (DropStaleHexTyping).
-- `MainWindow.Teleport.cs` - pattern list/editor, custom recording, Normal-mode turn, circle/sweep/custom advance.
-- `MainWindow.WristInfoBar.cs` - wrist info bar glue (called from UpdateWristMenuCore): texts cache, gate, layout/render on change, pose above the panel.
-- `MainWindow.Wrist.cs` - wrist menu update (press bob), wrist toggles, scrolling, wrist editor drag; WristAccentGate holds accent changes to the wrist textures (WristAccentVersion), a failed wrist menu is retried after 3 s.
-- `MainWindow.Australian.cs` - Australian mode, shared fall to the real floor after a gimmick turns off (StepFloorReturn), WriteFlip, stick invert.
-- `MainWindow.Spiderman.cs` - Spiderman glue (starts without walls too): UpdateSpiderman, arming gravity, Next wall, start/stop, user frame on a wall, wall walk, test hooks.
-- `MainWindow.DirectWalk.cs` - Direct Walk gimmick: on/off, stick walk and turn of the play space on the normal floor, Action ignored.
-- `MainWindow.DriverLevel.cs` - when a gimmick turns on: turns the driver's 3D drag tilt upright, folds it and the lift into the play space, clears the driver (DriverLevelling gates the gimmick start); also the wrist's Upright turn (BeginUprightTurn, UprightRefusal: action, pattern, gimmick busy, no tilt; 300 ms, no fold; keeps a hover through uprightHovering; a drag/flight/hold started meanwhile drops it; head read only through SeenHeadPose). The wrist's Upright button (WristToggle.Upright, DashboardAction.WristUpright): BeginUprightTurn turns the tilt upright over UprightTurnMs (300) with the same step (levelFold false: no fold, no driver reset), EasedTurn, UprightRefusal (pure), the next tick resumes a cancelled fall. Upright ends on the twist alone (UprightPart = the shortest turn, no heading correction), refuses with an untracked head, gives up 1000 ms after the planned end when it cannot step (untracked head or unreadable offset; UprightGiveUpMs, GiveUpUpright), no resume after a new action, DashboardTakesOverUpright (every dashboard tick: remembers the hover on opening via DashboardHoverCapture and drops a running Upright turn).
-- `MainWindow.LitReroll.cs` - a new lit pattern on every off -> on: dashboard hook (RerollDashboardLit, called first in HandleAction) and the wrist tracker (TrackWristLit(toggles): lit key set per state, first call only remembers, wristLitVersion in the wrist image key built by WristImageKeyNow).
-- `MainWindow.PatternAnimation.cs` - pattern animation glue: UpdatePatterns (clock rules: animation on, Action not held, something lit shown; the panel counts as shown only to a watched desktop window (DesktopWatchedNow, the pure rule DesktopWatched: visible, not minimized, foreground or mouse over the picture) or the open dashboard on this app's tab (VrSeesPanelNow / VrUploadsPanel); a step for VR only leaves the desktop alone and sets desktopStale for one repaint), SyncPatternTime, dashboard tile step (desktop invalidated only at the lit tiles: InvalidateLitTiles; a panel seen again with an older picture than the clock is drawn at once: `behind` = DashboardPanel.LitDrawnTime differs from the pattern time, live clock only); the wrist part is in `UpdateWristMenuCore` (RenderLitStep).
-- `MainWindow.TickReads.cs` - DashboardVisibleNow / DashboardActiveNow: the native dashboard reads, once per tick (BeginTickReads / EndTickReads in Tick), fresh outside a tick; PassChaperoneEvent (the taken chaperone event flag goes to PlaySpace.NoteChaperoneChanged).
-- `MainWindow.Lifecycle.cs` - DesktopMouseMove and Run (paced drag renders), driver registration, SteamVR connect/disconnect, TryCreateDashboard (never throws; a failed dashboard setup is retried from the tick by RetryDashboardSetup (wait 3 s, doubling to 30 s; a failed first picture is not a failed setup), also the icon; CreateDashboardForTest seam), panel refresh/upload, dispose.
-- `Gimmicks.cs` - gimmick registry (Gimmicks.All: wrist key, label, page, on/off hooks; Gimmicks.Pages adds the non-exclusive Idle Bobbing page) and the override layer (IsGimmickOn, *Now values incl. ShowDragGridsNow and ShowFloorGridNow (floor grid: Show boundaries alone), SetGimmick).
-- `DebugReport.cs` - debug report / log export.
+- `MainWindow.cs` - Window fields, constructor, handle setup and panel preview save: OnHandleCreated, SavePanelPreview
+- `MainWindow.State.cs` - Tray, state, settings save and failed-load start: CurrentSettings, SaveSettings, StartFromFailedLoad
+- `MainWindow.Tick.cs` - Per-frame tick wrapper and input: RunTick, TickCore, UpdateInput, ReadTurnControls, UpdateRubberBand
+- `MainWindow.FrameSync.cs` - Frame pump on the headset frame counter with timer fallback: TimerTick
+- `MainWindow.Actions.cs` - Mode selection and all button actions: SelectMode, ApplyMode, HandleAction, ResizeWristGrid
+- `MainWindow.Pointer.cs` - Pointer presses and cancelled desktop drags: PointerPress, HandlePointer, CancelDesktopDrags, CountValueTap
+- `MainWindow.PressBob.cs` - Dashboard press bob glue: PressBobs, StartPressBob, UpdatePressBob, DropGonePressBob
+- `MainWindow.Steppers.cs` - Stepper repeat and triple-press reset: ResetStepper, RepeatStep, RepeatIntervalMs
+- `MainWindow.TestHooks.cs` - Self-test hooks for Smooth Reset, Rubber Band, floor bounce and head pose: SmoothResetInputForTest, RubberBandArmForTest
+- `MainWindow.Drag.cs` - Space Drag and 3D drag, wall placing, momentum and gravity: UpdatePlacing, PlaceWall, ApplySpaceDragGravity, AdvanceBob
+- `MainWindow.WallEdit.cs` - Wall editing while placing, Boost undo and red wall highlight: ApplyWallBoost, PointedWall, SetWallHighlight
+- `MainWindow.Flight.cs` - Flight mode update and driver motion: UpdateFly, SetFlight
+- `MainWindow.BobDriver.cs` - Idle Bobbing through the driver flight block: BobPath, BobBlocker, FlushBob, ReleaseBob, StopDriverFlight
+- `MainWindow.BobBig.cs` - Idle Bobbing above 20 cm: amplitude easing, new run place, who may carry: EaseBobAmplitude, StartBigBobRun, BobHeight
+- `MainWindow.HexInput.cs` - Hex code typing in Accent color chips: HexKey, OpenHexKeyboard, FinishHexKeyboard, SetPickedColor
+- `MainWindow.Teleport.cs` - Teleport pattern list, editor and custom recording: Circle, Sweep, Custom advance, Normal-mode turn
+- `MainWindow.WristInfoBar.cs` - Wrist info bar glue, texts cache, layout and pose above the panel: UpdateWristInfoBar, WristInfoBarGate
+- `MainWindow.Wrist.cs` - Wrist menu update, toggles, scrolling and wrist editor drag: UpdateWristMenuCore, WristToggles, ActivateWristEntry, HandleWristDrag
+- `MainWindow.Australian.cs` - Australian mode, shared floor return and stick invert: UpdateAustralian, StepFloorReturn, WriteFlip
+- `MainWindow.Spiderman.cs` - Spiderman gimmick glue: UpdateSpiderman, arming gravity, Next wall, wall walk
+- `MainWindow.ResetOffset.cs` - Reset Offset heights, slots and floor raise: LoadResetOffset, FloorRaiseNow, CycleResetOffset, SetResetOffsetCm
+- `MainWindow.SmoothReset.cs` - Smooth Reset flight back to start, hand-over and guards: BeginSmoothReset, StepSmoothReset, FinishSmoothReset, SmoothResetRefusal
+- `MainWindow.RubberBand.cs` - Rubber Band glue: UpdateRubberBand, ArmRubberBand, StopRubberBand, RubberBandInput, StepRubberBand, SuspendRubberBand
+- `MainWindow.DirectWalk.cs` - Direct Walk gimmick on and off, stick walk and turn on the normal floor: Direct Walk, stick walk
+- `MainWindow.SnapRoll.cs` - Snap Roll direction, offset point and roll: SnapRollBegin, SnapRollPress, UpdateSnapRoll, CancelSnapRoll, SnapRollRefusal
+- `MainWindow.DriverLevel.cs` - Driver tilt levelling at gimmick start and Wrist Upright turn: BeginDriverLevel, BeginUprightTurn, UprightRefusal, UprightTarget
+- `MainWindow.LitReroll.cs` - New lit pattern on each gimmick off-to-on: RerollDashboardLit, TrackWristLit
+- `MainWindow.PatternAnimation.cs` - Lit pattern animation clock and dashboard tile step: UpdatePatterns, SyncPatternTime, InvalidateLitTiles, DesktopWatchedNow
+- `MainWindow.TickReads.cs` - Native dashboard reads once per tick, chaperone and start checks: DashboardVisibleNow, DashboardActiveNow, NoteDashboardClosed, CheckStartNow
+- `MainWindow.Lifecycle.cs` - Play space reset, dashboard setup and dispose: ResetPlaySpace, CancelAction, TryCreateDashboard, RetryDashboardSetup
+- `Gimmicks.cs` - Gimmick registry, pages and override layer: Gimmicks.All, Gimmicks.Pages, IsUsable, SetGimmick, IsGimmickOn
+- `DebugReport.cs` - Debug report and system snapshot for log export: Rubber Band line, Reset offset line, resetRaiseApplied
 
 ## src/UI (drawing and layout)
-- `PanelTypes.cs` - TeleportMode, DashboardAction, DragPivot, CircleControls, SweepControls, PanelState, WristDragState and other small records.
-- `InterfaceStyle.cs` - InterfaceStyle (soft glass colors, accent-derived colors, DefaultAccentRgb / DefaultAccent2Rgb (fresh install colours), Color 2 (Accent2, auto = hue +20, SetAccent(rgb, rgb2)), the shared lit gradient LitColors / LitStart / LitEnd / LitText, RotateHue, resolved font families, CreateFont), TrayMenuRenderer.
-- `GlassIcons.cs` - GlassIcon enum and GlassIcons.Draw (outline icons from path text), used by tabs, cards, buttons.
-- `DashboardPanel.cs` - size, destructive-hover registry (IsDestructive: DrawRow and CustomControls register a red tile only while that button is drawn), color channel maths, mode and teleport tab lists, bitmaps, Frame.
-- `DashboardPanel.Layout.cs` - the one size standard (panel is 1132 x 780; ContentRight, WideCardWidth, TabWidth derive from Width; RowHeight, RowStep, CardTop, CardHeader, CardBottomPad, ControlWidth, CardRow, CardHalf, RowTop), soft glass page frame rectangles (Logo, Mode(i), Bindings, Preferences), RowKind and PanelRow (FitWith, ControllerFit / ControllerChoice: the controller choosers' one-line chip text; ChipFitFloor) (row model: stepper, switch, choice, two-chip segment, link, button, main, icon button, badge; PatternKey = stable key of a lit row's pattern, WallsPatternKey for the three walls rows), DrawRow, HitRows, ModePageShown.
-- `DashboardPanel.Glass.cs` - soft glass drawing kit: highlight, glow, LitBrush (the diagonal lit gradient of the active tab, picked chip, lit round button), LitTile (lit pattern fill of an on switch row / main card), plain switch track (LitTrack), card (the one chrome), row tile, stepper pill, switches, choice/link tile, SegmentTile (two-chip chooser) (chip text fit rule), round icon button, warning badge, button tile, input chip chrome (InputChip, InputChipHeight; text field rows and the hex chips), tab and status pills, hover shapes.
-- `DashboardPanel.TopBlock.cs` - the one top block helper for all pages: DrawTopBlock (title centre y 144, description lines from centre y 176 beside / 190 under the buttons, step 21), TopLine, CardTopAfterBlock.
-- `DashboardPanel.Header.cs` - page frame for all pages: backdrop glow, header (title, version, coordinates pill, bindings), tabs, footer; CoordinateLines (the coordinate texts, shared with the wrist info bar); BindingLines (Boost line in Flight and while walls are placed or edited).
-- `DashboardPanel.SpaceDrag.cs` - Space Drag page (soft glass): SpaceDragRows (one list for drawing and hit-testing) and DrawSpaceDragPage.
-- `DashboardPanel.ModePages.cs` - the two shared 544 wide cards (LeftModeCard, RightModeCard), 3D Space Drag and Flight Mode pages (soft glass): ModeRows (dispatch), Drag3DRows, FlightRows, instruction wrapping, DrawModePage.
-- `DashboardPanel.Render.cs` - Render (frame, then the page: every page is soft glass), PivotHint, SpeedText, wall button texts (WallButtonText / WallRowText: Place walls, Placing walls / Cancel, Edit walls, Remove walls; shared state of both buttons).
-- `DashboardPanel.Pages.cs` - CopyBgra (with a pointer frame: the press bob, then hover and pointer, drawn onto vrFrame), CopyRgba (one pass), RgbaToBgra (vectorised one-pass red/blue swap into another buffer), DrawHover (scales with a press bob on the same control) and pointer, pixel copy helpers.
-- `DashboardPanel.PressBob.cs` - dashboard press bob drawing (a composite-time effect like hover: Frame is never changed): pressShapes registry (hit rectangle -> visible shape and radius, for the segment chips; cleared per Render like hoverShapes), PressShapeOf / PressRadiusOf / PressCentre / PressRegion / PressBobArea / PressScale / PressedRegion, DrawPressBob (pixel loop into a reusable patch: only the control's rounded shape scales, the surroundings close in along the outline's normal; identity transform = exact bytes (VR), scaled = desktop), DrawnTargetAt (hit rectangle of the control drawn under a point, also when it is disabled, at a limit or picked: the hitDrawn flag read by HitRows and the SavedControls loop).
-- `DashboardPanel.LitAnimation.cs` - lit tile registry (CopyLitBounds: the rectangles AnimateLit draws): Render records every lit tile (bounds, picture under it, draw routine; LitLayer) and every Switch / Main row (action, pattern key, lit: UnlitSwitchKeys; LitRowAction maps the wrist's bounce / bobbing actions and the Spiderman walls action to the dashboard row's action), AnimateLit draws only those tiles again into the panel bitmap; LitDrawnTime = the pattern time the lit tiles were last drawn with (Render and every AnimateLit call).
-- `DashboardPanel.WristSettings.cs` - Wrist menu settings page (soft glass): WristSettingsRows (also the reset question) and DrawWristSettings.
-- `DashboardPanel.WristEditor.cs` - Wrist menu layout editor page (soft glass around the wrist look): picture scale, cells, drop targets, list and scroll maths, WristEditorRows, DrawWristLayoutEditor.
-- `DashboardPanel.CustomEditor.cs` - point table (soft glass): card, geometry, scroll maths, CustomControls (drawn and hit-tested alike), drawing; DrawCustomEditor (fixed purple).
-- `DashboardPanel.CustomPage.cs` - Custom Patterns Record, saved pattern, rename and delete question pages (soft glass): CustomRows (drawn and hit-tested alike), cards, DrawCustomPage.
-- `DashboardPanel.Sidebar.cs` - sidebar card, TeleportTab, SavedControls (saved patterns list, pager, New pattern), SidebarItem, DrawTeleportSidebar.
-- `DashboardPanel.Settings.cs` - Settings page (soft glass): SettingsRows (top tiles, two cards) and DrawSettingsPage.
-- `DashboardPanel.Debug.cs` - Debug page (soft glass): DebugRows and DrawDebugPage.
-- `DashboardPanel.ColorPicker.cs` - Accent color page (soft glass): ColorPickerRows (Edit chooser Color 1 / Color 2, buttons, switches: Scale with distance, Animated), the preview row (HexSwatch, HexChip(0/1), HexArrow: two typable hex input chips, drawn and hit-tested alike), slider rows and tracks (ColorChannel), HitColorPicker, DrawColorPickerPage.
-- `DashboardPanel.Teleport.cs` - Teleport (Single), Circle and Sweep pages as one row list (TeleportRows) and DrawTeleportPage.
-- `DashboardPanel.Gimmicks.cs` - Gimmicks tab (soft glass): GimmickLayoutFor (top block, card, grid cells with hints; drawn and hit-tested alike), the Hit/Draw hooks of the registry, DrawSidebar.
-- `DashboardPanel.Info.cs` - Info page (soft glass): topic sidebar, content card, DrawInfoPage, InfoTab.
-- `DashboardPanel.InfoScroll.cs` - Info page scrolling: InfoScrollMax (measured, cached per topic), scroll bar track and thumb.
-- `DashboardPanel.Controls.cs` - Text (family from InterfaceStyle, middle option), TextWidth, SavePreview, Dispose. Rule: all text on buttons, rows, tabs and sidebar items is semibold (`bold: true`) in every state; TextLog / RegularTextLog are the self-test logs.
-- `DashboardPanel.HitTesting.cs` - HitTest and the per-page Hit* methods, StepperValueAt.
-- `SmoothScroll.cs` - SmoothScroll.
-- `WristMenu.cs` - WristMenu (layout, geometry, default poses, DefaultHideAngle / DefaultPointedTransparency, selection), WristLayout (DefaultSlots / Default = the default menu: Space Drag, 3D Space Drag, Flight, Teleport, Place walls, Idle bobbing, three gimmicks; EveryModeSlots / All = every mode, for pictures and geometry checks), WristEntry, WristToggle.
-- `WristMenu.Render.cs` - WristMenu drawing: Soft glass style block (all look numbers), rounded shapes, panel, idle button look, the one selected (lit) look for modes, patterns and toggles that are on (LitPattern cloud pattern seeded by the entry key, colours calculated in InterfaceStyle.LitColors: Lit colours LitStart/LitEnd/LitAt, DrawLitButton, DrawLitSurface (lit face on any rounded rectangle, used by the info bar); DrawSelectedFrame = ring and glow; CoveredSlots: with the outline overlay the panel is lit but leaves out the frame; RenderSelectedOutline = frame only), semibold label font, hover highlight, grab outline, pointer dot.
-- `LitPattern.cs` - LitPattern: seeded liquid drops (round metaballs of Color 2 on Color 1; Seed = FNV-1a of the option text mixed with the per-run Salt (Randomize at app start, 0 in tests and previews), Fill, Render); a new pattern per activation (Variant, Seed(scope, key) with DashboardScope / WristScope, Reroll drops the old cache entries, ResetVariants for self-tests; variant 0 = Seed(key)); colour-free tone map cached per (seed, size) (ToneRenders counter), one coloured bitmap per shape via a 256-step table; the fill of lit switch tiles, the main card and lit wrist buttons. Time (ambient `LitPattern.Time`, 0 = the static pattern): the drops wander slowly (two sine waves per axis, ~20-40 s, breathing radius), a moving pattern is made at 1/4 size and scaled up bilinearly; one cache entry per (seed, size).
-- `WristMenu.Lit.cs` - IsLit (the one lit rule of DrawButton and LitKeys) and LitKeys (entry keys of the buttons drawn lit).
-- `WristMenu.LitAnimation.cs` - WristPanelCache (last panel picture and the pixels under each lit button) and WristMenu.RenderLitStep: only the lit buttons are drawn again and patched into the cached RGBA pixels.
-- `WristMenu.EditorMini.cs` - the wrist layout editor's miniatures of that look, scaled down (DrawMiniPanel, DrawMiniButton, DrawMiniFrame, MiniFacePath).
-- `WristInfoBar.cs` - WristInfoBar (pure: Texts (time via TimeText, AM/PM added on a 12 h clock without it, + the header's CoordinateLines, injectable Clock), Layout/fit (side by side or stacked, one coordinate line when it fits, clock or coordinates alone = bar fitted to the text, position template by integer digits (PositionTemplate, IntegerDigits), every width 1..10; time + two coordinate lines: bar fitted to the content, time + one line: full width), Render (lit look via WristMenu.DrawLitSurface), PoseAbove, style block) and WristInfoBarGate (draw only on change incl. pattern time, coordinates at most every 100 ms).
-- `WristPressBob.cs` - WristPressBob: the wrist's press bob on the shared PressSpring; only the clicked button bobs (WristButtonBob: dip and squeeze).
-- `PressSpring.cs` - PressSpring: the damped press spring (Frequency, Damping, Kick, exact Step, snap to rest) shared by the wrist bob and the dashboard bob.
-- `DashboardPressBob.cs` - DashboardPressBob (pure: the spring of the one pressed dashboard control, Target = its hit rectangle, Point = where it was pressed; SqueezeFor: 10 % like the wrist, but no edge moves more than MaxTravel 6 px; Halo, Reach) and PanelBob (Target, Position; None, Moves).
-- `DashboardTexture.cs` - shared D3D11 textures for overlays: alternating pair per image size (up to 4 sizes), used by the dashboard, wrist panel and wrist button sprite.
+- `PanelTypes.cs` - small panel state records: TeleportMode, DashboardAction, DragPivot, PanelState, WristDragState
+- `InterfaceStyle.cs` - colours and fonts: InterfaceStyle, LitColors, SetAccent, RotateHue, CreateFont, TrayMenuRenderer
+- `GlassIcons.cs` - outline icons drawn from path text: GlassIcon, GlassIcons.Draw
+- `DashboardPanel.cs` - dashboard panel core: size, destructive-hover registry IsDestructive, colour channel maths, tab lists, Frame
+- `DashboardPanel.Layout.cs` - one size standard and row model: PanelRow, RowKind, DrawRow, HitRows, ControllerFit, PatternKey, ModePageShown
+- `DashboardPanel.Glass.cs` - soft glass drawing kit: LitBrush, LitTile, LitTrack, SegmentTile, InputChip, card, switches
+- `DashboardPanel.TopBlock.cs` - shared top block for all pages: DrawTopBlock, TopLine, CardTopAfterBlock
+- `DashboardPanel.Header.cs` - page frame, header, tabs and footer: CoordinateLines, BindingLines, backdrop glow
+- `DashboardPanel.SpaceDrag.cs` - Space Drag page: SpaceDragRows, DrawSpaceDragPage
+- `DashboardPanel.ModePages.cs` - shared mode cards and 3D Space Drag and Flight pages: ModeRows, Drag3DRows, FlightRows, DrawModePage
+- `DashboardPanel.Render.cs` - Render entry point: frame and page drawing, PivotHint, PivotText, WallButtonText, WallRowText
+- `DashboardPanel.Pages.cs` - pixel copy and frame helpers: CopyBgra, CopyRgba, RgbaToBgra, DrawHover
+- `DashboardPanel.PressBob.cs` - dashboard press bob drawing: pressShapes, DrawPressBob, PressScale, DrawnTargetAt
+- `DashboardPanel.LitAnimation.cs` - lit tile registry and redraw: CopyLitBounds, LitLayer, AnimateLit, LitRowAction, LitDrawnTime
+- `DashboardPanel.WristSettings.cs` - Wrist menu settings page: WristSettingsRows, DrawWristSettings
+- `DashboardPanel.WristEditor.cs` - Wrist layout editor page: WristEditorRows, DrawWristLayoutEditor, drop targets, scroll maths
+- `DashboardPanel.CustomEditor.cs` - point table page: CustomControls, scroll maths, DrawCustomEditor
+- `DashboardPanel.CustomPage.cs` - Custom Patterns record and question pages: CustomRows, DrawCustomPage
+- `DashboardPanel.Sidebar.cs` - sidebar card and saved patterns list: TeleportTab, SavedControls, SidebarItem, DrawTeleportSidebar
+- `DashboardPanel.Settings.cs` - Settings page: SettingsRows, DrawSettingsPage
+- `DashboardPanel.Debug.cs` - Debug page: DebugRows, DrawDebugPage
+- `DashboardPanel.ColorPicker.cs` - Accent colour page: ColorPickerRows, HexChip, ColorChannel, HitColorPicker, DrawColorPickerPage
+- `DashboardPanel.Teleport.cs` - Teleport, Circle and Sweep pages: TeleportRows, DrawTeleportPage
+- `DashboardPanel.RubberBand.cs` - Rubber Band page: RubberBandCells, HitRubberBandPage, DrawRubberBandPage
+- `DashboardPanel.Gimmicks.cs` - Gimmicks tab and Snap Roll page: GimmickLayoutFor, DrawSidebar, SnapRollDirectionText, DrawResetOffsetPage
+- `DashboardPanel.Info.cs` - Info page: topic sidebar, content card, DrawInfoPage, InfoTab
+- `DashboardPanel.InfoScroll.cs` - Info page scrolling: InfoScrollMax, scroll bar track and thumb
+- `DashboardPanel.Controls.cs` - value texts and disposal: PercentText, MultiplierText, QuarterStepsText, TextWidth, SavePreview, Dispose
+- `DashboardPanel.HitTesting.cs` - click lookup: HitTest, per-page Hit methods, StepperValueAt
+- `SmoothScroll.cs` - smooth scroll animation: SmoothScroll
+- `WristMenu.cs` - wrist menu entries, layout and defaults: WristMenu, WristLayout, WristEntry, WristToggle, WristToggleState
+- `WristMenu.Render.cs` - wrist menu drawing: DrawLitButton, DrawLitSurface, DrawSelectedFrame, RenderSelectedOutline, CoveredSlots
+- `LitPattern.cs` - liquid drop fill for lit tiles: LitPattern, Seed, Variant, Reroll, ResetVariants, Time
+- `WristMenu.Lit.cs` - lit rule of wrist buttons: IsLit, LitKeys
+- `WristMenu.LitAnimation.cs` - lit wrist buttons redrawn over cached panel: WristPanelCache, RenderLitStep
+- `WristMenu.EditorMini.cs` - wrist layout editor miniatures: DrawMiniPanel, DrawMiniButton, DrawMiniFrame, MiniFacePath
+- `WristInfoBar.cs` - wrist info bar texts and layout: WristInfoBar, TimeText, PositionTemplate, Render, WristInfoBarGate
+- `WristPressBob.cs` - wrist press bob of the clicked button: WristPressBob, WristButtonBob
+- `PressSpring.cs` - damped press spring shared by wrist and dashboard bobs: PressSpring, Step, Kick
+- `DashboardPressBob.cs` - dashboard press bob spring: DashboardPressBob, SqueezeFor, PanelBob
+- `DashboardTexture.cs` - shared D3D11 overlay textures for dashboard, wrist panel and wrist sprite: DashboardTexture
 
 ## src/Core (logic without OpenVR)
-- `PlaySpace.cs` - (FlightSteering also has the Idle Bobbing soft start: BobEasedTime, BobEaseSeconds, BobRestartGapMs) Matrix34, DragWall, SpaceFlip, AustralianFlipper, CalibrationSnapshot, DragControls, TurnControls, FlightSteering, AimPreview, PlaySpace, AimGesture. CurrentCalibration keeps a live read until NoteChaperoneChanged marks it stale (then it is used for up to 500 ms more, so at most one live read per 500 ms; CacheClock; dropped by every preview, Reset, EndPreview, SetFlip).
-- `CenterMarkerScale.cs` - CenterMarkerScale: the center marker's distance scale law For(distance) = max(1, distance / ReferenceDistance 2 m), no upper limit, not finite gives 1; pure.
-- `BobServo.cs` - BobServo: turns the idle bob's per-tick displacement into the flight-block velocity (feed-forward plus slow feedback on the driver's reported flight offset; a stall's overshoot is corrected up to RebaselineDistance 0.3 m, the first SettleReads reads after Start only set the baseline, offsets up to PlausibleOffset 10 km are data); pure.
-- `Spiderman.cs` - SpidermanFlipper (on/off, Next wall, touch switch, gravity delay, Compose), facing wall, yaw between walls, UserFrame, Walk.
-- `StickLock.cs` - StickLock: when the turn set's stick block is captured, re-applied after the dashboard, or held back while a stick is deflected (fallback); whether the driver's own stick lock is used.
-- `FrameSync.cs` - FrameSync (new frame, fallback timer decision) and FramePostGate (one posted tick at a time); pure, no OpenVR or WinForms.
-- `HexColor.cs` - HexColor: TryParse ("#RRGGBB", "RRGGBB", short "RGB"; pure, never throws) and Format.
-- `CirclePattern.cs` - CircleSettings, FloorPattern, guides.
-- `CustomPatterns.cs` - SavedPattern, PatternLibrary, CustomPlayback, CustomEditorState.
-- `DesktopMoveGate.cs` - DesktopMoveGate: desktop drag moves render the panel at most every 16 ms, the last one is flushed by the tick.
-- `PatternClock.cs` - PatternClock: the one clock of the moving lit patterns (runs only while allowed, stands still without a jump, a picture every 66 ms of real time, speed in percent, 100% = 1.5 x real time, pinned unless `PatternClock.Live`); PatternSpeed: the allowed speeds (50..300), Snap, Next.
-- `WristAccentGate.cs` - WristAccentGate (wrist textures follow the accent at most every 200 ms), WristRetry (failed wrist menu runs again after 3 s).
-- `DashboardSetup.cs` - DashboardSetup: when a failed SteamVR dashboard setup runs again (3000 ms, doubling per failure up to 30000 ms: WaitMs), the icon try cap (10 tries, 3000 ms apart), Reset; pure.
+- `PlaySpace.cs` - play space origin and preview logic: PlaySpace, SyncStart, CheckStart, CurrentCalibration, DisplayedPose, ResetTarget, Reset
+- `SmoothReturn.cs` - Smooth Reset flight plan: SmoothReturn, Plan, Servo, DriverAt, SmoothReturnStart, CarryBrake, TurnRate
+- `ResetPose.cs` - Reset Offset pose (X, Height, Z, Yaw, Pitch, Roll): FromSlot, Level, Tilt, DriverTurn
+- `CenterMarkerScale.cs` - centre marker distance scale: CenterMarkerScale.For
+- `RubberBand.cs` - Rubber Band physics law: RubberBand, Zeta, Omega, Drag, Damping, Turn, Transition
+- `BobServo.cs` - idle bob velocity feed-forward and feedback: BobServo
+- `Spiderman.cs` - Spiderman wall flipper and facing wall: SpidermanFlipper, Compose, UserFrame, Walk
+- `SnapRoll.cs` - Snap Roll queue and steps: SnapRoller, SnapRollDirection, Roll, Step, Axis, MaxQueued
+- `StickLock.cs` - driver stick lock decisions: StickLock, Lock sticks
+- `FrameSync.cs` - new frame and fallback timer decision: FrameSync, FramePostGate
+- `HexColor.cs` - hex colour text parse and format: HexColor.TryParse, HexColor.Format
+- `CirclePattern.cs` - circle and floor pattern settings: CircleSettings, FloorPattern, guides
+- `CustomPatterns.cs` - saved pattern library and playback: SavedPattern, PatternLibrary, CustomPlayback, CustomEditorState
+- `DesktopMoveGate.cs` - desktop drag repaint rate limit: DesktopMoveGate
+- `PatternClock.cs` - clock of moving lit patterns and speeds: PatternClock, PatternSpeed, Snap, Next
+- `WristAccentGate.cs` - wrist accent refresh gate and failed-menu retry: WristAccentGate, WristRetry
+- `DashboardSetup.cs` - SteamVR dashboard setup retry timing: DashboardSetup, WaitMs, Reset
 
 ## src/OpenVR (native interop)
-- `OpenVr.cs` - fields, constructor, init, auto-launch, RegisterInput, markers, laser, CreateAimOverlay (a failed create looks the key up with FindOverlay), CreateOrderedOverlay (sort order + wrist opacity, destroyed again on failure), Dispose, P/Invoke and structs.
-- `OpenVr.Input.cs` - ReadControls, UpdateActionSets, binding labels, ReadDigitalAction.
-- `OpenVr.Poses.cs` - head, device and tracker poses, DescribeDevices.
-- `OpenVr.FrameSync.cs` - TryReadFrameCounter (IVRSystem slot 6, thread-safe, lock shared with Dispose).
-- `OpenVr.Calibration.cs` - ReadCalibration, play-space preview.
-- `OpenVr.Walls.cs` - ShowWalls (each wall grid follows the head along the wall and up it in whole cells: WallGridCenterFor, WallGridPoint, FollowWalls for steady sets; the preview stays), center marker, floor, ceiling, gimmick surface (the three flat grids follow the head in whole 0.5 m cells: FlatGridCenterFor, FlatGridCenterNow), edge-faded grid images (WallGridPixels for walls; FlatGridPixels for floor, ceiling, gimmick surface), HighlightWall (red tint of the wall pointed at in Edit walls mode).
-- `OpenVr.AimPreview.cs` - custom guide, Preview, direction lines, SetAimPose/Tint.
-- `OpenVr.Wrist.cs` - wrist menu overlay, cursor, highlight, pressed-button sprite (own overlay), selected frame overlays (ring and glow only, ShowWristOutlines), opacity, HideWristMenu; WristAccentVersion (gated accent) decides when cursor, grab outline and outlines are redrawn; panel and sprite go in via shared textures (TrySubmitWristTexture: RGBA -> BGRA in one pass into a reusable buffer, Gamma colour space once per overlay handle: OverlayColorSpaces), two-panel raw swap only as fallback.
-- `OpenVr.WristInfoBar.cs` - the info bar overlay (ShowWristInfoBar, HideWristInfoBar): own overlay and shared texture, no input, panel opacity.
-- `OpenVr.Dashboard.cs` - QuitRequested (also notes chaperone / zero-pose events 800..808: TakeChaperoneEvent), dashboard overlay, name keyboard (ShowNameKeyboard with its character limit), TryReadDashboardPointer. CreateDashboard is repeatable (overlay created only while there is none; a failed create looks the key up with FindOverlay); the icon is never fatal (RetryDashboardIcon, timing in DashboardSetup).
-- `OpenVrTypes.cs` - DigitalAction, TrackedPose.
-- `RotationDriver.cs` - driver install/registration and pose channel incl. flight block and stick lock block (SetStickBlock, TryReadStick) (RotationDriver, DriverDiagnostics); Registered = own folder listed, RegisteredElsewhere, Outdated, StateNote (Settings page text), ApplyRegistration (pure seam for the tests).
+- `OpenVr.cs` - OpenVR core: constructor, init, RegisterInput, CreateAimOverlay, CreateOrderedOverlay, Dispose, P/Invoke
+- `OpenVr.Input.cs` - controller input reads: ReadControls, UpdateActionSets, ReadDigitalAction
+- `OpenVr.Poses.cs` - head, device and tracker poses: DescribeDevices
+- `OpenVr.FrameSync.cs` - thread-safe frame counter read: TryReadFrameCounter
+- `OpenVr.Calibration.cs` - calibration read and play space preview: ReadCalibration
+- `OpenVr.Walls.cs` - wall, floor, ceiling and gimmick grids: ShowWalls, FollowWalls, WallGridCenterFor, FlatGridCenterFor, HighlightWall
+- `OpenVr.AimPreview.cs` - aim guide and direction lines: Preview, ShowCustomGuide, ShowDirectionLine, SetAimPose
+- `OpenVr.Wrist.cs` - wrist menu overlay and shared textures: ShowWristOutlines, HideWristMenu, TrySubmitWristTexture, WristAccentVersion
+- `OpenVr.WristInfoBar.cs` - info bar overlay: ShowWristInfoBar, HideWristInfoBar
+- `OpenVr.Dashboard.cs` - dashboard overlay, name keyboard and pointer: CreateDashboard, ShowNameKeyboard, TryReadDashboardPointer, QuitRequested
+- `OpenVrTypes.cs` - small OpenVR types: DigitalAction, TrackedPose
+- `RotationDriver.cs` - driver install and channel blocks: RotationDriver, SetTurn, SetBand, StopBand, ReadBand, SetStickBlock, SupportsBand
 
 ## src/SelfTests (built into the app: `--self-test`, `--preview-ui`)
-- `Program.SelfTests.cs` - Test entry (calls the topic methods in order; the result file ends with the PanelTargets cache counts and every topic's run time, slowest first), Check helper (`OVR_SELFTEST_ALL=1`: collects all failures, one failure at the end), SelfTestContext (state shared between topics).
-- `Program.SelfTests.CenterMarkerScale.cs` - center marker scale law (same apparent size far away, no upper limit), old Min size / Max size keys load, no such rows, the three line note inside the card.
-- `Program.SelfTests.PanelTargets.cs` - hit-target lookup helpers (PanelTargets: one full sweep per state, cached, with a stale check on every cache hit; `OVR_SELFTEST_VERIFY_TARGETS=1` re-sweeps every hit in full and compares; TargetOf, HasTarget, ClickCentreGives, GimmickValuePoint, Centre), the shared state list (AllPanelStates, built once per base panel), target geometry check.
-- `Program.SelfTests.SettingsBack.cs` - the Settings button on a Settings sub-page (wrist settings, layout editor, reset question, Accent color page with / without the discard question, Debug page) shows the Settings page, colours kept, a second press closes Settings.
-- `Program.SelfTests.Targeting.cs` - TestTargeting (aim, boundary shift, recovery, aim gesture), TestPanelHits.
-- `Program.SelfTests.PanelPages.cs` - TestDashboardText, TestSpaceDragLayout, TestFlightSteering, TestCustomAndSettingsPages.
-- `Program.SelfTests.PlaySpace.cs` - TestPlaySpace (jumps, reset, circle/sweep, turns, custom playback), then calls SettingsChecks and UiChecks.
-- `Program.SelfTests.WristLayout.cs` - TestWristGeometry, TestWristLayoutEditor.
-- `Program.SelfTests.Settings.cs` - pattern library, settings migration, debug logging.
-- `Program.SelfTests.OwnerDefaults.cs` - the owner's built-in defaults in every place (settings, new window, panel state, stepper reset, wrist reset, a window started from fresh / empty settings); opt-in dump: `OVR_SELFTEST_DUMP_DEFAULTS=<file>` writes what a fresh install would save to <file> and what an empty settings file gives to <file>.empty.json.
-- `Program.SelfTests.Ui.cs` - main window UI (settings, point editor, stepper repeat, Gimmicks tab, stepper reset).
-- `Program.SelfTests.Wrist.cs` - wrist menu editor, layout, wide buttons, toggles.
-- `Program.SelfTests.WristPressBob.cs` - wrist press bob: spring curve, pressed button move, panel without it, button sprite, click wiring, multi-size shared textures.
-- `Program.SelfTests.PressBob.cs` - dashboard press bob (topic TestPressBob): PressSpring, DashboardPressBob, the scale law, drawing (no bob = same bytes, Frame never written, changes stay in the area, gap fill, only the shape moves, the neighbours stay, the hover follows), the PressBobs rule over every target, DrawnTargetAt, PanelUploadDue.
-- `Program.SelfTests.PressBobLive.cs` - press bob on the live path (fake clock, VR and desktop presses): timing, desktop repaint areas, switch, stepper (hold, limit), chip, page changes (control gone, question pages), the controls that never bob.
-- `Program.SelfTests.PressBobPixels.cs` - press bob pixel law: a slow reference of the composition against DrawPressBob (four kinds, three positions), the round gap fill in closed form, the scaled desktop path (0.75, 1.25, a non-uniform pair).
-- `Program.SelfTests.PressBobWiring.cs` - press bob wiring: the frame the VR upload builds (test sink), the desktop picture of screen.Paint (PaintScreenOverlay), a second press on another control, a stalled tick, a page change that is not a press.
-- `Program.SelfTests.WristLook.cs` - Soft glass wrist look: pad ring paint limits, the one lit selected look and its liquid pattern (hue turn, pixels in range, label contrast), frame-only overlay, panel without frames + overlays = panel with frames, idle has no horizontal change, hover highlight corners, panel corners and edge zone, label contrast and font, editor miniatures.
-- `Program.SelfTests.AccentGradient.cs` - Color 2: settings, InterfaceStyle (auto, version), shared lit gradient (old wrist look in auto, label contrast), accent picker (chooser, sliders, Cancel/Discard/Save), lit tab pill.
-- `Program.SelfTests.PatternAnimation.cs` - moving patterns: PatternClock rules, pattern over time (time 0 static, small steps, drift, both colours, cache), reduced size vs full size, dashboard tile redraw (rate, only lit tiles, off / hidden / no lit tile / Action held), wrist clock rules and RenderLitStep = full render, the Animate patterns setting, the desktop-watched truth table, a panel seen again inside one step (one redraw, LitDrawnTime).
-- `Program.SelfTests.LitReroll.cs` - new pattern per activation: variants and Reroll, cache stays small, dashboard switch row / main card / walls rows (one key), wrist tracker (also saved pattern, layout, image key), the wrist's own actions on dashboard rows, walls tile pixels, sprite = panel after a reroll, LitKeys = what Render draws lit.
-- `Program.SelfTests.LitPattern.cs` - LitPattern: same seed same pixels, different options differ, range, soft edges, both colours, round drops (not streaks), drop colour share, colour change without new tone map or cache growth, plain switch track, label contrast on a lit tile, wrist sprite = panel button, pattern kept when a button moves, idle wrist face colour.
-- `Program.SelfTests.WristInfoBar.cs` - wrist info bar: settings and reset, the two switches on the wrist page, texts = header texts, TimeText (AM/PM), layout/fit/picture for grids 1..10 and all content kinds (small clock or coordinates bar, one coordinate line, sign/turn stability, digit count), lit background and label colour, pose above the panel, update gate (incl. pattern time).
-- `Program.SelfTests.AnimationSavings.cs` - animation savings: RgbaToBgra = old double swap (odd sizes, tails, source kept), colour space once per handle, pooled pattern drawing = same pixels, dashboard state read once per tick (through the shared RunTick). (The lit redraw rules and partial desktop invalidation are in PatternAnimation.)
-- `Program.SelfTests.WristAccentGate.cs` - wrist accent gate (200 ms), wrist retry timing (3 s).
-- `Program.SelfTests.DashboardSetup.cs` - dashboard setup retry: DashboardSetup rule (3 s wait doubling to 30 s, icon cap, reset) and the live path (failed create, no retry before 3 s, retry after, old ready text back, disconnect resets).
-- `Program.SelfTests.WristTenByTen.cs` - biggest wrist grid (10 x 10): limits, 2048 px upload size, hits, editor picture, overlay index ranges, old-file migration.
-- `Program.SelfTests.Australian.cs` - Australian mode, stick invert, flipped space.
-- `Program.SelfTests.Spiderman.cs` - Spiderman: facing wall, turn math, landing, live standing height (sitting), wall switches, touch, off from the floor keeps the view (fold), hand-over, page, settings, wrist items.
-- `Program.SelfTests.SpidermanDrag.cs` - optional walls, placing, keep-active drag, turning about the wall normal, Show boundaries, wall walk, manifest.
-- `Program.SelfTests.SpidermanCeiling.cs` - Spiderman ceiling: touches, roll, Next from it, low/changed height, height setting, grid choice, fall to the floor after off.
-- `Program.SelfTests.UprightLive.cs` - Upright and gimmick level on the live path against a stand-in driver (UprightRig: replay model of Driver.cpp on FlightStandIn's channel, head pose seam): full run, 300 ms smoothstep timing, refusals (no tilt, hold, pattern, no driver), drops (hold, drag, flight), gimmick take-over and plain level, hover kept (Space Drag, 3D).
-- `Program.SelfTests.UprightLive2.cs` - Upright part 2 (same UprightRig, with HeadTracked, Jittery, SetFlightOffset, Tick through the shared tick wrapper): easing closed form, gimmick level fold content, heading kept (UprightTarget), dashboard hover capture, untracked head (refusal, give-up, gimmick waits), Flight offset, custom / smooth move refusals, bob in the driver during and after the turn, moving head.
-- `Program.SelfTests.IdleBobbing.cs` - Idle Bobbing: migration, global switch with gimmicks, its Gimmicks page, wrist toggle, bobbing time.
-- `Program.SelfTests.SpidermanPlacing.cs` - placing walls while Spiderman is on: buttons, refusals, wall math under the flip, paused touches/Next, re-arm, off while placing, Spiderman with no walls (start, place, touch, Next, off).
-- `Program.SelfTests.DirectWalk.cs` - Direct Walk: defaults, steppers, saved settings, page hits, registry/wrist catalog, walk and turn math, Action ignored.
-- `Program.SelfTests.WallEdit.cs` - wall editing: Boost undo, the five states of the walls button on all pages and the wrist, Edit walls flow, PointedWall, edit removal/add, Reset, gimmick and Spiderman rules, header Boost line.
-- `Program.SelfTests.SharedSettings.cs` - the one shared ceiling height (steppers, Spiderman Off, migration) and the one shared, saved wall list.
-- `Program.SelfTests.FloorGrid.cs` - floor grid: shows with Show boundaries in every mode/tab/gimmick; centre rule of the flat grids (floor, ceiling, gimmick surface): whole cells, sticky within one cell while shown, fresh after a hide, untracked head; wall grid centre rule (TestWallGrid) and PointedWall with a head.
-- `Program.SelfTests.WallRemoval.cs` - removing walls while a gimmick is on: Spiderman LeaveWalls turn, 0-wall touches/Next, wrist toggle, Australian.
-- `Program.SelfTests.StickBlock.cs` - driver stick lock block: detection, SetStickBlock, TryReadStick seqlock, clearing, StickLock driver helpers.
-- `Program.SelfTests.StickLock.cs` - StickLock decisions: dead zone, gated capture, first start, re-apply, Lock sticks off.
-- `Program.SelfTests.InfoScroll.cs` - Info page scrolling: range, thumb, bar hits, no overflow.
-- `Program.SelfTests.FloorOffset.cs` - Auto Floor offset: settings migration/round trip, stepper (Auto below 0 cm), bounce math (feet vs head), driver bounce floor.
-- `Program.SelfTests.DriverLevel.cs` - driver level: upright part and offset, level target, emulated run and fold, NeedsLevel, no stuck state.
-- `Program.SelfTests.Upright.cs` - wrist walls button greyed in modes without walls and with Australian mode / Direct Walk on (Gimmicks.IsUsable wallsMode / placing; WristWallsGimmickChecks), wrist Upright button: catalog, layout, never on, greyed with a gimmick, EasedTurn, emulated run (head stays, no fold), refusals, no stuck level.
-- `Program.SelfTests.HeightLock.cs` - Space Drag Lock height: seen height stays within 0.1 mm over long drags (Rotate on/off, yawed/tilted start, Idle Bobbing, coast, idle), turns about a pivot keep the play space a true rotation (uses MainWindow.DragPosesForTest, DragStepForTest, AppClock.TestNow).
-- `Program.SelfTests.BobDriver.cs` - Idle Bobbing through the driver: FlightStandIn (a model of Driver.cpp's flight integrator on a test channel), BobServo against it (60 s, jitter, hitch; the stand-in also stops a write older than 1500 ms and has a Detailed mode with uneven device poses and the offset published on headset poses only), every in-scope path (no showPreview, calibration reads, one flight-block write per tick), stops and phase, release glide, fallback matrix, path switch, TryReadFlightOffset, calibration cache, BobInDriver setting. The robustness checks are in `Program.SelfTests.BobRobust.cs`.
-- `Program.SelfTests.BobRobust.cs` - Idle Bobbing in the driver, robustness: app stall (centre comes back, no rebaseline), start right after a 20 m/s flight (settle reads: no slide back), far flight offset (2,000 m feedback on, 20,000 m feed-forward only), fallback writes the deferred stop and logs once, tilted play space frame, the one tick wrapper (also when the work throws, and the real Tick).
-- `Program.SelfTests.BobQuiet.cs` - quiet hover: 10 s of idle ticks in six states (3D Flight after a flight, 3D Space Drag with command -1 and 2, Space Drag, Teleport, Keep Space Drag active) make no readCalibration and no showPreview call (Q1-Q6), with gravity in the glide the app still bobs (Q7); BobBlocker matrix (command x glide gravity x path); 3D Space Drag bob: still-wait, Action press (one zero write, phase kept), stops; closeness to the old path (Turn3D with -1, Flight with -101). The measured counts go under the result text.
-- `Program.SelfTests.BobSoftStart.cs` - Idle Bobbing soft start: BobEasedTime (pure), first 1.5 s on the driver (Space Drag, 3D Space Drag) and app paths (smooth speed, no drift), 20 stop/start cycles, the 500 ms restart gap.
-- `Program.SelfTests.DesktopMoveGate.cs` - DesktopMoveGate rules and a desktop colour slider drag (one render per 16 ms window, flush by tick).
-- `Program.SelfTests.FrameSync.cs` - AppClock (monotonic, 1 ms, TickCount64 epoch), FrameSync decisions, post gate, TimerResolution (minimized Thread.Sleep(1) stays short).
-- `Program.SelfTests.Flight.cs` - driver flight block, old-driver fallback, driver motion matches space.Drag.
-- `Program.SelfTests.GridFade.cs` - edge-faded grid images (walls; flat grids for floor, ceiling, gimmick surface): plain source image unchanged, fade at the right edges, wall bottom solid, only alpha changes, built once.
-- `Program.SelfTests.AppVersion.cs` - version text: shape with and without the dev part (not the values), panel shows it above the title.
-- `Program.SelfTests.HexInput.cs` - hex input: HexColor table, hex chip geometry and hits, no cut-off hex text (all pairs, picked, typing), desktop typing flow (keys, paste, Save, Cancel/Discard, no stuck state), SteamVR keyboard result.
-- `Program.SelfTests.PanelFixes.cs` - dashboard fixes: controller choosers (Left / Right controller on one line, one size, three choosers), only drawn destructive buttons are red (IsDestructive, DestructiveTargetsForTest; Save height not red), Turn speed / Smooth / offset coordinates labels.
-- `Program.SelfTests.TopBlock.cs` - top block: same title place on every page, first description line per kind, cards under a tall block, Spiderman note gap.
-- `Program.SelfTests.Uniform.cs` - uniform sizes (one size standard): stepper width measured where the panel hits, row heights and steps, Gimmicks spacing, sidebar items, top-row buttons, card text inset; per-page exemptions (UniformExempt).
-- `Program.Bench.cs` - `--bench-ui <out.txt>`: offline timing (ms per step, bytes allocated) of the lit pattern step paths: dashboard (AnimateLit, copy, compare, texture upload), wrist menu (RenderLitStep, swap, upload, 10 x 10), info bar. Never touches SteamVR or the settings file.
-- `Program.Previews.cs` - `--preview-ui`: renders panel states to PNG (incl. the Accent color page typing states).
-- `Program.Previews.WristInfoBar.cs` - `--preview-ui` pictures of the wrist settings page with the two switches and the info bar above the wrist panel (time, coordinates, both, 1, 2, 4 and 6 columns).
-- `Program.Previews.PatternAnimation.cs` - `--preview-ui` film strip `pattern-animation-strip.png` (lit row, main card, wrist button at 0, 5, 10, 15, 20 s).
-- `Program.Previews.PressBob.cs` - `--preview-ui` strip `press-bob-strip.png` (wide switch row, round stepper button, segment chip, mode tab, lit switch row at bob positions 0, 0.5, 1, -0.28; enlarged 3x).
-- `Program.Previews.Teleport.cs` - `--preview-ui` pictures of the Teleport, Circle, Sweep pages and the sidebar with saved patterns.
+- `Program.SelfTests.cs` - Self-test entry: Test, Check, Topics (the topic table), SelfTestContext, RunTopic
+- `Program.SelfTests.Parallel.cs` - Parallel run: RunParallelTopics, RunWorker, ParseWorker, sweep slices
+- `Program.SelfTests.CenterMarkerScale.cs` - Center marker scale: scale law, Min size / Max size keys, line note
+- `Program.SelfTests.RubberBand.cs` - Rubber Band tests: TestRubberBand, RubberBandLawChecks, Turn, Transition
+- `Program.SelfTests.PanelTargets.cs` - Hit-target lookup: PanelTargets, TargetOf, HasTarget, ClickCentreGives, Centre
+- `Program.SelfTests.SettingsBack.cs` - Settings button on sub-pages: wrist settings, layout editor, Accent color page
+- `Program.SelfTests.Targeting.cs` - Aim and panel hits: TestTargeting, TestPanelHits, boundary shift, aim gesture
+- `Program.SelfTests.PanelPages.cs` - Panel page checks: TestDashboardText, TestSpaceDragLayout, TestFlightSteering
+- `Program.SelfTests.PlaySpace.cs` - Play space jumps, reset, sweep, turns: TestPlaySpace, SettingsChecks, UiChecks
+- `Program.SelfTests.SmoothReset.cs` - Smooth Reset motion law: TestSmoothReset, ShowReturnStep, smoothness ladder
+- `Program.SelfTests.WristLayout.cs` - Wrist geometry and layout editor: TestWristGeometry, TestWristLayoutEditor
+- `Program.SelfTests.Settings.cs` - Settings file checks: pattern library, settings migration, debug logging
+- `Program.SelfTests.SettingsMigration.cs` - Old settings.json converted to new key and mode names, also at the start
+- `Program.SelfTests.OwnerDefaults.cs` - Built-in defaults everywhere: OVR_SELFTEST_DUMP_DEFAULTS, empty settings
+- `Program.SelfTests.Ui.cs` - Main window UI: settings, point editor, stepper repeat, Gimmicks tab
+- `Program.SelfTests.Wrist.cs` - Wrist menu editor, layout, wide buttons, toggles
+- `Program.SelfTests.WristPressBob.cs` - Wrist press bob: spring curve, pressed button move, click wiring, sprite
+- `Program.SelfTests.PressBob.cs` - Dashboard press bob: TestPressBobPure, TestPressBobDrawing, TestPressBobRules
+- `Program.SelfTests.PressBobLive.cs` - Press bob on the live path: fake clock, VR and desktop presses, stepper
+- `Program.SelfTests.PressBobPixels.cs` - Press bob pixel law: DrawPressBob, gap fill, scaled desktop path
+- `Program.SelfTests.PressBobWiring.cs` - Press bob wiring: PressBobWiring, VR upload frame, desktop screen.Paint
+- `Program.SelfTests.WristLook.cs` - Soft glass wrist look: pad ring, liquid pattern, hover highlight, editor
+- `Program.SelfTests.AccentGradient.cs` - Accent gradient and picker: InterfaceStyle, shared lit gradient, lit tab pill
+- `Program.SelfTests.PatternAnimation.cs` - Moving patterns over time: PatternClock, RenderLitStep, LitDrawnTime
+- `Program.SelfTests.LitReroll.cs` - New pattern per activation: Reroll, LitKeys, wrist tracker, sprite
+- `Program.SelfTests.LitPattern.cs` - LitPattern: same seed, soft edges, round drops, colour change, label contrast
+- `Program.SelfTests.WristInfoBar.cs` - Wrist info bar: TimeText, AM/PM, layout and fit, update gate
+- `Program.SelfTests.AnimationSavings.cs` - RgbaToBgra swap, pooled pattern drawing, dashboard state read once per tick
+- `Program.SelfTests.WristAccentGate.cs` - Wrist accent gate and retry timing checks
+- `Program.SelfTests.DashboardSetup.cs` - Dashboard setup retry: DashboardSetup rule, reset, disconnect, failed create
+- `Program.SelfTests.WristTenByTen.cs` - Largest wrist grid: limits, hits, editor picture, overlay index ranges
+- `Program.SelfTests.Australian.cs` - Australian mode, stick invert, flipped space
+- `Program.SelfTests.Spiderman.cs` - Spiderman gimmick: facing wall, turn math, landing, wall switches, hand-over
+- `Program.SelfTests.SpidermanDrag.cs` - Spiderman optional walls: placing, keep-active drag, wall walk, manifest
+- `Program.SelfTests.SpidermanCeiling.cs` - Spiderman ceiling: touches, roll, fall to the floor after off
+- `Program.SelfTests.UprightLive.cs` - Upright live path on a stand-in driver: UprightRig, FlightStandIn, refusals
+- `Program.SelfTests.UprightLive2.cs` - Upright live, second part: UprightRig, heading kept, hover capture
+- `Program.SelfTests.SmoothResetSettings.cs` - Smooth Reset settings and Gimmicks page: steppers, wrist button, Info text
+- `Program.SelfTests.SmoothResetLive.cs` - Smooth Reset live path on SmoothResetRig: TestSmoothResetLive, landing
+- `Program.SelfTests.ResetOffset.cs` - Reset Offset: TestResetOffset, ResetOffsetLiveChecks, PlaySpace.Reset
+- `Program.SelfTests.ResetOffsetNegative.cs` - Reset Offset below zero: ResetOffsetNegativeChecks, PlaySpace.Reset, flip rule
+- `Program.SelfTests.ResetOffsetAdvanced.cs` - Reset Offset Advanced: six numbers, tilt SET, Smooth Reset into a tilt, page
+- `Program.SelfTests.ResetOffsetHeadset.cs` - Offset from Headset: anchored Reset maths on own matrices, Smooth Reset, old driver, page
+- `Program.SelfTests.ResetOffsetLive.cs` - Reset Offset on SmoothResetRig: ResetOffsetLiveChecks, raised floor, flip rule
+- `Program.SelfTests.SmoothResetTeleport.cs` - Smooth Reset in teleport modes: TestSmoothResetTeleport, IsUsable
+- `Program.SelfTests.SmoothResetClocks.cs` - Smooth Reset flight time and turn range: SmoothResetClockChecks, SpinBrake, TurnEnd
+- `Program.SelfTests.RubberBandModel.cs` - Rig model of the driver band block: StepBandCurrent, ReadBandBlock, PublishBand
+- `Program.SelfTests.RubberBandPage.cs` - Rubber Band settings page: RubberBandStrength, steppers, strength migration, hits
+- `Program.SelfTests.RubberBandPause.cs` - Band model pause, free turn and floor rules: BandModelV3Checks, SetBand
+- `Program.SelfTests.RubberBandDashboard.cs` - Rubber Band and dashboard: BandDashboardChecks, BandOpenTicks, BandLowestPose
+- `Program.SelfTests.RubberBandLive.cs` - Rubber Band live rig checks: RubberBandLiveChecks, BandRig, BandDrag, floor
+- `Program.SelfTests.RubberBandTuning.cs` - Rubber Band tuning round: BandTuningChecks, soft end, Rotation resistance
+- `Program.SelfTests.RubberBandLive2.cs` - Rubber Band live part 2: BandLiveChecks2, BandReviewChecks, BandTextChecks
+- `Program.SelfTests.RubberBandUpright.cs` - Rubber Band turns you upright first: BandUprightChecks, BandUprightRun, tilts, running things, dashboard, cancels
+- `Program.SelfTests.RubberBandSmoothReset.cs` - Smooth Reset with Rubber Band: BandSmoothResetChecks, BandPulledRig, BandFly
+- `Program.SelfTests.SmoothResetModel.cs` - SmoothResetRig model of current driver: Capture, BandHandOver, CapturedSpin
+- `Program.SelfTests.SmoothResetHandover.cs` - Smooth Reset hand-over: TestSmoothResetHandover, Plan, CarryBrake, Carry
+- `Program.SelfTests.IdleBobbing.cs` - Idle Bobbing: global switch, Gimmicks steppers, wrist toggle, bobbing time
+- `Program.SelfTests.BobBig.cs` - Idle Bobbing big values: stepper grids, 1000 cm, 0.1 s, easing, new run after Reset, Smooth Reset carry
+- `Program.SelfTests.SpidermanPlacing.cs` - Spiderman wall placing: buttons, refusals, wall math, re-arm, touches
+- `Program.SelfTests.DirectWalk.cs` - Direct Walk: walk and turn math, steppers, saved settings, wrist catalog
+- `Program.SelfTests.SnapRoll.cs` - Snap Roll core (topic TestSnapRollCore): SnapRig, SnapRoller, roll results, queue
+- `Program.SelfTests.SnapRollLive.cs` - Snap Roll cancel paths, Reset, Smooth Reset after rolls, DisplayedPose
+- `Program.SelfTests.SnapRollUi.cs` - Snap Roll settings with migration, the page, wrist buttons
+- `Program.SelfTests.SnapRollUpright.cs` - Snap Roll with Upright: UprightTarget, Upright after rolls, Upright turn
+- `Program.SelfTests.SnapRollDirection.cs` - Snap Roll direction: SnapRollDirectionChecks, Sideways / Turn axes, Direction row
+- `Program.SelfTests.SnapRollPoint.cs` - Snap Roll about a fixed raw point: SnapRollPointChecks, SetTurn, pivot
+- `Program.SelfTests.SnapRollFixes.cs` - Snap Roll review fixes: SnapRollFixChecks, SnapSame, DisplayedPose order
+- `Program.SelfTests.SnapRollAbsolute.cs` - Snap Roll Absolute: SnapRollAbsoluteChecks, SnapAbsRig, play space axes
+- `Program.SelfTests.SnapRollOffset.cs` - Snap Roll offset down: SnapRollOffsetChecks, DriverOffsetForTest, Floor rule
+- `Program.SelfTests.SnapRollDelay.cs` - Snap Roll delay and time cap: SnapRollDelayChecks, Waiting, Due, queue
+- `Program.SelfTests.SnapRollJoin.cs` - Snap Roll joins (topic TestSnapRollJoin): a press during a smooth roll joins it, one motion
+- `Program.SelfTests.WallEdit.cs` - Wall editing: Boost undo, walls button states, Edit walls, PointedWall
+- `Program.SelfTests.SharedSettings.cs` - Shared ceiling height and wall list: steppers, Spiderman Off
+- `Program.SelfTests.FloorGrid.cs` - Floor grid: Show boundaries, centre rule, TestWallGrid, PointedWall
+- `Program.SelfTests.WallRemoval.cs` - Removing walls while a gimmick is on: LeaveWalls turn, touches, Australian
+- `Program.SelfTests.StickBlock.cs` - Driver stick lock block: SetStickBlock, TryReadStick seqlock, StickLock helpers
+- `Program.SelfTests.StickLock.cs` - StickLock decisions: dead zone, gated capture, first start, Lock sticks off
+- `Program.SelfTests.InfoScroll.cs` - Info page scrolling: range, thumb, bar hits, overflow
+- `Program.SelfTests.FloorOffset.cs` - Auto Floor offset: migration, stepper, bounce math, driver bounce floor
+- `Program.SelfTests.DriverLevel.cs` - Driver level: NeedsLevel, level target, emulated run, fold
+- `Program.SelfTests.Upright.cs` - Upright wrist button: WristWallsGimmickChecks, EasedTurn, emulated run
+- `Program.SelfTests.HeightLock.cs` - Space Drag Lock height: DragPosesForTest, DragStepForTest, AppClock.TestNow
+- `Program.SelfTests.BobDriver.cs` - Idle Bobbing in the driver: FlightStandIn, BobServo, TryReadFlightOffset
+- `Program.SelfTests.BobRobust.cs` - Idle Bobbing driver robustness: app stall, far flight offset, tilted frame
+- `Program.SelfTests.BobQuiet.cs` - Quiet hover checks: readCalibration, showPreview, BobBlocker matrix
+- `Program.SelfTests.BobSoftStart.cs` - Idle Bobbing soft start: BobEasedTime, stop/start cycles, restart gap
+- `Program.SelfTests.Recenter.cs` - SteamVR recenter under held preview: TestRecenter, PlaySpace.SyncStart
+- `Program.SelfTests.Recenter2.cs` - Recenter rules: TestRecenterRules, TestRecenterAsked, RecenterStandIn
+- `Program.SelfTests.DesktopMoveGate.cs` - Desktop move gate and colour slider drag: DesktopMoveGate, flush by tick
+- `Program.SelfTests.FrameSync.cs` - AppClock, FrameSync decisions, post gate, TimerResolution
+- `Program.SelfTests.Flight.cs` - Driver flight block and old-driver fallback: SetBand, StopBand, ReadBand
+- `Program.SelfTests.GridFade.cs` - Edge-faded grid images: walls, floor, ceiling, gimmick surface
+- `Program.SelfTests.AppVersion.cs` - Version text shape and panel version line
+- `Program.SelfTests.HexInput.cs` - Hex colour input: HexColor, hex chip, typing, SteamVR keyboard result
+- `Program.SelfTests.PanelFixes.cs` - Dashboard fixes: IsDestructive, DestructiveTargetsForTest, controller choosers
+- `Program.SelfTests.TopBlock.cs` - Top block title place, first description line, cards under a tall block
+- `Program.SelfTests.Uniform.cs` - Uniform sizes: stepper width, row heights, UniformExempt, sidebar items
+- `Program.Bench.cs` - bench-ui: offline timing of lit pattern step paths: AnimateLit, RenderLitStep
+- `Program.Previews.cs` - preview-ui renders panel states to PNG, Accent color page typing states
+- `Program.Previews.WristInfoBar.cs` - preview-ui wrist settings and info bar pictures above the wrist panel
+- `Program.Previews.PatternAnimation.cs` - preview-ui film strip pattern-animation-strip.png, lit row, wrist button
+- `Program.Previews.PressBob.cs` - preview-ui press-bob strip: switch row, round stepper, segment chip, mode tab
+- `Program.Previews.Teleport.cs` - preview-ui pictures of Teleport, Circle, Sweep pages and sidebar patterns
 
 ## Outside src
-- `NativeDriver/` - C++ SteamVR driver (`Driver.cpp`, `PoseTests.cpp`, vendor libs). Changing it needs a SteamVR restart.
-- `SteamVR/` - driver manifest, bindings, icon (copied to output).
-- `OVRSpaceControl.csproj` - project file.
+- `NativeDriver/` - C++ SteamVR driver: `Driver.cpp` (hold, glide, flight, turn block, carry, band block, shared channel), `PoseTests.cpp` (its tests). A change needs a SteamVR restart
+- `SteamVR/` - driver manifest, bindings, icon (copied to output)
+- `OVRSpaceControl.csproj` - project file, also builds and tests the driver

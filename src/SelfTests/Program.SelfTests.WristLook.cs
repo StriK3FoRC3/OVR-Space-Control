@@ -33,10 +33,10 @@ internal static partial class Program
             "Without the outline a selected wrist button also stays inside its bounds");
 
         // Toggles: on and off differ with the outline in the panel.
-        var toggleLayout = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", "toggle:IdleBobbing", "toggle:NextWall", null], 3, 2);
+        var toggleLayout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", "toggle:IdleBobbing", "toggle:NextWall", null], 3, 2);
         var on = new WristToggleState(WristToggleState.Bit(WristToggle.IdleBobbing), null);
         var off = new WristToggleState(0, null);
-        Check(!WristMenu.Render(TeleportMode.Fly, toggleLayout, null, true, on).SequenceEqual(WristMenu.Render(TeleportMode.Fly, toggleLayout, null, true, off)),
+        Check(!WristMenu.Render(TeleportMode.Flight, toggleLayout, null, true, on).SequenceEqual(WristMenu.Render(TeleportMode.Flight, toggleLayout, null, true, off)),
             "A toggle that is on differs from off when the outline is drawn into the panel");
         var size = toggleLayout.Bounds(3).Size;
         var frameTexture = WristMenu.RenderSelectedOutline(size);
@@ -57,19 +57,19 @@ internal static partial class Program
         }
         bool IsLit(Color c) => c.A == 255 && Between(c, WristMenu.LitStart, WristMenu.LitEnd) && !Between(c, WristMenu.FaceTop, WristMenu.FaceBottom);
         bool IsPlain(Color c) => c.A == 255 && Between(c, WristMenu.FaceTop, WristMenu.FaceBottom) && !Between(c, WristMenu.LitStart, WristMenu.LitEnd);
-        Check(IsPlain(Probe(WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 3, null, true, off), toggleLayout, 3)) &&
-            IsLit(Probe(WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 3, null, true, on), toggleLayout, 3)),
+        Check(IsPlain(Probe(WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 3, null, true, off), toggleLayout, 3)) &&
+            IsLit(Probe(WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 3, null, true, on), toggleLayout, 3)),
             "An off wrist toggle is a plain idle face, an on one is filled with the lit accent face");
-        Check(IsLit(Probe(WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 1, null, true, default), toggleLayout, 1)) &&
-            IsPlain(Probe(WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 0, null, true, default), toggleLayout, 0)) &&
+        Check(IsLit(Probe(WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 1, null, true, default), toggleLayout, 1)) &&
+            IsPlain(Probe(WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 0, null, true, default), toggleLayout, 0)) &&
             IsPlain(Probe(WristMenu.RenderButton(null, toggleLayout, 1, null, true, default), toggleLayout, 1)),
             "The sprite of the selected mode button is lit like a toggle that is on; a mode that is not selected is a plain face");
         var greyedOn = new WristToggleState(idleBit, null, idleBit);
-        var greyedProbe = Probe(WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 3, null, true, greyedOn), toggleLayout, 3);
+        var greyedProbe = Probe(WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 3, null, true, greyedOn), toggleLayout, 3);
         Check(!IsLit(greyedProbe) && Between(greyedProbe, WristMenu.UnavailableFace, WristMenu.UnavailableFace) &&
-            WristMenu.Render(TeleportMode.Fly, toggleLayout, null, true, greyedOn).SequenceEqual(WristMenu.Render(TeleportMode.Fly, toggleLayout, null, true, new WristToggleState(0, null, idleBit))),
+            WristMenu.Render(TeleportMode.Flight, toggleLayout, null, true, greyedOn).SequenceEqual(WristMenu.Render(TeleportMode.Flight, toggleLayout, null, true, new WristToggleState(0, null, idleBit))),
             "An unavailable wrist toggle with its on bit set is not lit (it looks the same as one that is off)");
-        var litSprite = WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 3, null, true, on);
+        var litSprite = WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 3, null, true, on);
         var overlayPixel = PixelOf(frameTexture, size.Width + 2 * pad, pad + WristMenu.FaceInset + 4, (size.Height + 2 * pad) / 2);
         Check(overlayPixel.A == 0 && IsLit(Probe(litSprite, toggleLayout, 3)),
             "The overlay texture of a selected button is clear inside the ring (the lit face is in the panel sprite)");
@@ -98,31 +98,31 @@ internal static partial class Program
         }
         Rectangle Inner(WristLayout inner, int slot) => Rectangle.Inflate(inner.Bounds(slot), -(WristMenu.FaceInset + 6), -(WristMenu.FaceInset + 6));
         int panelWidth = toggleLayout.TextureWidth;
-        var overlayPanel = WristMenu.Render(TeleportMode.Fly, toggleLayout, null, false, on);
+        var overlayPanel = WristMenu.Render(TeleportMode.Flight, toggleLayout, null, false, on);
         Check(InkPixels(overlayPanel, panelWidth, Inner(toggleLayout, 3), WristMenu.LitLabel) > 0 && InkPixels(overlayPanel, panelWidth, Inner(toggleLayout, 1), WristMenu.LitLabel) > 0 &&
             IsLit(PixelOf(overlayPanel, panelWidth, toggleLayout.Bounds(3).X + WristMenu.FaceInset + 4, toggleLayout.Bounds(3).Y + toggleLayout.Bounds(3).Height / 2)) &&
             IsLit(PixelOf(overlayPanel, panelWidth, toggleLayout.Bounds(1).X + WristMenu.FaceInset + 4, toggleLayout.Bounds(1).Y + toggleLayout.Bounds(1).Height / 2)) &&
             AnyBright(overlayPanel, panelWidth, Inner(toggleLayout, 0)) && AnyBright(overlayPanel, panelWidth, Inner(toggleLayout, 2)),
             "With the outline as an overlay the panel paints the lit face and label of the selected mode and of a toggle that is on (only the frame is the overlay's); other buttons keep their look");
-        Check(AnyBright(WristMenu.Render(TeleportMode.Fly, toggleLayout, null, false, off), panelWidth, Inner(toggleLayout, 3)) &&
-            IsPlain(PixelOf(WristMenu.Render(TeleportMode.Fly, toggleLayout, null, false, off), panelWidth, toggleLayout.Bounds(3).X + WristMenu.FaceInset + 4, toggleLayout.Bounds(3).Y + toggleLayout.Bounds(3).Height / 2)),
+        Check(AnyBright(WristMenu.Render(TeleportMode.Flight, toggleLayout, null, false, off), panelWidth, Inner(toggleLayout, 3)) &&
+            IsPlain(PixelOf(WristMenu.Render(TeleportMode.Flight, toggleLayout, null, false, off), panelWidth, toggleLayout.Bounds(3).X + WristMenu.FaceInset + 4, toggleLayout.Bounds(3).Y + toggleLayout.Bounds(3).Height / 2)),
             "An off toggle keeps its idle face and label in overlay mode");
-        var coveredSprite = WristMenu.RenderButton(TeleportMode.Fly, toggleLayout, 3, null, false, on);
+        var coveredSprite = WristMenu.RenderButton(TeleportMode.Flight, toggleLayout, 3, null, false, on);
         Check(InkPixels(coveredSprite, WristMenu.ButtonTextureSize(toggleLayout, 3).Width,
                 Rectangle.Inflate(new Rectangle(pad, pad, size.Width, size.Height), -(WristMenu.FaceInset + 6), -(WristMenu.FaceInset + 6)), WristMenu.LitLabel) > 0 &&
             IsLit(Probe(coveredSprite, toggleLayout, 3)),
             "The sprite of a covered button is the lit face with its label (the frame is the overlay's)");
 
         // More selected buttons than overlays: the extra one is drawn lit, with its label, into the panel.
-        var crowd = WristLayout.Create(["Fly", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Walls", "toggle:Boundaries", "toggle:Australian", null], 4, 2);
+        var crowd = WristLayout.Create(["Flight", "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Walls", "toggle:Boundaries", "toggle:Australian", null], 4, 2);
         var crowdOn = new WristToggleState(idleBit | WristToggleState.Bit(WristToggle.FloorBounce) | WristToggleState.Bit(WristToggle.CeilingBounce) | WristToggleState.Bit(WristToggle.Walls) |
             WristToggleState.Bit(WristToggle.Boundaries) | WristToggleState.Bit(WristToggle.Australian), null);
         var crowdSlots = new int[WristLayout.MaxOutlines];
-        int crowdCount = WristMenu.SelectedSlots(crowdSlots, TeleportMode.Fly, crowd, null, crowdOn);
-        var crowdPanel = WristMenu.Render(TeleportMode.Fly, crowd, null, false, crowdOn);
+        int crowdCount = WristMenu.SelectedSlots(crowdSlots, TeleportMode.Flight, crowd, null, crowdOn);
+        var crowdPanel = WristMenu.Render(TeleportMode.Flight, crowd, null, false, crowdOn);
         int crowdWidth = crowd.TextureWidth;
         // Just below the face of a bottom row button the glow of its frame shows: in the panel only when the button is not covered by an overlay.
-        var crowdFramed = WristMenu.Render(TeleportMode.Fly, crowd, null, true, crowdOn);
+        var crowdFramed = WristMenu.Render(TeleportMode.Flight, crowd, null, true, crowdOn);
         bool GlowInPanel(int slot)
         {
             var bounds = crowd.Bounds(slot);
@@ -196,7 +196,7 @@ internal static partial class Program
     private static void TestWristLookFrame(SelfTestContext ctx)
     {
         int pad = WristMenu.OutlinePad, inset = WristMenu.FaceInset;
-        var layout = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", "toggle:IdleBobbing", "toggle:NextWall", null], 3, 2);
+        var layout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", "toggle:IdleBobbing", "toggle:NextWall", null], 3, 2);
         const int flySlot = 1, idleSlot = 0;
         static Color At(byte[] pixels, int width, int x, int y) { int i = (y * width + x) * 4; return Color.FromArgb(pixels[i + 3], pixels[i], pixels[i + 1], pixels[i + 2]); }
         static int Gap(Color a, Color b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
@@ -237,21 +237,21 @@ internal static partial class Program
             // The panel without frames shows the lit face and the label of the covered buttons; the face is the same as in the panel with frames.
             int onBits = WristToggleState.Bit(WristToggle.Walls) | WristToggleState.Bit(WristToggle.IdleBobbing);
             var on = new WristToggleState(onBits, "Cancel");
-            var noFrames = WristMenu.Render(TeleportMode.Fly, layout, null, false, on);
-            var withFrames = WristMenu.Render(TeleportMode.Fly, layout, null, true, on);
+            var noFrames = WristMenu.Render(TeleportMode.Flight, layout, null, false, on);
+            var withFrames = WristMenu.Render(TeleportMode.Flight, layout, null, true, on);
             int panelWidth = layout.TextureWidth;
             var flyBounds = layout.Bounds(flySlot);
             var facePoint = new Point(flyBounds.X + inset + 14, flyBounds.Y + inset + 8);
             var facePixel = At(noFrames, panelWidth, facePoint.X, facePoint.Y);
             bool lit = facePixel.A == 255 && Gap(facePixel, WristMenu.FaceTop) > 20 && Gap(facePixel, WristMenu.FaceBottom) > 20 &&
                 facePixel.B >= Math.Min(WristMenu.LitStart.B, WristMenu.LitEnd.B) - 2 && facePixel.B <= Math.Max(WristMenu.LitStart.B, WristMenu.LitEnd.B) + 2;
-            var otherLabel = WristMenu.Render(TeleportMode.Fly, layout, null, false, new WristToggleState(onBits, "Remove walls"));
+            var otherLabel = WristMenu.Render(TeleportMode.Flight, layout, null, false, new WristToggleState(onBits, "Remove walls"));
             Check(lit && At(withFrames, panelWidth, facePoint.X, facePoint.Y) == facePixel && !noFrames.SequenceEqual(otherLabel),
                 "In the panel without frames a covered selected button shows the lit face colour (not the idle face) and its label (the panel changes when only that label changes)");
 
             // Invariant: the panel without frames plus the frame overlays on top (alpha blended at the button position minus the pad) looks like the panel with frames.
             var slots = new int[WristLayout.MaxOutlines];
-            int count = WristMenu.SelectedSlots(slots, TeleportMode.Fly, layout, null, on);
+            int count = WristMenu.SelectedSlots(slots, TeleportMode.Flight, layout, null, on);
             var blended = (byte[])noFrames.Clone();
             for (int i = 0; i < count; i++)
             {
@@ -278,7 +278,7 @@ internal static partial class Program
                 $"The panel without frames with the frame overlays blended on top looks like the panel with frames (largest channel difference {worstGap} of {blendTolerance} allowed)");
 
             // The lit face is a cloud pattern: every pixel of the face lies between the lit start and end, it changes along x and along y, and the end is the accent turned slightly toward pink.
-            var sprite = WristMenu.RenderButton(TeleportMode.Fly, layout, flySlot, null, true, default);
+            var sprite = WristMenu.RenderButton(TeleportMode.Flight, layout, flySlot, null, true, default);
             var spriteWidth = WristMenu.ButtonTextureSize(layout, flySlot).Width;
             int faceLeft = (int)left + 14, faceRight = (int)right - 15, faceTop = (int)top + 8, faceBottom = (int)bottom - 9;
             bool inRange = true, changesX = false, changesY = false;
@@ -310,7 +310,7 @@ internal static partial class Program
             Check(hueOk, $"For every coloured accent the end of the lit gradient is the accent's hue turned the same slight amount toward the next colour ({hueWorst})");
 
             // An idle button has no horizontal colour change (left and right pixel at the same height, away from the label and the edge); a lit one has.
-            var idleSprite = WristMenu.RenderButton(TeleportMode.Fly, layout, idleSlot, null, true, default);
+            var idleSprite = WristMenu.RenderButton(TeleportMode.Flight, layout, idleSlot, null, true, default);
             int idleWidth = WristMenu.ButtonTextureSize(layout, idleSlot).Width;
             int idleRight = idleWidth - pad - inset - 21;
             Check(At(idleSprite, idleWidth, (int)left + 20, faceTop) == At(idleSprite, idleWidth, idleRight, faceTop) && At(idleSprite, idleWidth, (int)left + 20, faceTop).A == 255 &&
@@ -324,7 +324,7 @@ internal static partial class Program
     private static void TestWristLookEditor(SelfTestContext ctx)
     {
         var editor = ctx.WristPage with { WristLayoutOpen = true, WristColumns = 4, WristRows = 2, WristDrag = null,
-            WristSlots = ["Fly", "toggle:Walls", null, null, null, null, null, null] };
+            WristSlots = ["Flight", "toggle:Walls", null, null, null, null, null, null] };
         static Bitmap Shot(PanelState state)
         {
             using var shot = new DashboardPanel();

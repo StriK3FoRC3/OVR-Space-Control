@@ -6,9 +6,9 @@ internal sealed partial class MainWindow
     {
         TeleportMode.Circle => "Circle Teleport paused.",
         TeleportMode.Sweep => "Sweep Teleport paused.",
-        TeleportMode.ControllerTurn => "3D Space Drag paused.",
+        TeleportMode.SpaceDrag3D => "3D Space Drag paused.",
         TeleportMode.SpaceDrag => "Space Drag paused.",
-        TeleportMode.Fly => "Flight Mode paused.",
+        TeleportMode.Flight => "Flight Mode paused.",
         _ => "Teleport paused."
     };
 

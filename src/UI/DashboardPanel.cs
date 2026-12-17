@@ -44,21 +44,21 @@ internal sealed partial class DashboardPanel : IDisposable
     private static readonly (string Label, TeleportMode? Mode, DashboardAction Action)[] Modes =
     [
         ("Space Drag", TeleportMode.SpaceDrag, DashboardAction.SpaceDrag),
-        ("3D Space Drag", TeleportMode.ControllerTurn, DashboardAction.ControllerTurn),
-        ("Flight Mode", TeleportMode.Fly, DashboardAction.Fly),
-        ("Teleport", TeleportMode.Normal, DashboardAction.Normal),
+        ("3D Space Drag", TeleportMode.SpaceDrag3D, DashboardAction.ControllerTurn),
+        ("Flight Mode", TeleportMode.Flight, DashboardAction.Fly),
+        ("Teleport", TeleportMode.Teleport, DashboardAction.Normal),
         ("Gimmicks", null, DashboardAction.Gimmicks)
     ];
     private const int TeleportTabIndex = 3, GimmicksTabIndex = 4;
     private static readonly (string Label, TeleportMode Mode, DashboardAction Action)[] TeleportModes =
     [
-        ("Single Teleport", TeleportMode.Normal, DashboardAction.Normal),
+        ("Single Teleport", TeleportMode.Teleport, DashboardAction.Normal),
         ("Circle Teleport", TeleportMode.Circle, DashboardAction.Circle),
         ("Sweep Teleport", TeleportMode.Sweep, DashboardAction.Sweep),
         ("Custom Patterns", TeleportMode.Custom, DashboardAction.Custom)
     ];
     internal static bool IsTeleportCategory(TeleportMode mode) =>
-        mode is TeleportMode.Normal or TeleportMode.Circle or TeleportMode.Sweep or TeleportMode.Custom;
+        mode is TeleportMode.Teleport or TeleportMode.Circle or TeleportMode.Sweep or TeleportMode.Custom;
     public const int PatternsPerPage = 3;
     /// <summary>True while the Gimmicks page is shown (Settings, being the other view, wins if both were somehow set).</summary>
     private static bool GimmicksShown(PanelState state) => state.GimmicksOpen && !state.SettingsOpen && !state.InfoOpen;

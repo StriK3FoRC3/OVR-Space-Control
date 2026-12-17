@@ -15,7 +15,7 @@ internal static partial class Program
         var cases = new (string Name, string Label, Func<string, PanelState> State)[]
         {
             ("Wrist menu", "Wrist menu", o => panel with { SettingsOpen = true, WristSettingsOpen = true, WristMenu = o == "Left controller" ? WristMenuHand.Left : o == "Right controller" ? WristMenuHand.Right : WristMenuHand.Off }),
-            ("Fly direction", "Fly direction", o => panel with { Mode = TeleportMode.Fly, FlyDirection = o == "Left controller" ? DragPivot.LeftController : o == "Right controller" ? DragPivot.RightController : DragPivot.Headset }),
+            ("Fly direction", "Fly direction", o => panel with { Mode = TeleportMode.Flight, FlyDirection = o == "Left controller" ? DragPivot.LeftController : o == "Right controller" ? DragPivot.RightController : DragPivot.Headset }),
             ("Rotation pivot", "Space Drag rotation pivot", o => panel with { SettingsOpen = true, RotationPivot = o == "Left controller" ? DragPivot.LeftController : o == "Right controller" ? DragPivot.RightController : DragPivot.Headset })
         };
         foreach (var (name, label, make) in cases)
@@ -95,7 +95,7 @@ internal static partial class Program
     private static void TestRenamedLabels(SelfTestContext ctx)
     {
         var panel = ctx.Panel;
-        var turn = panel with { Mode = TeleportMode.Normal, Turn = new TurnControls(true, 1.25m, true, 750) };
+        var turn = panel with { Mode = TeleportMode.Teleport, Turn = new TurnControls(true, 1.25m, true, 750) };
         Check(DashboardPanel.TeleportRows(turn).Any(r => r.Label == "Turn speed") && !DashboardPanel.TeleportRows(turn).Any(r => r.Label == "Turn multiplier"), "Teleport page calls the turn setting 'Turn speed'");
         Check(DashboardPanel.GimmickRows(panel with { GimmicksOpen = true, Gimmick = Array.FindIndex(Gimmicks.Pages, g => g.Name.Contains("Direct", StringComparison.OrdinalIgnoreCase)) }).Any(r => r.Label == "Turn speed"), "Direct Walk calls the turn setting 'Turn speed'");
         foreach (var state in AllPanelStates(panel))

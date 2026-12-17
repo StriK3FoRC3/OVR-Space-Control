@@ -383,11 +383,11 @@ internal static partial class Program
         }
         finally { LitPattern.Time = 0; }
 
-        var lit = WristLayout.Create(["SpaceDrag", "Fly", "toggle:Walls", "toggle:Boundaries"], 4, 1, null);
+        var lit = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", "toggle:Boundaries"], 4, 1, null);
         var none = new WristToggleState(0, null);
         var walls = new WristToggleState(WristToggleState.Bit(WristToggle.Walls), null);
-        Check(!WristMenu.AnyLit(TeleportMode.Normal, lit, null, none), "The wrist menu has nothing lit when no button is selected");
-        Check(WristMenu.AnyLit(TeleportMode.Fly, lit, null, none) && WristMenu.AnyLit(TeleportMode.Normal, lit, null, walls), "The wrist menu has a lit button for a selected mode or a toggle that is on");
+        Check(!WristMenu.AnyLit(TeleportMode.Teleport, lit, null, none), "The wrist menu has nothing lit when no button is selected");
+        Check(WristMenu.AnyLit(TeleportMode.Flight, lit, null, none) && WristMenu.AnyLit(TeleportMode.Teleport, lit, null, walls), "The wrist menu has a lit button for a selected mode or a toggle that is on");
     }
 
     /// <summary>The custom pattern pages draw in the fixed purple: a lit tile redrawn by AnimateLit stays purple (not the user's accent) and the user's colours are back afterwards.</summary>
@@ -475,7 +475,7 @@ internal static partial class Program
     private static void PatternWristStep()
     {
         InterfaceStyle.SetAccent(InterfaceStyle.DefaultAccentRgb);
-        string?[] slots = ["SpaceDrag", "Fly", "Normal", "Circle", "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", null];
+        string?[] slots = ["SpaceDrag", "Flight", "Teleport", "Circle", "toggle:Walls", "toggle:Boundaries", "toggle:IdleBobbing", null];
         var small = WristLayout.Create(slots, 4, 2, null);
         string?[] bigSlots = new string?[100];
         Array.Copy(slots, bigSlots, slots.Length);
@@ -487,8 +487,8 @@ internal static partial class Program
             {
                 using var cache = new WristPanelCache();
                 LitPattern.Time = 0;
-                var first = WristMenu.Render(TeleportMode.Fly, layout, null, !outline, toggles, cache: cache);
-                var plain = WristMenu.Render(TeleportMode.Fly, layout, null, !outline, toggles);
+                var first = WristMenu.Render(TeleportMode.Flight, layout, null, !outline, toggles, cache: cache);
+                var plain = WristMenu.Render(TeleportMode.Flight, layout, null, !outline, toggles);
                 Check(first.AsSpan().SequenceEqual(plain), $"Wrist {name}: a render that fills the cache gives the same pixels as one without");
                 Check(cache.CanStep && cache.LitCount == 3, $"Wrist {name}: the cache knows its 3 lit buttons ({cache.LitCount})");
                 Check(WristMenu.RenderLitStep(cache)!.AsSpan().SequenceEqual(plain), $"Wrist {name}: a step at time 0 equals the static panel");
@@ -496,7 +496,7 @@ internal static partial class Program
                 {
                     LitPattern.Time = time;
                     var step = WristMenu.RenderLitStep(cache)!;
-                    var full = WristMenu.Render(TeleportMode.Fly, layout, null, !outline, toggles);
+                    var full = WristMenu.Render(TeleportMode.Flight, layout, null, !outline, toggles);
                     Check(step.AsSpan().SequenceEqual(full), $"Wrist {name}: drawing only the lit buttons at {time} ms equals a full render");
                 }
                 var again = WristMenu.RenderLitStep(cache)!;

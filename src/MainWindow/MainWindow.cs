@@ -7,7 +7,7 @@ internal sealed partial class MainWindow : Form
     private readonly AimGesture gesture = new();
     private bool routingDrag;
     private bool keepSpaceDragActive;
-    private bool BackgroundDragEnabled => KeepSpaceDragActiveNow && mode is TeleportMode.Normal or TeleportMode.Circle or TeleportMode.Sweep;
+    private bool BackgroundDragEnabled => KeepSpaceDragActiveNow && mode is TeleportMode.Teleport or TeleportMode.Circle or TeleportMode.Sweep;
     private readonly DashboardPanel panel = new();
     private readonly PictureBox screen = new() { SizeMode = PictureBoxSizeMode.StretchImage, Cursor = Cursors.Hand };
     private SettingsFile? settingsFile;
@@ -42,7 +42,7 @@ internal sealed partial class MainWindow : Form
     private readonly List<DragWall> walls = new(4);
     private bool placingWalls, showDragGrids;
     private long wallFadeUntil;
-    private bool IsDragMode => mode is TeleportMode.SpaceDrag or TeleportMode.ControllerTurn or TeleportMode.Fly;
+    private bool IsDragMode => mode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D or TeleportMode.Flight;
     private bool RegularDragSettings => mode == TeleportMode.SpaceDrag;
     private decimal flySpeed = 2m, flyTopSpeed = 5m, flyAcceleration;
     private DragPivot flyDirection = DragPivot.RightController;
@@ -76,7 +76,7 @@ internal sealed partial class MainWindow : Form
     private int flyRotationSmoothing, flyPitchOffset = -15, flyYawOffset = -5;
     private int spaceDragBrakeStrength = AppSettings.DefaultBrakeStrength, spaceDrag3DBrakeStrength = AppSettings.DefaultBrakeStrength;
     private ref int BrakeStrengthForMode =>
-        ref (mode == TeleportMode.ControllerTurn || mode == TeleportMode.Custom && editorDrag3D
+        ref (mode == TeleportMode.SpaceDrag3D || mode == TeleportMode.Custom && editorDrag3D
             ? ref spaceDrag3DBrakeStrength : ref spaceDragBrakeStrength);
     private Vector3 previousMomentum, flightResumeVelocity;
     private float flightResumeWeight;
@@ -181,6 +181,9 @@ internal sealed partial class MainWindow : Form
     private bool directWalkMode, directWalkLockSticks = true;
     private float directWalkSpeed = AppSettings.DefaultDirectWalkSpeed;
     private decimal directWalkTurnMultiplier = AppSettings.DefaultDirectWalkTurnMultiplier;
+    // Smooth Reset (see MainWindow.SmoothReset.cs): the controller override and the four stepper values (MaxSeconds 0 = no limit).
+    private bool smoothResetOnController = AppSettings.DefaultSmoothResetOnController;
+    private int smoothResetSpeed = AppSettings.DefaultSmoothResetSpeed, smoothResetAcceleration = AppSettings.DefaultSmoothResetAcceleration, smoothResetSmoothness = AppSettings.DefaultSmoothResetSmoothness, smoothResetMaxSeconds = AppSettings.DefaultSmoothResetMaxSeconds;
     private bool dragGridsWereShown; // last tick's ShowDragGridsNow, to fade Space Drag's boundaries when they stop showing
     private readonly SpidermanFlipper spiderman = new();
     private readonly Func<SpidermanView?> spidermanView;
@@ -281,18 +284,18 @@ internal sealed partial class MainWindow : Form
         teleportEnabled = saved.Enabled;
         settings = saved.Circle;
         sweepSettings = saved.Sweep;
-        gravity3D = Math.Clamp(saved.Gravity3D ?? 0, -100, 100);
+        gravity3D = Math.Clamp(saved.SpaceDrag3DGravity ?? 0, -100, 100);
         spaceDragResistance = Math.Clamp(saved.SpaceDragResistance, 0, 100);
         spaceDragGravity = Math.Clamp(saved.SpaceDragGravity, -100, 100);
         flightGravity = Math.Clamp(saved.FlightGravity ?? spaceDragGravity, -100, 100);
         flightResistance = Math.Clamp(saved.FlightResistance ?? spaceDragResistance, 0, 100);
-        flySpeed = Math.Max(saved.FlySpeed, .25m);
-        flyTopSpeed = saved.FlyTopSpeed > 0 && saved.FlyTopSpeedEnabled != false
-            ? Math.Max(saved.FlyTopSpeed, flySpeed) : 0m;
-        flyRotationSmoothing = Math.Clamp(saved.FlyRotationSmoothing, 0, 100);
-        flyPitchOffset = Math.Clamp(saved.FlyPitchOffset, -FlightSteering.MaxOffset, FlightSteering.MaxOffset);
-        flyYawOffset = Math.Clamp(saved.FlyYawOffset, -FlightSteering.MaxOffset, FlightSteering.MaxOffset);
-        flightDirectionLineCm = Math.Clamp(saved.FlightDirectionLineCm ?? (saved.ShowFlightDirectionLine ? 40 : 0), 0, 200);
+        flySpeed = Math.Max(saved.FlightSpeed, .25m);
+        flyTopSpeed = saved.FlightTopSpeed > 0 && saved.FlyTopSpeedEnabled != false
+            ? Math.Max(saved.FlightTopSpeed, flySpeed) : 0m;
+        flyRotationSmoothing = Math.Clamp(saved.FlightRotationSmoothing, 0, 100);
+        flyPitchOffset = Math.Clamp(saved.FlightPitchOffset, -FlightSteering.MaxOffset, FlightSteering.MaxOffset);
+        flyYawOffset = Math.Clamp(saved.FlightYawOffset, -FlightSteering.MaxOffset, FlightSteering.MaxOffset);
+        flightDirectionLineCm = Math.Clamp(saved.FlightDirectionLineCm ?? (saved.ShowFlightDirectionLine ?? true ? 40 : 0), 0, 200);
         spaceDragBrakeStrength = Math.Clamp(saved.SpaceDragBrakeStrength ?? saved.BrakeStrength ?? AppSettings.DefaultBrakeStrength, 0, 100);
         spaceDrag3DBrakeStrength = Math.Clamp(saved.SpaceDrag3DBrakeStrength ?? saved.BrakeStrength ?? AppSettings.DefaultBrakeStrength, 0, 100);
         directFlight = saved.DirectFlight;
@@ -300,25 +303,25 @@ internal sealed partial class MainWindow : Form
         idleBobbing = saved.IdleBobbingSaved;
         bobbingIntensity = saved.BobbingIntensitySaved;
         bobbingTimeTenths = saved.BobbingTimeTenthsSaved;
-        flyBoostSpeed = Math.Max(saved.FlyBoostSpeed, 0m);
-        flyAcceleration = Math.Clamp(saved.FlyAcceleration, 0m, 30m);
-        flyDirection = saved.FlyDirection is >= DragPivot.RightController and <= DragPivot.Headset ? saved.FlyDirection : DragPivot.Headset;
-        editorDrag = saved.EditorDrag;
-        editorDrag3D = saved.EditorDrag3D;
+        flyBoostSpeed = Math.Max(saved.FlightBoostSpeed, 0m);
+        flyAcceleration = Math.Clamp(saved.FlightAcceleration, 0m, 30m);
+        flyDirection = saved.FlightDirection is >= DragPivot.RightController and <= DragPivot.Headset ? saved.FlightDirection : DragPivot.Headset;
+        editorDrag = saved.CustomPatternDrag;
+        editorDrag3D = saved.CustomPatternDrag3D;
         spaceDragLockHeight = saved.SpaceDragLockHeight;
         spaceDragRotate = saved.SpaceDragRotate;
         rotationPivot = saved.RotationPivot is >= DragPivot.RightController and < DragPivot.FirstTracker + 63 ? saved.RotationPivot : DragPivot.Headset;
         keepSpaceDragActive = saved.KeepSpaceDragActive;
-        ceilingBounce = saved.CeilingBounce;
+        ceilingBounce = saved.SpaceDrag3DCeilingBounce;
         ceilingCm = saved.SharedCeilingCmSaved;
         spidermanCeilingOff = saved.SpidermanCeilingOffSaved;
         walls.Clear();
         walls.AddRange(SavedWall.ToWalls(saved.Walls));
-        turnStrength = Math.Clamp(saved.TurnStrength, 0m, int.MaxValue / 4m);
-        turnDragSteps = Math.Clamp(saved.TurnDragSteps, 1, 400);
-        floorOffsetCm = Math.Clamp(saved.FloorOffsetCm, 0, 300);
-        floorOffsetAuto = saved.FloorOffsetAuto;
-        floorBounce = saved.FloorBounce;
+        turnStrength = Math.Clamp(saved.SpaceDrag3DAcceleration, 0m, AppSettings.MaxTurnStrength);
+        turnDragSteps = Math.Clamp(saved.SpaceDrag3DDragSteps, AppSettings.MinTurnDragSteps, AppSettings.MaxTurnDragSteps);
+        floorOffsetCm = Math.Clamp(saved.SpaceDrag3DFloorOffsetCm, 0, 300);
+        floorOffsetAuto = saved.SpaceDrag3DFloorOffsetAuto;
+        floorBounce = saved.SpaceDrag3DFloorBounce;
         spaceDragFloorBounce = saved.SpaceDragFloorBounce;
         spaceDragFloorOffsetCm = Math.Clamp(saved.SpaceDragFloorOffsetCm, 0, 300);
         spaceDragFloorOffsetAuto = saved.SpaceDragFloorOffsetAuto;
@@ -336,16 +339,30 @@ internal sealed partial class MainWindow : Form
         directWalkSpeed = float.IsFinite(saved.DirectWalkSpeed) ? Math.Clamp(saved.DirectWalkSpeed, AppSettings.MinDirectWalkSpeed, AppSettings.MaxWalkSpeed) : AppSettings.DefaultDirectWalkSpeed;
         directWalkTurnMultiplier = Math.Clamp(saved.DirectWalkTurnMultiplier, AppSettings.MinDirectWalkTurnMultiplier, AppSettings.MaxDirectWalkTurnMultiplier);
         directWalkLockSticks = saved.DirectWalkLockSticks;
+        smoothResetOnController = saved.SmoothResetOnController;
+        smoothResetSpeed = Math.Clamp(saved.SmoothResetSpeed, AppSettings.MinSmoothResetSpeed, AppSettings.MaxSmoothResetSpeed);
+        smoothResetAcceleration = Math.Clamp(saved.SmoothResetAcceleration, AppSettings.MinSmoothResetAcceleration, AppSettings.MaxSmoothResetAcceleration);
+        smoothResetSmoothness = Math.Clamp(saved.SmoothResetSmoothness, 0, 100);
+        smoothResetMaxSeconds = saved.SmoothResetMaxSeconds <= 0 ? 0 : Math.Clamp(saved.SmoothResetMaxSeconds, AppSettings.MinSmoothResetMaxSeconds, AppSettings.MaxSmoothResetMaxSeconds);
+        snapRollPivot = saved.SnapRollPivot is >= DragPivot.RightController and < DragPivot.FirstTracker + 63 ? saved.SnapRollPivot : DragPivot.Headset;
+        snapRollDirection = Enum.IsDefined(saved.SnapRollDirection) ? saved.SnapRollDirection : SnapRollDirection.ForwardBack;
+        snapRollInstant = saved.SnapRollInstant;
+        snapRollAbsolute = saved.SnapRollAbsolute;
+        snapRollOffsetCm = ClampSnapRollOffset(saved.SnapRollOffsetCm);
+        snapRollMs = Math.Clamp(saved.SnapRollMs, AppSettings.MinSnapRollMs, AppSettings.MaxSnapRollMs);
+        snapRollDelayMs = Math.Clamp(saved.SnapRollDelayMs, 0, AppSettings.MaxSnapRollDelayMs);
+        LoadResetOffset(saved);
+        LoadRubberBand(saved);
         if (australianMode)
         {
             gimmickPreviousMode = saved.Mode;
             mode = TeleportMode.SpaceDrag;
         }
-        resistanceLocked = saved.ResistanceLocked;
-        spinResistance = Math.Clamp(resistanceLocked ? saved.GlideResistance : saved.SpinResistance ?? saved.GlideResistance, 0, 100);
-        glideResistance = Math.Clamp(saved.GlideResistance, 0, 100);
-        dragSettings = saved.Drag;
-        turnSettings = saved.Turn;
+        resistanceLocked = saved.SpaceDrag3DResistanceLocked;
+        spinResistance = Math.Clamp(resistanceLocked ? saved.SpaceDrag3DResistance : saved.SpaceDrag3DTurnResistance ?? saved.SpaceDrag3DResistance, 0, 100);
+        glideResistance = Math.Clamp(saved.SpaceDrag3DResistance, 0, 100);
+        dragSettings = saved.SpaceDrag;
+        turnSettings = saved.SpaceTurn;
         startMinimized = saved.StartMinimized;
         windowPosition = saved.WindowPosition;
         closeToTray = saved.CloseToTray;
@@ -356,17 +373,17 @@ internal sealed partial class MainWindow : Form
         animatePatterns = saved.AnimatePatterns;
         bobInDriver = saved.BobInDriver;
         patternSpeedPercent = PatternSpeed.Snap(saved.PatternSpeedPercent);
-        playSpaceCenterColor = saved.PlaySpaceCenterColor & 0xffffff;
+        playSpaceCenterColor = saved.AccentColor1 & 0xffffff;
         accentColor2 = saved.ResolvedAccentColor2();
         InterfaceStyle.SetAccent(playSpaceCenterColor, accentColor2);
         playSpaceCenterTransparency = Math.Clamp(saved.PlaySpaceCenterTransparency, 0, 100);
         playSpaceCenterSize = Math.Clamp(saved.PlaySpaceCenterSize, DashboardPanel.MinCenterSize, DashboardPanel.MaxCenterSize);
-        lockDragHeight = saved.LockDragHeight;
+        lockDragHeight = saved.CustomPatternLockHeight;
         wristMenuHand = Enum.IsDefined(saved.WristMenu) ? saved.WristMenu : WristMenuHand.Off;
         ApplyWristSettings(saved);
         if (saved.WristMenuSlots is null) saveSettingsAt = AppClock.Ms + 1000; // write the migrated grid
-        saveRotation = saved.SaveRotation;
-        saveHeight = saved.SaveHeight;
+        saveRotation = saved.CustomPatternSaveRotation;
+        saveHeight = saved.CustomPatternSaveHeight;
         debugLogging = saved.DebugLogging;
         DebugLog.SetEnabled(debugLogging);
     }
@@ -379,14 +396,7 @@ internal sealed partial class MainWindow : Form
         {
             settingsFile = SettingsFile.ForAppFolder();
             ApplyFirstStart(settingsFile.FilePath);
-            try
-            {
-                ApplySaved(settingsFile.Load());
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            {
-                StartFromFailedLoad(settingsFile, exception);
-            }
+            LoadSettingsAtStart(settingsFile);
         }
         try { RefreshPatterns(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)

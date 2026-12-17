@@ -21,7 +21,7 @@ internal static partial class Program
         ];
         foreach (var (name, open) in pages)
         {
-            ui.SelectMode(TeleportMode.Fly);
+            ui.SelectMode(TeleportMode.Flight);
             ui.Act(DashboardAction.Settings);
             bool fromMode = OnSettingsPage(ui.PanelStateNow);
             open();
@@ -36,19 +36,19 @@ internal static partial class Program
                 $"Settings on the {name} shows the Settings page (colours kept), a second press closes Settings (open {fromMode}, sub {onSubPage}, back {OnSettingsPage(back)}, kept {colourKept}, closed {!closed.SettingsOpen})");
         }
         // the changed colour really differs from the start, so "kept" means something
-        ui.SelectMode(TeleportMode.Fly);
+        ui.SelectMode(TeleportMode.Flight);
         ui.Act(DashboardAction.Settings);
         int start = ui.PanelStateNow.PlaySpaceCenterColor;
         ui.Act(DashboardAction.PickCenterColor);
         ui.Act(DashboardAction.CenterColorChannel + 0 * DashboardPanel.ColorChannelValues + (((start >> 16) & 0xff) ^ 0x55));
         int changed = ui.PanelStateNow.PlaySpaceCenterColor;
         ui.Act(DashboardAction.Settings);
-        Check(changed != start && ui.PanelStateNow.PlaySpaceCenterColor == changed && OnSettingsPage(ui.PanelStateNow) && ui.SettingsNow.PlaySpaceCenterColor == changed,
+        Check(changed != start && ui.PanelStateNow.PlaySpaceCenterColor == changed && OnSettingsPage(ui.PanelStateNow) && ui.SettingsNow.AccentColor1 == changed,
             "The Settings press on the Accent color page keeps the changed colour (also in the saved settings state)");
 
         // An old export result does not come back when the Debug page is opened again (an export that is still running keeps its text).
         ui.Act(DashboardAction.Settings);
-        ui.SelectMode(TeleportMode.Fly);
+        ui.SelectMode(TeleportMode.Flight);
         ui.Act(DashboardAction.Settings);
         ui.Act(DashboardAction.DebugPage);
         ui.SetDebugStatusForTest("Logs saved to Desktop: old.zip", exporting: false);

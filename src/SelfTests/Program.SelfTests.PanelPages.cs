@@ -61,7 +61,7 @@ internal static partial class Program
     {
         var panel = ctx.Panel;
         var spaceDragLayout = panel with { Mode = TeleportMode.SpaceDrag };
-        var turnLayout = panel with { Mode = TeleportMode.ControllerTurn };
+        var turnLayout = panel with { Mode = TeleportMode.SpaceDrag3D };
         DashboardAction[] bobbingActions = [DashboardAction.IdleHoverBobbing, DashboardAction.HoverIntensityDown, DashboardAction.HoverIntensityUp, DashboardAction.BobbingTimeDown, DashboardAction.BobbingTimeUp];
         Check(ClickCentreGives(spaceDragLayout, DashboardAction.GravityDown) && ClickCentreGives(spaceDragLayout, DashboardAction.DragRotate) &&
             ClickCentreGives(turnLayout, DashboardAction.GravityDown) &&
@@ -96,13 +96,13 @@ internal static partial class Program
             }
             window.SelectMode(TeleportMode.SpaceDrag);
             var spaceDrag = Walk(DashboardAction.ResistanceUp, s => s.Resistance);
-            window.SelectMode(TeleportMode.ControllerTurn);
+            window.SelectMode(TeleportMode.SpaceDrag3D);
             window.Act(DashboardAction.ResistanceLock);
             bool unlocked = !window.PanelStateNow.ResistanceLocked;
             var glide = Walk(DashboardAction.ResistanceUp, s => s.Resistance);
-            window.SelectMode(TeleportMode.Fly);
+            window.SelectMode(TeleportMode.Flight);
             var flight = Walk(DashboardAction.ResistanceUp, s => s.Resistance);
-            window.SelectMode(TeleportMode.ControllerTurn);
+            window.SelectMode(TeleportMode.SpaceDrag3D);
             var spin = Walk(DashboardAction.SpinUp, s => s.SpinResistance);
             window.Act(DashboardAction.ResistanceLock);
             bool locked = window.PanelStateNow.ResistanceLocked;
@@ -112,7 +112,7 @@ internal static partial class Program
             bool linkedSame = window.PanelStateNow.SpinResistance == window.PanelStateNow.Resistance && linked.Distinct().SequenceEqual(expectedUp.Skip(1));
             Check(spaceDrag.SequenceEqual(expectedUp) && glide.SequenceEqual(expectedUp) && flight.SequenceEqual(expectedUp) && spin.SequenceEqual(expectedUp) && unlocked && locked && linkedSame,
                 $"Movement resistance (Space Drag, 3D Space Drag, Flight) and Rotation resistance step 1% / 5% / 1% through the window; the padlock keeps them equal (sd {spaceDrag.Count}, 3d {glide.Count}, fl {flight.Count}, spin {spin.Count}, linked {linkedSame})");
-            window.SelectMode(TeleportMode.ControllerTurn);
+            window.SelectMode(TeleportMode.SpaceDrag3D);
             for (int i = 0; i < 120; i++) window.Act(DashboardAction.BrakeStrengthUp);
             int before = window.PanelStateNow.BrakeStrength;
             window.Act(DashboardAction.BrakeStrengthDown);
@@ -240,10 +240,10 @@ internal static partial class Program
                 !HasTarget(panel, DashboardAction.DebugPage),
                 "The Debug button and page controls hit where they are drawn");
         }
-        foreach (var dragMode in new[] { TeleportMode.SpaceDrag, TeleportMode.ControllerTurn })
+        foreach (var dragMode in new[] { TeleportMode.SpaceDrag, TeleportMode.SpaceDrag3D })
             Check(ClickCentreGives(panel with { Mode = dragMode }, DashboardAction.BrakeStrengthUp),
                 "Each Space Drag mode exposes the air brake control");
-        var flightLayout = panel with { Mode = TeleportMode.Fly };
+        var flightLayout = panel with { Mode = TeleportMode.Flight };
         var direct = TargetOf(flightLayout, DashboardAction.DirectFlight);
         var flight3D = TargetOf(flightLayout, DashboardAction.Flight3D);
         Check(ClickCentreGives(flightLayout, DashboardAction.Flight3D) && flight3D.X == direct.X && flight3D.Y > direct.Y && flight3D.Y - direct.Bottom < 20 && direct.X > DashboardPanel.Width / 2 - 20,
