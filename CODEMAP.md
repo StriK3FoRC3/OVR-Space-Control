@@ -49,6 +49,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `MainWindow.DriverLevel.cs` - Driver tilt levelling at gimmick start and Wrist Upright turn: BeginDriverLevel, BeginUprightTurn, UprightRefusal, UprightTarget
 - `MainWindow.LitReroll.cs` - New lit pattern on each gimmick off-to-on: RerollDashboardLit, TrackWristLit
 - `MainWindow.PatternAnimation.cs` - Lit pattern animation clock and dashboard tile step: UpdatePatterns, SyncPatternTime, InvalidateLitTiles, DesktopWatchedNow
+- `MainWindow.PlaySpaceDebug.cs` - Debug height trace and Debug page Clear play space: TraceSpace, LogHeights, ClearPlaySpace
 - `MainWindow.TickReads.cs` - Native dashboard reads once per tick, chaperone and start checks: DashboardVisibleNow, DashboardActiveNow, NoteDashboardClosed, CheckStartNow
 - `MainWindow.Lifecycle.cs` - Play space reset, dashboard setup and dispose: ResetPlaySpace, CancelAction, TryCreateDashboard, RetryDashboardSetup
 - `Gimmicks.cs` - Gimmick registry, pages and override layer: Gimmicks.All, Gimmicks.Pages, IsUsable, SetGimmick, IsGimmickOn
@@ -220,6 +221,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.SelfTests.BobSoftStart.cs` - Idle Bobbing soft start: BobEasedTime, stop/start cycles, restart gap
 - `Program.SelfTests.Recenter.cs` - SteamVR recenter under held preview: TestRecenter, PlaySpace.SyncStart
 - `Program.SelfTests.Recenter2.cs` - Recenter rules: TestRecenterRules, TestRecenterAsked, RecenterStandIn
+- `Program.SelfTests.DebugClear.cs` - Debug page Clear play space button and action, PlaySpace height trace lines: TestDebugClear
 - `Program.SelfTests.DesktopMoveGate.cs` - Desktop move gate and colour slider drag: DesktopMoveGate, flush by tick
 - `Program.SelfTests.FrameSync.cs` - AppClock, FrameSync decisions, post gate, TimerResolution
 - `Program.SelfTests.Flight.cs` - Driver flight block and old-driver fallback: SetBand, StopBand, ReadBand

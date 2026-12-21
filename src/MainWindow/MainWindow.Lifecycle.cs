@@ -20,6 +20,7 @@ internal sealed partial class MainWindow : Form
         ResetPose target = space is null ? ResetPose.None : (pose ?? (ResetFromHeadsetNow ? AnchoredNow(ResetOffsetPoseNow) : ResetOffsetPoseNow)).Sanitized(); // read once: the Reset Offset pose this Reset ends at (a Smooth Reset passes the one it flew to)
         int slotShown = slot >= 0 ? slot : resetOffsetSlot;
         if (target.HasTilt && !ResetTiltDriverOk) (target, tiltDropped) = (target.Level, true);
+        LogHeights(flightLanded ? "Smooth Reset landing" : "Reset pressed", target, slotShown);
         CancelSnapRoll(); // first: a roll must not land on the reset, or on any write below
         EndSpaceTurn();
         CancelAction();
@@ -33,7 +34,7 @@ internal sealed partial class MainWindow : Form
         {
             // The band's old block goes first (it would pull back to the old anchor); the calibration is put back to the level part; then the driver's offset becomes the tilt about the start's centre in one pose.
             if (rubberBandMode) rotationDriver.StopBand();
-            restored = space!.Reset(target.Level);
+            restored = space!.Reset(target.Level, flightLanded ? "Smooth Reset landing" : "Reset pressed");
             var start = (space.StartingCalibration ?? space.CurrentCalibration()).Origin; // as it is AFTER the Reset (a recenter may have moved it)
             var turn = target.DriverTurn(start);
             tilted = rotationDriver.ResetToOffset(snapRoller.NextEpoch(), turn.Axis, turn.Angle, turn.Point);
@@ -49,7 +50,7 @@ internal sealed partial class MainWindow : Form
         {
             rotationDriver.Reset();
             if (DriverOffsetForTest is not null) DriverOffsetForTest = (Vector3.Zero, Quaternion.Identity);
-            restored = space?.Reset(target);
+            restored = space?.Reset(target, flightLanded ? "Smooth Reset landing" : "Reset pressed");
         }
         float raised = target.Height;
         string text = restored is null && !tilted ? flightLanded || driverHeldOffset ? "Play space restored." : "Play space is already at its original position."
@@ -102,6 +103,7 @@ internal sealed partial class MainWindow : Form
             EnsureFramePump();
             autoLaunch = vr.GetAutoLaunch();
             space = result.Space;
+            space.Trace = TraceSpace;
             ready = status = result.Status;
             TryCreateDashboard(AppClock.Ms);
             debugConnectFailure = null;
@@ -263,8 +265,7 @@ internal sealed partial class MainWindow : Form
                     var standing = space.StandingPose(head.Matrix);
                     var position = standing.Position;
                     var angles = PlaySpace.HeadAngles(standing) * (180f / MathF.PI);
-                    headsetPose = $"Headset   X {position.X:0.###}   Y {position.Y:0.###}   Z {position.Z:0.###} m\n" +
-                        $"Yaw {angles.Y:0.###}°   Pitch {angles.X:0.###}°   Roll {angles.Z:0.###}°";
+                    headsetPose = DashboardPanel.HeadsetPoseLine(position, angles);
                 }
             }
             nextOffsetSample = now + 100;

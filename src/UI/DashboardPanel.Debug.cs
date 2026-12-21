@@ -7,12 +7,15 @@ internal sealed partial class DashboardPanel
     /// <summary>Where the help text is drawn in the Help card.</summary>
     internal static Rectangle DebugHelpBox => CardTextBox(HelpCard, RowTop(CardTop, 0), HelpCard.Bottom - CardBottomPad - RowTop(CardTop, 0));
 
-    /// <summary>The Debug page's controls: Done, the logging switch and the export button (it does not answer while exporting).</summary>
+    private const string ClearPlaySpaceHint = "Like closing the app: stops all motion and ends the preview.";
+
+    /// <summary>The Debug page's controls: Done, the logging switch, the export button (it does not answer while exporting) and Clear play space.</summary>
     internal static List<PanelRow> DebugRows(PanelState state) =>
     [
         new(RowKind.Button, DebugDone, "Done", "", DashboardAction.DebugPage),
         new(RowKind.Switch, CardRow(LoggingCard, 0), "Debug logging", "", DashboardAction.DebugLogging, On: state.DebugLogging),
-        new(RowKind.Button, CardRow(LoggingCard, 1), state.DebugExporting ? "Exporting..." : "Export logs", "", DashboardAction.DebugExport, Enabled: !state.DebugExporting)
+        new(RowKind.Button, CardRow(LoggingCard, 1), state.DebugExporting ? "Exporting..." : "Export logs", "", DashboardAction.DebugExport, Enabled: !state.DebugExporting),
+        new(RowKind.Button, CardRow(LoggingCard, 2), "Clear play space", "", DashboardAction.DebugClearPlaySpace)
     ];
 
     private static void DrawDebugPage(Graphics g, PanelState state)
@@ -21,11 +24,12 @@ internal sealed partial class DashboardPanel
         GlassCard(g, LoggingCard, "Logging", GlassIcon.Bug);
         GlassCard(g, HelpCard, "Help", GlassIcon.Info);
         foreach (var row in DebugRows(state)) DrawRow(g, row);
+        int statusWidth = LoggingCard.Width - 46;
+        Text(g, ClearPlaySpaceHint, new(LoggingCard.X + 30, RowTop(CardTop, 3) - 4, statusWidth, 28), 18, InterfaceStyle.Secondary, wrap: true, minSize: 18);
         if (!string.IsNullOrEmpty(state.DebugStatus))
         {
             // Broken at spaces only (GDI+ would also break inside the date at its hyphens); a word longer than the line still wraps by itself.
-            int statusWidth = LoggingCard.Width - 46;
-            Text(g, string.Join("\n", GimmickWrap(state.DebugStatus, statusWidth + 24, 0, statusWidth + 24)), new(LoggingCard.X + 30, RowTop(CardTop, 2), statusWidth, 76), 18, InterfaceStyle.Secondary, wrap: true, minSize: 18);
+            Text(g, string.Join("\n", GimmickWrap(state.DebugStatus, statusWidth + 24, 0, statusWidth + 24)), new(LoggingCard.X + 30, RowTop(CardTop, 3) + 30, statusWidth, 76), 18, InterfaceStyle.Secondary, wrap: true, minSize: 18);
         }
         Text(g, DebugHelp, DebugHelpBox, 20, InterfaceStyle.Text, wrap: true, minSize: 20);
     }

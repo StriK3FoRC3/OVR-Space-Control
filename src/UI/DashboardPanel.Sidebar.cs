@@ -3,7 +3,8 @@ internal sealed partial class DashboardPanel
 {
     /// <summary>The sidebar card: items x 28..210 (182 wide); the content of the page starts at x 234.</summary>
     private static readonly Rectangle SidebarCard = new(16, 126, 206, 578);
-    private const int SidebarItemX = 28, SidebarItemWidth = 182, ContentCardLeft = 234, ContentCardWidth = ContentRight - ContentCardLeft;
+    private const int SidebarItemX = 28, SidebarItemWidth = 182, ContentCardLeft = 234;
+    internal const int ContentCardWidth = ContentRight - ContentCardLeft;
 
     private static Rectangle TeleportTab(int index) => new(SidebarItemX, 138 + index * 54, SidebarItemWidth, 48);
     private static readonly Rectangle SavedTitle = new(SidebarItemX, 362, SidebarItemWidth, 30), SavedEmpty = new(SidebarItemX, 398, SidebarItemWidth, 66);

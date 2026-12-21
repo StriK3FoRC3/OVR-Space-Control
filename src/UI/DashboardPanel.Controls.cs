@@ -98,7 +98,7 @@ internal sealed partial class DashboardPanel
     internal static string PercentText(int percent) => $"{percent}%";
 
     /// <summary>The value text of a multiplier / strength stepper row (Drag multiplier, Acceleration strength); every page that has such a row uses this one.</summary>
-    internal static string MultiplierText(decimal value) => $"{value:0.##}x";
+    internal static string MultiplierText(decimal value) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{value:0.##}x"); // a dot on every system, like the other panel numbers
 
     /// <summary>The Drag multiplier row of 3D Space Drag and Rubber Band: the value is kept in quarter steps.</summary>
     internal static string QuarterStepsText(int steps) => MultiplierText(steps * .25m);

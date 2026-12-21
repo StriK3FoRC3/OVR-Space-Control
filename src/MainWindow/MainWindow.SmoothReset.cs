@@ -107,7 +107,7 @@ internal sealed partial class MainWindow
     {
         CancelSnapRoll(); // first: the roll's turn block must not turn the offset the plan is made from (before either branch below)
         // The plan must fly to SteamVR's calibration as it is now (a recenter moves it). With the app's own preview on screen only the start moves, so the flight goes from where the user is to the new start. The callback only drops a held drag's anchor (an adoption must not show it again): the hand-over below deals with the rest of a running motion itself.
-        if (space?.SyncStart(force: true, changing: () => drag = null) == true && DebugLog.Enabled)
+        if (space?.SyncStart(force: true, changing: () => drag = null, caller: "BeginSmoothReset") == true && DebugLog.Enabled)
             DebugLog.Write("PlaySpace", "SteamVR changed the play space (recenter): it is the new start.");
         long now = AppClock.Ms;
         // Frozen for the whole flight: the plan, every replan and the touchdown Reset end at the same pose, whatever the wrist button picks meanwhile. A tilt the driver cannot fly is left out from the start.
@@ -356,6 +356,7 @@ internal sealed partial class MainWindow
         if (DebugLog.Enabled)
             DebugLog.Write("SmoothReset", $"Flight planned: {plan.Distance:0.###} m, {plan.Height:0.###} m up, {plan.TurnAngle * 180 / MathF.PI:0.#} deg, {plan.Duration:0.###} s, driver layer {plan.UsesDriver}, calibration layer {plan.UsesCalibration}, " +
                 $"carry {(smoothResetHandover ? $"in the driver ({driverSecondsLeft:0.##} s left)" : "none")}, calibration carry {!smoothResetCalibrationCarry.None}");
+        LogHeights("Smooth Reset flight planned", smoothResetPose, smoothResetSlot);
     }
 
     private void StepSmoothResetFlight(long now, RotationDriver.DriverMotion? firstRead = null)

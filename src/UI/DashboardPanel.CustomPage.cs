@@ -25,6 +25,10 @@ internal sealed partial class DashboardPanel
 
     private static string CustomDragText(CustomEditorState editor) => editor.Drag ? editor.Drag3D ? "3D Space Drag" : "Space Drag" : "No drag";
 
+    /// <summary>The headset position and angles (degrees) as ONE line for the Record page's third description line (no line break: a box holds one line).</summary>
+    internal static string HeadsetPoseLine(System.Numerics.Vector3 position, System.Numerics.Vector3 anglesDegrees) =>
+        $"Headset   X {position.X:0.###}   Y {position.Y:0.###}   Z {position.Z:0.###} m   Yaw {anglesDegrees.Y:0.###}°   Pitch {anglesDegrees.X:0.###}°   Roll {anglesDegrees.Z:0.###}°";
+
     /// <summary>The controls of the Record page (no pattern selected) or of a saved pattern's page, in drawing order.</summary>
     internal static List<PanelRow> CustomRows(CustomEditorState editor)
     {

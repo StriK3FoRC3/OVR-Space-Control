@@ -108,6 +108,7 @@ internal static partial class Program
         new("TestTimerResolution", _ => TestTimerResolution(), Alone: true), // measures Thread.Sleep(1) of a minimized window
         new("TestDesktopMoveGate", _ => TestDesktopMoveGate()),
         new("TestRecenter", _ => TestRecenter()),
+        new("TestDebugClear", TestDebugClear),
         new("TestHeightLock", _ => TestHeightLock()),
         new("TestBobDriver", _ => TestBobDriver()),
         new("TestBobQuiet", _ => TestBobQuiet()),

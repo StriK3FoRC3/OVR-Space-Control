@@ -334,6 +334,9 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.DebugExport:
                 _ = ExportLogs();
                 break;
+            case DashboardAction.DebugClearPlaySpace:
+                ClearPlaySpace();
+                break;
             case DashboardAction.SteamStartup:
                 if (vr is not null)
                 {

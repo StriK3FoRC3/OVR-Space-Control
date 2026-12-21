@@ -672,9 +672,17 @@ internal sealed class PlaySpace(
     /// <paramref name="changing"/> runs only when the read is adopted, before it. A failed read changes nothing and is tried again after <see cref="LiveReadCacheMs"/>.
     /// Every read under a held preview is followed by a show (the read may have disturbed what is on screen). Returns true when the start changed. Nothing is read while nothing was previewed.
     /// </summary>
-    public bool SyncStart(bool force = false, Action? changing = null) => CheckStart(force, changing, reshow: true);
+    public bool SyncStart(bool force = false, Action? changing = null, string caller = "SyncStart") => CheckStart(force, changing, reshow: true, caller);
 
-    private bool CheckStart(bool force, Action? changing, bool reshow)
+    /// <summary>
+    /// Debug lines of the height trace (start check, Reset landing): the window sets it to write them when debug logging is on. The message is built only when called, so nothing costs while it is null.
+    /// </summary>
+    internal Action<Func<string>>? Trace { get; set; }
+
+    internal static string HeightText(CalibrationSnapshot? calibration) =>
+        calibration is null ? "none" : calibration.Origin.Position.Y.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+
+    private bool CheckStart(bool force, Action? changing, bool reshow, string caller)
     {
         if (startingCalibration is not { } start || lastPreview is not { } shown) return false;
         long now = CacheClock();
@@ -682,6 +690,7 @@ internal sealed class PlaySpace(
         if (!force && (!startStale || showing || Recent(now, startCheckedAt))) return false;
         // The app's own preview is what is on screen: the app moved a moment ago, or after the event that asked for this check (re-shows are no moves).
         bool moving = Recent(now, lastMovedAt);
+        bool eventNoted = startStale; // before the read clears it (for the trace only)
         bool ownPreviewSeen = moving || startStale && lastMovedAt is long movedAt && movedAt >= startStaleAt;
         CalibrationSnapshot? live = null;
         try { live = readCalibration(); }
@@ -697,6 +706,8 @@ internal sealed class PlaySpace(
             startingCalibration = lastPreview = live;
         }
         else if (changed) startingCalibration = live;
+        Trace?.Invoke(() => $"Start check ({caller}): start Y {HeightText(start)}, shown Y {HeightText(shown)}, live Y {(live is null ? "read failed" : HeightText(live))}, forced {force}, chaperone event noted {eventNoted}, own move recent {ownPreviewSeen}, " +
+            (!changed ? "start kept" : !ownPreviewSeen ? "SteamVR's read taken as start and shown" : $"start taken from a read right after the app's own move (new start Y {HeightText(startingCalibration)}, no guard)"));
         if (reshow)
         {
             showPreview(Shown(lastPreview!));
@@ -807,6 +818,9 @@ internal sealed class PlaySpace(
     /// <summary>The calibration from before the first preview (what Reset puts back), or null while nothing was previewed.</summary>
     public CalibrationSnapshot? StartingCalibration => startingCalibration;
 
+    /// <summary>What this app last showed (null while nothing was previewed). Unlike <see cref="CurrentCalibration"/> it never reads SteamVR.</summary>
+    internal CalibrationSnapshot? ShownPreview => lastPreview;
+
     /// <summary>One step of the Smooth Reset flight: shows <paramref name="next"/> like a jump does. A value that is not finite is refused (it would reach SteamVR).</summary>
     public void ShowReturnStep(CalibrationSnapshot next)
     {
@@ -857,19 +871,21 @@ internal sealed class PlaySpace(
     public string? Reset(float raiseMeters = 0) => Reset(ResetPose.OfHeight(raiseMeters));
 
     /// <summary>Puts the calibration back to the start, or to the pose's level part (see <see cref="ResetTarget(ResetPose)"/>); a tilt is the driver's and is not looked at here.</summary>
-    public string? Reset(ResetPose pose)
+    public string? Reset(ResetPose pose, string caller = "Reset")
     {
         liveRead = null;
         pose = pose.Sanitized();
         if (startingCalibration is not null)
         {
+            CalibrationSnapshot? shownBefore = lastPreview;
             // SteamVR's own calibration may have moved since the first preview (a recenter): Reset goes to where it is now (the show below is the only one).
-            CheckStart(force: true, changing: null, reshow: false);
+            bool startChanged = CheckStart(force: true, changing: null, reshow: false, caller);
             // Apply the exact starting transforms (moved by the Reset Offset, built after the check so a recentred start counts) through the same path as a jump.
             CalibrationSnapshot target = ResetTarget(pose)!;
             showPreview(Shown(target));
             lastPreview = target;
             lastShownAt = lastMovedAt = CacheClock();
+            Trace?.Invoke(() => $"Reset landing ({caller}): start Y {HeightText(startingCalibration)}, shown Y before {HeightText(shownBefore)}, target Y {HeightText(target)}, pose {pose}, start check changed the start {startChanged}");
             return "Play space restored.";
         }
         if (pose.HasLevel)
@@ -877,6 +893,7 @@ internal sealed class PlaySpace(
             // Nothing was previewed yet: the calibration as it is now becomes the start, and the moved one is shown.
             CalibrationSnapshot current = CurrentCalibration();
             ApplyPreview(current, ResetTarget(pose)!);
+            Trace?.Invoke(() => $"Reset landing ({caller}): nothing was previewed, the live calibration (Y {HeightText(current)}) became the start, target Y {HeightText(lastPreview)}, pose {pose}");
             return "Play space restored.";
         }
         return null;

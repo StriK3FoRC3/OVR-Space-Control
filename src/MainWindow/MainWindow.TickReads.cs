@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
 
     private void CheckStartNow()
     {
-        if (space!.SyncStart(changing: DropActionForNewStart) && DebugLog.Enabled)
+        if (space!.SyncStart(changing: DropActionForNewStart, caller: "tick") && DebugLog.Enabled)
             DebugLog.Write("PlaySpace", "SteamVR changed the play space (recenter): it is the new start.");
     }
 

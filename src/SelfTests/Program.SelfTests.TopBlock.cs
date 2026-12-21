@@ -152,6 +152,20 @@ internal static partial class Program
         }
         Check(resetProblems.Count == 0, "Reset play space: centred on the main card on 3D Space Drag, Flight and the Teleport pages with nothing under it; Space Drag unchanged: " + string.Join("; ", resetProblems));
 
+        // The headset pose of the Custom record page is ONE line (a line box holds one text line) and the worst case fits the card width.
+        var worstPose = DashboardPanel.HeadsetPoseLine(new System.Numerics.Vector3(-99.999f), new System.Numerics.Vector3(-89.999f, -179.999f, -179.999f));
+        var poseTexts = new List<(string Value, int Size)>();
+        using (var panel = new DashboardPanel())
+        using (var bitmap = new Bitmap(1, 1))
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            try { DashboardPanel.TextLog = poseTexts; panel.Render(ctx.Panel with { Mode = TeleportMode.Custom, SettingsOpen = false, GimmicksOpen = false, InfoOpen = false, Custom = new CustomEditorState(true, true, false, 3, 1000, HeadsetPose: worstPose, Selected: -1) }); }
+            finally { DashboardPanel.TextLog = null; }
+            float poseWidth = DashboardPanel.TextWidth(g, worstPose, 18, false);
+            Check(!worstPose.Contains('\n') && poseWidth <= DashboardPanel.ContentCardWidth && poseTexts.Any(t => t.Value == worstPose) && !poseTexts.Any(t => t.Value.Contains('\n')),
+                $"Custom record page: the headset pose is one line, drawn without a line break, {poseWidth:0.#} px wide (limit {DashboardPanel.ContentCardWidth})");
+        }
+
         // Spiderman's note "Switch walls with ..." stands at least a line step + 10 px under the last line of the hint above it, in every state.
         int spider = Array.FindIndex(Gimmicks.Pages, g => g.Name.Contains("Spider", StringComparison.OrdinalIgnoreCase));
         var gaps = new List<string>();

@@ -42,7 +42,7 @@ internal enum DashboardAction
     InfoItem = 2500, // + topic index (up to DashboardPanel.MaxInfoTopics): an entry of the Info page's topic list
     GimmickToggle = 2400, // + list index: turns that gimmick on or off. Only the wrist menu sends it; no panel button may (the Gimmicks page is settings only)
     WristLayoutEdit = 250, WristScroll = 251, WristOutlineAlways = 252, WristBackground = 253, WristLayoutCancel = 254,
-    RotationPivot = 290, Flight3D, DriverRemove, WristMenu, WristSizeDown, WristSizeUp, WristSettings, WristResetSettings, DebugPage, DebugLogging, DebugExport, PointCell = 3000, PickCenterColor = 400, ScaleCenterWithDistance, AccentColorPick, AnimatePatterns, HexField1, HexField2, PatternSpeed, WristShowTime, WristShowCoordinates, CenterColorChannel = 500
+    RotationPivot = 290, Flight3D, DriverRemove, WristMenu, WristSizeDown, WristSizeUp, WristSettings, WristResetSettings, DebugPage, DebugLogging, DebugExport, DebugClearPlaySpace, PointCell = 3000, PickCenterColor = 400, ScaleCenterWithDistance, AccentColorPick, AnimatePatterns, HexField1, HexField2, PatternSpeed, WristShowTime, WristShowCoordinates, CenterColorChannel = 500
 }
 
 internal enum DragPivot { RightController, LeftController, Headset, FirstTracker }

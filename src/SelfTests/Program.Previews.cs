@@ -266,6 +266,7 @@ internal static partial class Program
         foreach (var (customPage, customFile) in new[]
         {
             (new CustomEditorState(true, true, false, 3, 1000, Name: "Corkscrew dive", Naming: true, Selected: -1), "custom-record-typing.png"),
+            (new CustomEditorState(true, true, false, 3, 1000, HeadsetPose: DashboardPanel.HeadsetPoseLine(new Vector3(-99.999f), new Vector3(-89.999f, -179.999f, -179.999f)), Selected: -1), "custom-record-headset.png"),
             (savedPage, "custom-saved-pattern.png"),
             (savedPage with { Naming = true }, "custom-rename.png"),
             (savedPage with { ConfirmDelete = true }, "custom-delete-question.png")
