@@ -1,7 +1,7 @@
 (Showcase Video soon)
 # OVR Space Control
 <div align="center">
-    <img src="Screenshot1.png" width="500px">
+    <img src="screenshot-main.png" width="500px">
 </div>
 
 ⚠️Disclaimer⚠️: This app was created with the help of Claude. 
