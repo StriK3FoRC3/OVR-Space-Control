@@ -70,6 +70,11 @@ internal sealed record AppSettings
     public const int DefaultRubberBandDragSteps = 8, MinRubberBandDragSteps = MinTurnDragSteps, MaxRubberBandDragSteps = MaxTurnDragSteps;
     public const decimal DefaultRubberBandAcceleration = 2m, MaxRubberBandAcceleration = MaxTurnStrength;
     public const bool DefaultRubberBandFloor = true, DefaultRubberBand3D = false, DefaultRubberBandReturnRotation = true;
+    // Freeze and Swing (their Gimmicks pages): the Freeze height switch, the pivot height in cm, the Boost and brake strength in percent.
+    public const bool DefaultFreezeHeight = false, DefaultFreezeTrackers = false;
+    public const int DefaultSwingPivotCm = 300, MinSwingPivotCm = 200, MaxSwingPivotCm = 2000, SwingPivotStepCm = 10;
+    public const int DefaultSwingBoostPercent = 100, MinSwingBoostPercent = 10, MaxSwingBoostPercent = 300, SwingBoostStepPercent = 10;
+    public const int DefaultSwingBrakePercent = 50, MaxSwingBrakePercent = 100, SwingBrakeStepPercent = 5;
 
     /// <summary>A saved Rubber Band springiness: 0..100; any whole number inside 0..10 and 90..100, the nearest multiple of 5 between.</summary>
     public static int ClampRubberBandSpringiness(int percent) => ClampToLadder(percent, 0, MaxRubberBandSpringiness);
@@ -326,6 +331,20 @@ internal sealed record AppSettings
     public bool RubberBand3D { get; init; } = DefaultRubberBand3D;
     /// <summary>Gimmicks page (Rubber Band): the band also turns you back (on, today's behaviour). Off: it pulls only the position back and the turn you made stays. An old file without the key loads as on.</summary>
     public bool RubberBandReturnRotation { get; init; } = DefaultRubberBandReturnRotation;
+    /// <summary>Gimmicks page (Freeze): the height is pinned too (off: crouching and jumping still work).</summary>
+    public bool FreezeHeight { get; init; } = DefaultFreezeHeight;
+    /// <summary>Gimmicks page (Freeze): the trackers keep their place while Freeze runs (they still turn).</summary>
+    public bool FreezeTrackers { get; init; } = DefaultFreezeTrackers;
+    /// <summary>Gimmicks page (Swing): the pivot's height above the real floor in cm (200..2000, step 10).</summary>
+    public int SwingPivotCm { get; init; } = DefaultSwingPivotCm;
+    /// <summary>Gimmicks page (Swing): the strength of one Boost push in percent (10..300, step 10; 100 is about 0.7 m/s at the seat).</summary>
+    public int SwingBoostPercent { get; init; } = DefaultSwingBoostPercent;
+    /// <summary>Gimmicks page (Swing): the foot brake's strength in percent (0..100, step 5; 0 = no braking).</summary>
+    public int SwingBrakePercent { get; init; } = DefaultSwingBrakePercent;
+    /// <summary>Gimmicks page (Swing): Direction from. True = Center: the swing goes along the play space's front-back line; false = Headset: toward where you look when it starts.</summary>
+    public bool SwingFromCenter { get; init; }
+    /// <summary>Gimmicks page (Swing): Kick to push. A leg kick along the swing is one push (needs foot trackers).</summary>
+    public bool SwingKick { get; init; }
     /// <summary>Only read to migrate files from when Snap Roll was the Somersault gimmick: they become <see cref="SnapRollPivot"/>, <see cref="SnapRollInstant"/> and <see cref="SnapRollMs"/> (a file with Snap Roll keys keeps those), then these stay null and are never written again.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DragPivot? SomersaultPivot { get; init; }
@@ -596,6 +615,9 @@ internal sealed class SettingsFile(string path)
             RubberBandGravity = Math.Clamp(settings.RubberBandGravity, 0, AppSettings.MaxRubberBandPercent),
             RubberBandDragSteps = Math.Clamp(settings.RubberBandDragSteps, AppSettings.MinRubberBandDragSteps, AppSettings.MaxRubberBandDragSteps),
             RubberBandAcceleration = Math.Clamp(settings.RubberBandAcceleration, 0m, AppSettings.MaxRubberBandAcceleration),
+            SwingPivotCm = Math.Clamp(settings.SwingPivotCm, AppSettings.MinSwingPivotCm, AppSettings.MaxSwingPivotCm),
+            SwingBoostPercent = Math.Clamp(settings.SwingBoostPercent, AppSettings.MinSwingBoostPercent, AppSettings.MaxSwingBoostPercent),
+            SwingBrakePercent = Math.Clamp(settings.SwingBrakePercent, 0, AppSettings.MaxSwingBrakePercent),
             SomersaultPivot = null,
             SomersaultInstant = null,
             SomersaultMs = null,

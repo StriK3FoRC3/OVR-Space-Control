@@ -1,4 +1,4 @@
-// Self-tests: SmoothResetRig's model of the current driver (Driver.cpp, channel 840 bytes, flightVersion 3, turnVersion 4 (2 = the fixed turn point, 3 = joins, 4 = pivot 66 SET: the offset becomes a turn about a raw point; the rig runs as 2 or 3 with turnVersion: 2 / 3), bandVersion 3 (the band block is modelled in Program.SelfTests.RubberBandModel.cs); channelBytes 760 = the driver before the band block, 748 = the earlier turn version 1 driver): command glide, the flight's decay / fall / floor, the hand-over capture and carry, Snap Roll's turn block (stepTurn), published with the offset.
+// Self-tests: SmoothResetRig's model of the current driver (Driver.cpp, channel 984 bytes, freezeVersion 1 (the freeze step is in Program.SelfTests.FreezeModel.cs), flightVersion 3, turnVersion 4 (2 = the fixed turn point, 3 = joins, 4 = pivot 66 SET: the offset becomes a turn about a raw point; the rig runs as 2 or 3 with turnVersion: 2 / 3), bandVersion 3 (the band block is modelled in Program.SelfTests.RubberBandModel.cs); channelBytes 760 = the driver before the band block, 748 = the earlier turn version 1 driver): command glide, the flight's decay / fall / floor, the hand-over capture and carry, Snap Roll's turn block (stepTurn), published with the offset.
 using System.Numerics;
 
 internal static partial class Program
@@ -184,6 +184,7 @@ internal static partial class Program
                 int setCommand = view.ReadInt32(4);
                 if (setCommand == 0 || setCommand >= 16 || BandAppDead) { turnEnded = true; return; }
                 (Total, seen, last) = (Vector3.Zero, 0, -1);
+                FreezeShift = default; // a SET drops the walk Freeze took off with the old offset
                 (flightSpeed, flightSpinRate, flightFall, flightMoving, flightLoaded) = (0, 0, 0, false, false);
                 (glideVelocity, glideSpin, gravitySpeed, glideTaken) = (Vector3.Zero, Vector3.Zero, 0, false);
                 ClearCarry();
@@ -192,6 +193,7 @@ internal static partial class Program
                 var setRotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(direction), angle));
                 (Rotation, Translation) = (setRotation, point - Vector3.Transform(point, setRotation));
                 turnApplied = angle;
+                SwingModelSet();
                 BandClearMotion();
                 if (bandOn)
                 {
@@ -270,6 +272,8 @@ internal static partial class Program
             var view = Channel!.View;
             int command = view.ReadInt32(4);
             ReadBandBlock();
+            ReadSwingBlock(command); // and homes a swing whose epoch is over, before anything takes the offset
+            StepFreezeCurrent(command); // before everything else below, as in Driver.cpp
             if (command == 0 || BandAppDead)
             {
                 (Translation, Rotation, Total, seen, last) = (Vector3.Zero, Quaternion.Identity, Vector3.Zero, 0, -1);
@@ -293,6 +297,7 @@ internal static partial class Program
                 StepCarryCurrent(t);
             }
             StepTurnCurrent(t);
+            StepSwingCurrent(t, command);
             StepBandCurrent(t, command);
             if (HeadTracked && (PublishEvery <= 1 || turnEpochSeen == 0 || turnEnded || ++publishPoses % PublishEvery == 0)) PublishCurrent();
             Poses.Add((t, SeenHead, Rotation));
@@ -440,6 +445,7 @@ internal static partial class Program
         {
             StepCarryCurrent(t);
             StepFlightCurrent(t);
+            SwingHandOver(); // the swing yields to the capture, like the band
             if (bandOn) StepBandCurrent(t, command); // Driver.cpp bandStepToPose: the band steps to this pose first, so its velocity and spin below are those at this pose
             Vector3 head = Vector3.Transform(RawHead, Rotation) + Translation, v = Vector3.Zero, w = Vector3.Zero;
             if (command < 0 && !glideTaken)
@@ -524,6 +530,8 @@ internal static partial class Program
                 view.Write(744, (float)turnApplied);
             }
             PublishBand();
+            PublishFreeze();
+            PublishSwing();
             Thread.MemoryBarrier();
             view.Write(60, poseSequence += 2);
             view.Write(464, offsetSequence + 1);

@@ -124,6 +124,8 @@ internal sealed partial class MainWindow : Form
                 if (action - DashboardAction.GimmickToggle < Gimmicks.All.Length)
                 {
                     var gimmick = Gimmicks.All[action - DashboardAction.GimmickToggle];
+                    // Swing in mid-swing eases back to its low point first; it goes off when the driver is there (UpdateSwing).
+                    if (gimmick.Toggle == WristToggle.Swing && gimmick.IsOn(this) && BeginSwingSettle()) break;
                     SetGimmick(gimmick, !gimmick.IsOn(this));
                 }
                 break;
@@ -238,7 +240,24 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.RubberBandReturnRotation:
                 rubberBandReturnRotation = !rubberBandReturnRotation;
                 break;
-            case DashboardAction.WristResetOffset when ResetOffsetFlipOn: // a greyed button (Australian or Spiderman mode) does nothing
+            case DashboardAction.FreezeHeight:
+                freezeHeight = !freezeHeight; // while on, the tick writes the same epoch with the new flag
+                break;
+            case DashboardAction.FreezeTrackers:
+                (freezeTrackers, freezeTrackerMaskAt) = (!freezeTrackers, null); // same epoch too; the trackers are read again at once
+                break;
+            case DashboardAction when IsSwingStep(action): // the Swing page's steppers
+                StepSwingSetting(action);
+                break;
+            case DashboardAction.SwingFromCenter:
+                swingFromCenter = !swingFromCenter; // a running swing keeps its line, the next arm reads this
+                break;
+            case DashboardAction.SwingKick:
+                swingKick = !swingKick;
+                kickChosenAt = null; // the feet are looked for at once
+                ResetSwingKick();
+                break;
+            case DashboardAction.WristResetOffset when ResetOffsetFlipOn || swingMode: // a greyed button (Australian, Spiderman or Swing) does nothing
                 break;
             case DashboardAction.WristResetOffset:
                 CycleResetOffset();
@@ -476,6 +495,8 @@ internal sealed partial class MainWindow : Form
                     wristRows + (action == DashboardAction.WristRowsUp ? 1 : action == DashboardAction.WristRowsDown ? -1 : 0));
                 break;
             }
+            case DashboardAction.WristBobbingAll when swingMode: // a greyed button while Swing is on does nothing
+                break;
             case DashboardAction.WristBobbingAll:
                 // Idle bobbing is global: it works in every mode and with every gimmick.
                 idleBobbing = !idleBobbing;
@@ -508,6 +529,7 @@ internal sealed partial class MainWindow : Form
                 wristLayoutOpen = !wristLayoutOpen;
                 wristDrag = null;
                 wristScroll.To(0, 0, false);
+                wristGlide.Stop();
                 break;
             case DashboardAction.WristLayoutCancel:
                 if (wristLayoutSnapshot is var (columns0, rows0, slots0))
@@ -520,6 +542,7 @@ internal sealed partial class MainWindow : Form
                 wristLayoutOpen = false;
                 wristDrag = null;
                 wristScroll.To(0, 0, false);
+                wristGlide.Stop();
                 break;
             case DashboardAction.WristMenu:
                 wristMenuHand = wristMenuHand switch
@@ -558,6 +581,9 @@ internal sealed partial class MainWindow : Form
             case DashboardAction.BobbingTimeDown:
             case DashboardAction.BobbingTimeUp:
                 bobbingTimeTenths = FlightSteering.StepBobbingTime(bobbingTimeTenths, action == DashboardAction.BobbingTimeUp);
+                break;
+            case DashboardAction.IdleHoverBobbing when swingMode:
+                ready = status = "Turn Swing off to change Idle bobbing.";
                 break;
             case DashboardAction.IdleHoverBobbing:
                 idleBobbing = !idleBobbing;
@@ -749,6 +775,9 @@ internal sealed partial class MainWindow : Form
                 bool increase = action == DashboardAction.GravityUp;
                 gravity = PercentStep(gravity, increase, 5, -100, 100);
                 break;
+            case DashboardAction.ShowDragGrids when swingMode: // greyed on the wrist too; a grid that is already shown stays
+                ready = status = "Turn Swing off to change Show boundaries.";
+                break;
             case DashboardAction.ShowDragGrids:
                 showDragGrids = !showDragGrids;
                 if (!showDragGrids)
@@ -865,9 +894,15 @@ internal sealed partial class MainWindow : Form
         int columns = Math.Clamp(newColumns, WristLayout.MinColumns, WristLayout.MaxColumns);
         int rows = Math.Clamp(newRows, WristLayout.MinRows, WristLayout.MaxRows);
         if (columns == wristColumns && rows == wristRows) return;
+        RectangleF oldRest = WristEditorPlaces.Picture;
         wristSlots = WristLayout.Resize(WristEditorSlots(), wristColumns, wristRows, columns, rows);
         wristColumns = columns;
         wristRows = rows;
         RebuildWristLayout();
+        if (!WristEditorOpen) return;
+        // The editor's picture glides only when it changes its place around the card's title; else it is there at once (a running glide aims anew).
+        RectangleF newRest = WristEditorPlaces.Picture;
+        if (WristPictureGlide.SwitchesPlace(oldRest, newRest)) wristGlide.Start(wristGlide.Shown ?? oldRest, newRest);
+        else wristGlide.Retarget(newRest);
     }
 }

@@ -6,8 +6,7 @@ internal static partial class WristMenu
     public static bool IsLit(WristEntry entry, bool modeSelected, WristToggleState toggles)
     {
         bool toggleOn = entry.Toggle is WristToggle toggle && toggles.IsOn(toggle);
-        bool unavailable = entry.Toggle is WristToggle unavailableToggle && toggles.IsUnavailable(unavailableToggle);
-        return (modeSelected || toggleOn) && !unavailable;
+        return (modeSelected || toggleOn) && !toggles.IsUnavailable(entry);
     }
 
     /// <summary>The entry keys of every button the panel draws lit for this state (what <see cref="LitPattern"/> patterns belong to).</summary>

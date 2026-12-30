@@ -43,7 +43,7 @@ internal static partial class Program
             Window.UseNeutralGimmickValuesForTest();
             if (withDriver)
             {
-                Channel = legacyDriver ? new FlightStandIn(636, 2) : channelBytes == 704 ? new FlightStandIn(704, 3) : channelBytes == 748 ? new FlightStandIn(748, 3, 1) : channelBytes == 760 ? new FlightStandIn(760, 3, 2) : new FlightStandIn(840, 3, turnVersion, 3);
+                Channel = legacyDriver ? new FlightStandIn(636, 2) : channelBytes == 704 ? new FlightStandIn(704, 3) : channelBytes == 748 ? new FlightStandIn(748, 3, 1) : channelBytes == 760 ? new FlightStandIn(760, 3, 2) : channelBytes == 840 ? new FlightStandIn(840, 3, turnVersion, 3) : new FlightStandIn(984, 3, turnVersion, 3, 3, 1);
                 Window.UseDriverForTest(Channel.Driver);
                 Window.AssumeDriverReady(true);
             }

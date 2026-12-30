@@ -5,41 +5,75 @@ internal sealed partial class DashboardPanel
 {
     // Page: Cancel and Save top right, the three help lines, Columns and Rows in one slim line, then the "Menu" card (the picture) and the "Not on the menu" card (the list).
     private static readonly Rectangle WristSaveTile = new(ContentRight - 140, 126, 140, 46), WristCancelTile = new(WristSaveTile.X - ButtonGap - 140, 126, 140, 46);
-    private const string WristEditorHelp = "Drag items from the list onto the grid. Drag a button to move it (or swap it with another one),\nor drag it back to the list to take it off the menu. Tap a listed item to put it in the first free cell.\nDrop on the line between two cells to make a wide button.";
+    private const string WristEditorHelp = "Drag items from the list onto the grid. Drag a button to move it (or swap it with another one),\nor drag it back to the list to take it off the menu. Tap a listed item to put it in the first free cell.\nDrop on the line between two cells to make a wide button. Buttons keep their size: more columns or rows make the menu bigger.";
     private static readonly Rectangle WristColumnsTile = new(ContentLeft, 252, WideCardWidth, 58), WristRowsTile = new(RightCardLeft, 252, WideCardWidth, 58);
-    private static readonly Rectangle WristListCard = new(ContentRight - 316, 320, 316, 384), WristPictureCard = new(ContentLeft, 320, WristListCard.X - CardGap - ContentLeft, 384);
-    /// <summary>The picture of the grid is drawn at the biggest scale that fits this area (never bigger than the real texture); the note under it takes the rest of the card.</summary>
-    internal static readonly Rectangle WristPictureArea = new(WristPictureCard.X + 14, 402, WristPictureCard.Width - 28, 230);
-    /// <summary>Where the "cells used" note sits at the latest (it follows the picture when that is shorter).</summary>
-    private const int WristNoteTop = 646;
     /// <summary>Smallest text in the editor's cards in pixels; longer names are cut off with an ellipsis instead.</summary>
     private const float WristCardMinTextPixels = 9;
     private const int WristCardWidth = 128, WristCardHeight = 75, WristCardGap = 8;
-    /// <summary>The scrolling list of items that are not on the menu (two columns of cards); cards are clipped to it.</summary>
-    private static readonly Rectangle WristListArea = new(WristListCard.X + 14, 402, 2 * WristCardWidth + WristCardGap, 282);
-    /// <summary>Vertical scrollbar right of the list, inside its card.</summary>
-    public static readonly Rectangle WristScrollTrack = new(WristListCard.Right - 28, 402, 14, 282);
+    /// <summary>The two cards: the "Menu" card (the picture) on the left, the "Not on the menu" card (the scrolling list) on the right.</summary>
+    private const int WristCardsTop = 320, WristCardsHeight = 384, WristCardAreaTop = 402, WristListHeight = 282;
+    /// <summary>Top of the picture's full-width area, just under the Menu card's title and its icon.</summary>
+    internal const int WristPictureTop = 380;
+    /// <summary>Where the Menu card's title "Menu" ends (it starts 58 px into the card, see <see cref="GlassCard"/>); a taller picture stays 20 px right of it.</summary>
+    internal const int WristMenuTitleRight = ContentLeft + 58 + 70;
+    /// <summary>Left end of the picture's full-height area right of the title.</summary>
+    internal const int WristPictureBesideLeft = WristMenuTitleRight + 20;
+    /// <summary>The picture is never drawn bigger than this, so a few cells do not blow it up.</summary>
+    private const float WristPictureMaxScale = .8f;
     /// <summary>Most list cards the editor can address (list index fits the action range).</summary>
     public const int WristMaxItems = 100;
-    /// <summary>Card of a list item (index counts across, then down) when the list is scrolled by <paramref name="scroll"/> pixels.</summary>
-    internal static Rectangle WristCard(int index, int scroll) => new(WristListArea.X + index % 2 * (WristCardWidth + WristCardGap),
-        WristListArea.Y + index / 2 * (WristCardHeight + WristCardGap) - scroll, WristCardWidth, WristCardHeight);
-    internal static int WristContentHeight(int items) => items == 0 ? 0 : (items + 1) / 2 * (WristCardHeight + WristCardGap) - WristCardGap;
-    /// <summary>Largest scroll offset in pixels (0 when every row fits).</summary>
-    internal static int WristScrollMax(int items) => Math.Max(0, WristContentHeight(items) - WristListArea.Height);
-    internal static int WristScrollFor(PanelState state, int items) => Math.Clamp(state.WristScroll, 0, WristScrollMax(items));
+    /// <summary>The list has two columns; its card is 14 px padding, the columns, 10 px, the 14 px scroll track and 14 px padding.</summary>
+    private const int WristListColumns = 2, WristListCardWidth = WristListColumns * (WristCardWidth + WristCardGap) + 44;
+
+    /// <summary>
+    /// Where the editor's two cards and everything in them sit for one grid size (see <see cref="WristEditorGeometryFor(int, int)"/>).
+    /// </summary>
+    internal readonly record struct WristEditorGeometry(float Scale, int ListColumns, Rectangle MenuCard, Rectangle ListCard,
+        Rectangle PictureArea, Rectangle Picture, Rectangle ListArea, Rectangle ScrollTrack)
+    {
+        /// <summary>Card of a list item (index counts across, then down) when the list is scrolled by <paramref name="scroll"/> pixels.</summary>
+        public Rectangle Card(int index, int scroll) => new(ListArea.X + index % ListColumns * (WristCardWidth + WristCardGap),
+            ListArea.Y + index / ListColumns * (WristCardHeight + WristCardGap) - scroll, WristCardWidth, WristCardHeight);
+        public int ContentHeight(int items) => items == 0 ? 0 : (items + ListColumns - 1) / ListColumns * (WristCardHeight + WristCardGap) - WristCardGap;
+        /// <summary>Largest scroll offset in pixels (0 when every row fits).</summary>
+        public int ScrollMax(int items) => Math.Max(0, ContentHeight(items) - ListArea.Height);
+        public int ScrollFor(PanelState state, int items) => Math.Clamp(state.WristScroll, 0, ScrollMax(items));
+        /// <summary>Scroll thumb inside <see cref="ScrollTrack"/>: proportional to the visible share of the list.</summary>
+        public Rectangle ScrollThumb(int scroll, int items)
+        {
+            var track = ScrollTrack;
+            int max = ScrollMax(items);
+            int height = Math.Clamp(track.Height * ListArea.Height / Math.Max(1, ContentHeight(items)), 30, track.Height);
+            int offset = max == 0 ? 0 : (int)Math.Round(scroll * (track.Height - height) / (double)max);
+            return new(track.X, track.Y + offset, track.Width, height);
+        }
+    }
+
+    /// <summary>
+    /// The picture keeps the cell shape and takes the bigger of two places in the Menu card: the whole width under the title, or the
+    /// whole height right of the title. It sits on the card's middle line, pushed right only as far as the title needs.
+    /// Only the grid size counts, so nothing moves while an item is dragged.
+    /// </summary>
+    internal static WristEditorGeometry WristEditorGeometryFor(int columns, int rows)
+    {
+        int textureWidth = WristLayout.TextureWidthFor(columns), textureHeight = WristLayout.TextureHeightFor(rows);
+        var listCard = new Rectangle(ContentRight - WristListCardWidth, WristCardsTop, WristListCardWidth, WristCardsHeight);
+        var menuCard = new Rectangle(ContentLeft, WristCardsTop, listCard.X - CardGap - ContentLeft, WristCardsHeight);
+        var under = Rectangle.FromLTRB(menuCard.X + 14, WristPictureTop, menuCard.Right - 14, menuCard.Bottom - 14);
+        var beside = Rectangle.FromLTRB(WristPictureBesideLeft, menuCard.Y + 14, under.Right, under.Bottom);
+        float Fit(Rectangle r) => Math.Min(WristPictureMaxScale, Math.Min(r.Width / (float)textureWidth, r.Height / (float)textureHeight));
+        var area = Fit(beside) > Fit(under) ? beside : under;
+        float scale = Fit(area);
+        int width = (int)(textureWidth * scale), height = (int)(textureHeight * scale);
+        // Centred on the card, so a small grid does not sit lopsided in the corner; never left of its area.
+        var picture = new Rectangle(Math.Max(area.X, menuCard.X + (menuCard.Width - width) / 2), area.Y + (area.Height - height) / 2, width, height);
+        // Cards are clipped to the list area; the scrollbar is right of it, inside its card.
+        var listArea = new Rectangle(listCard.X + 14, WristCardAreaTop, WristListColumns * (WristCardWidth + WristCardGap) - WristCardGap, WristListHeight);
+        return new(scale, WristListColumns, menuCard, listCard, area, picture, listArea, new(listCard.Right - 28, WristCardAreaTop, 14, WristListHeight));
+    }
+    internal static WristEditorGeometry WristEditorGeometryFor(PanelState state) => WristEditorGeometryFor(WristColumnsOf(state), WristRowsOf(state));
     /// <summary>Number of rows in the editor's list for this state: every item that is not on the menu.</summary>
     internal static int WristItemCount(PanelState state) => WristPalette(state).Count;
-    /// <summary>Scroll thumb inside <see cref="WristScrollTrack"/>: proportional to the visible share of the list.</summary>
-    public static Rectangle WristScrollThumb(int scroll, int items)
-    {
-        var track = WristScrollTrack;
-        int max = WristScrollMax(items);
-        int height = Math.Clamp(track.Height * WristListArea.Height / Math.Max(1, WristContentHeight(items)), 30, track.Height);
-        int offset = max == 0 ? 0 : (int)Math.Round(scroll * (track.Height - height) / (double)max);
-        return new(track.X, track.Y + offset, track.Width, height);
-    }
-    public static Rectangle WristListBounds => WristListArea;
     internal static int WristColumnsOf(PanelState state) => Math.Clamp(state.WristColumns, WristLayout.MinColumns, WristLayout.MaxColumns);
     internal static int WristRowsOf(PanelState state) => Math.Clamp(state.WristRows, WristLayout.MinRows, WristLayout.MaxRows);
     /// <summary>The grid cells of this state (columns x rows keys, null = empty); without saved slots, the default menu.</summary>
@@ -50,28 +84,17 @@ internal sealed partial class DashboardPanel
             columns, rows, state.WristPatterns);
     }
     internal static List<WristEntry> WristPalette(PanelState state) => WristLayout.Palette(WristSlots(state), state.WristPatterns);
-    /// <summary>The picture is never drawn bigger than this (the default 4 x 2 grid just fills its area), so a few columns do not blow it up.</summary>
-    private const float WristPictureMaxScale = .65f;
-    /// <summary>
-    /// Picture pixels per texture pixel: as big as fits the area in both directions, keeping the cell shape. So the picture gets wider
-    /// with every column until it fills the area, and narrower again when columns go.
-    /// </summary>
-    internal static float WristPictureScale(int columns, int rows) => Math.Min(WristPictureMaxScale, Math.Min(
-        WristPictureArea.Width / (float)WristLayout.TextureWidthFor(columns), WristPictureArea.Height / (float)WristLayout.TextureHeightFor(rows)));
+    /// <summary>Picture pixels per texture pixel.</summary>
+    internal static float WristPictureScale(int columns, int rows) => WristEditorGeometryFor(columns, rows).Scale;
     /// <summary>The picture of the whole menu grid, to scale (every button keeps its size, so it grows with the grid).</summary>
-    internal static Rectangle WristPicture(int columns, int rows)
-    {
-        float scale = WristPictureScale(columns, rows);
-        int width = (int)(WristLayout.TextureWidthFor(columns) * scale), height = (int)(WristLayout.TextureHeightFor(rows) * scale);
-        // Centred in its area, so a small grid does not sit lopsided in the corner.
-        return new(WristPictureArea.X + (WristPictureArea.Width - width) / 2, WristPictureArea.Y + (WristPictureArea.Height - height) / 2, width, height);
-    }
+    internal static Rectangle WristPicture(int columns, int rows) => WristEditorGeometryFor(columns, rows).Picture;
     /// <summary>One grid cell in the picture (<paramref name="span"/> 2: that cell and the one to its right, as a wide button).</summary>
     internal static Rectangle WristPictureCell(int cell, int columns, int rows, int span = 1)
     {
-        float scale = WristPictureScale(columns, rows);
+        var places = WristEditorGeometryFor(columns, rows);
+        float scale = places.Scale;
         var b = WristLayout.CellBounds(cell, columns, span);
-        var origin = WristPicture(columns, rows).Location;
+        var origin = places.Picture.Location;
         return Rectangle.FromLTRB(origin.X + (int)MathF.Round(b.Left * scale), origin.Y + (int)MathF.Round(b.Top * scale),
             origin.X + (int)MathF.Round(b.Right * scale), origin.Y + (int)MathF.Round(b.Bottom * scale));
     }
@@ -114,6 +137,11 @@ internal sealed partial class DashboardPanel
         ];
     }
 
+    /// <summary>The "cells used" note in the page's top row.</summary>
+    internal static string WristNoteText(int used, int total) => used == 0 ? "Empty menu stays hidden" : $"{used} of {total} cells used";
+    /// <summary>The room for that note: on the line of Cancel and Save, from 16 px right of the page title's box to 16 px left of Cancel.</summary>
+    internal static Rectangle WristNoteBounds => Rectangle.FromLTRB(TopTitleRect(ContentLeft, 424).Right + 16, WristCancelTile.Y, WristCancelTile.X - 16, WristCancelTile.Bottom);
+
     /// <summary>
     /// Wrist menu layout page: Columns and Rows steppers, a to-scale picture of the menu grid (empty cells dashed) and the items that
     /// are not on the menu as cards. Items are dragged between the two; the item being dragged follows the pointer. Dropping on the line
@@ -123,10 +151,11 @@ internal sealed partial class DashboardPanel
     {
         DrawTopBlock(g, "Wrist menu layout", ContentLeft, 424, FullTopWidth, TopBlockKind.UnderButtons, SecondaryLines(WristEditorHelp.Split('\n')));
         foreach (var row in WristEditorRows(state)) DrawRow(g, row);
-        GlassCard(g, WristPictureCard, "Menu", GlassIcon.Grid);
-        GlassCard(g, WristListCard, "Not on the menu", GlassIcon.List);
-
         int columns = WristColumnsOf(state), rows = WristRowsOf(state);
+        var places = WristEditorGeometryFor(columns, rows);
+        GlassCard(g, places.MenuCard, "Menu", GlassIcon.Grid);
+        GlassCard(g, places.ListCard, "Not on the menu", GlassIcon.List);
+
         var slots = WristSlots(state);
         var palette = WristLayout.Palette(slots, state.WristPatterns);
         var catalog = WristLayout.Catalog(state.WristPatterns);
@@ -134,10 +163,17 @@ internal sealed partial class DashboardPanel
         WristDragState? drag = state.WristDrag is { Active: true } ? state.WristDrag : null;
 
         // The menu as it will look: every cell of the grid, empty ones dashed. The cell (or two cells) under a dragged item is outlined.
-        float scale = WristPictureScale(columns, rows);
-        var picture = WristPicture(columns, rows);
+        float scale = places.Scale;
         // Same panel and button look as the wrist menu itself, scaled.
-        WristMenu.DrawMiniPanel(g, picture, columns, rows);
+        // While the picture glides, all of it is drawn as at rest and mapped from the resting rectangle onto the shown one.
+        var atRest = g.Save();
+        if (state.WristPictureShown is { } shown)
+        {
+            g.TranslateTransform(shown.X, shown.Y);
+            g.ScaleTransform(shown.Width / places.Picture.Width, shown.Height / places.Picture.Height);
+            g.TranslateTransform(-places.Picture.X, -places.Picture.Y);
+        }
+        WristMenu.DrawMiniPanel(g, places.Picture, columns, rows);
         var target = drag is { } dragged ? WristDropAt(dragged.Pointer, state) : new WristDropTarget(-1, false);
         using var dashed = new Pen(InterfaceStyle.Muted, 1.5f) { DashStyle = DashStyle.Dash };
         for (int cell = 0; cell < slots.Length; cell++)
@@ -159,31 +195,36 @@ internal sealed partial class DashboardPanel
         }
         if (target.Cell >= 0)
             WristMenu.DrawMiniFrame(g, WristPictureCell(target.Cell, columns, rows, target.Wide ? 2 : 1), target.Wide ? 2 : 1, fill: target.Wide);
+        g.Restore(atRest);
         int used = slots.Count(key => key is not null && !WristLayout.IsSpanMarker(key));
-        Text(g, used == 0 ? "The menu is empty, so the wrist menu stays hidden."
-                : $"{used} of {slots.Length} cells used. Buttons keep their size: more columns or rows make the menu bigger.",
-            new(WristPictureArea.X, Math.Min(picture.Bottom + 14, WristNoteTop), WristPictureArea.Width, 52), 18, used == 0 ? InterfaceStyle.Warning : InterfaceStyle.Muted, minSize: 18, wrap: true, centered: true);
+        string note = WristNoteText(used, slots.Length);
+        var noteBounds = WristNoteBounds;
+        var noteColor = used == 0 ? InterfaceStyle.Warning : InterfaceStyle.Muted;
+        // The size is found first, so a note that does not even fit at 14 px is recorded as an overflow.
+        int noteSize = Text(g, note, noteBounds, 18, noteColor, minSize: 14, right: true, middle: true, measureOnly: true);
+        Text(g, note, noteBounds, noteSize, noteColor, right: true, middle: true, minSize: noteSize);
 
         // Everything that is not on the menu yet, scrolling when it is long (many saved patterns).
-        int count = Math.Min(palette.Count, WristMaxItems), scroll = WristScrollFor(state, count);
+        int count = Math.Min(palette.Count, WristMaxItems), scroll = places.ScrollFor(state, count);
+        var list = places.ListArea;
         using var savedClip = g.Clip;
-        g.SetClip(WristListArea);
+        g.SetClip(list);
         float cardScale = WristCardWidth / (float)WristLayout.CellWidth;
         for (int at = 0; at < count; at++)
         {
-            var card = WristCard(at, scroll);
-            if (card.Bottom < WristListArea.Top || card.Top > WristListArea.Bottom) continue;
+            var card = places.Card(at, scroll);
+            if (card.Bottom < list.Top || card.Top > list.Bottom) continue;
             bool lifted = drag is { } source && source.From < 0 && string.Equals(source.Key, palette[at].Key, StringComparison.OrdinalIgnoreCase);
             // Like a button on the wrist menu; pattern names are user text, so they shrink to fit (down to a readable size, then are cut off).
             WristMenu.DrawMiniButton(g, card, 1, palette[at].Label, lifted, cardScale, WristCardMinTextPixels);
         }
         g.Clip = savedClip;
         if (count == 0)
-            Text(g, "Every item is on the menu.", new(WristListArea.X + 4, WristListArea.Y + 4, WristListArea.Width - 8, 28), 18, InterfaceStyle.Muted, minSize: 18);
-        if (WristScrollMax(count) > 0)
+            Text(g, "Every item is on the menu.", new(list.X + 4, list.Y + 4, list.Width - 8, 28), 18, InterfaceStyle.Muted, minSize: 18);
+        if (places.ScrollMax(count) > 0)
         {
-            InterfaceStyle.FillRounded(g, WristScrollTrack, WristScrollTrack.Width / 2f, InterfaceStyle.Background);
-            var thumb = WristScrollThumb(scroll, count);
+            InterfaceStyle.FillRounded(g, places.ScrollTrack, places.ScrollTrack.Width / 2f, InterfaceStyle.Background);
+            var thumb = places.ScrollThumb(scroll, count);
             InterfaceStyle.FillRounded(g, thumb, thumb.Width / 2f, InterfaceStyle.Knob);
         }
 

@@ -226,6 +226,34 @@ internal static partial class Program
                     }, $"one pass convert + upload, bar {barUpload.Width} x {barUpload.Height} px");
                 }
             }
+
+            // ---- Wrist layout editor page, at rest and with the menu picture in mid-glide (median and worst of 40 full renders) ----
+            LitPattern.Time = 0;
+            foreach (var action in new[] { DashboardAction.Settings, DashboardAction.WristSettings, DashboardAction.WristLayoutEdit }) ui.Act(action);
+            foreach (var (columns, rows) in new[] { (4, 6), (10, 10) })
+            {
+                var rest = ui.PanelStateNow with
+                {
+                    WristColumns = columns, WristRows = rows,
+                    WristSlots = WristLayout.Resize(WristLayout.DefaultSlots(), WristLayout.DefaultColumns, WristLayout.DefaultRows, columns, rows)
+                };
+                RectangleF target = DashboardPanel.WristPicture(columns, rows);
+                // Halfway from a size whose picture rests in the other place, so it is a glide the app really shows.
+                var from = target.Top < DashboardPanel.WristPictureTop ? DashboardPanel.WristPicture(4, 3) : DashboardPanel.WristPicture(4, 4);
+                foreach (var (what, state) in new[] { ("rest", rest), ("mid-glide", rest with { WristPictureShown = WristPictureGlide.At(from, target, WristPictureGlide.GlideMs / 2) }) })
+                {
+                    for (int i = 0; i < BenchWarmup; i++) panel.Render(state);
+                    var times = new double[40];
+                    for (int i = 0; i < times.Length; i++)
+                    {
+                        long start = Stopwatch.GetTimestamp();
+                        panel.Render(state);
+                        times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    }
+                    Array.Sort(times);
+                    text.AppendLine(FormattableString.Invariant($"dash.wrist-editor.{columns}x{rows}.{what} | {times.Length} renders | median {(times[19] + times[20]) / 2:0.000} ms | worst {times[^1]:0.000} ms"));
+                }
+            }
         }
         finally { LitPattern.Time = 0; }
 

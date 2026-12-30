@@ -7,16 +7,18 @@ internal enum WristMenuHand { Off, Left, Right }
 /// <summary>
 /// Optional wrist menu items that switch one option on or off for every mode that has it. Saved layouts store the names: append new values at the end, never rename or reorder.
 /// NextWall is a button, not a gimmick: it turns Spiderman mode to its next wall and is only available while that mode is on. The four Roll values are Snap Roll's buttons: they work in every mode with no gimmick on, and are never on.
-/// RubberBand is the Rubber Band gimmick's button (a Gimmicks.All entry, in the catalog right after Spiderman, before Direct walk, not in the default menu). ResetOffset is the Offset button: it cycles the picked Reset Offset slot, is on while one is picked and is greyed with the flip gimmicks.
+/// RubberBand is the Rubber Band gimmick's button (a Gimmicks.All entry, in the catalog right after Spiderman, before Direct walk, not in the default menu); Freeze and Swing (Gimmicks.All too, after Direct walk) are optional as well. ResetOffset is the Offset button: it cycles the picked Reset Offset slot, is on while one is picked and is greyed with the flip gimmicks.
 /// </summary>
-internal enum WristToggle { IdleBobbing, FloorBounce, CeilingBounce, Walls, Boundaries, Australian, Spiderman, NextWall, DirectWalk, Upright, SmoothReset, RollForward45, RollBack45, RollForward90, RollBack90, RubberBand, ResetOffset }
+internal enum WristToggle { IdleBobbing, FloorBounce, CeilingBounce, Walls, Boundaries, Australian, Spiderman, NextWall, DirectWalk, Upright, SmoothReset, RollForward45, RollBack45, RollForward90, RollBack90, RubberBand, ResetOffset, Freeze, Swing }
 
-/// <summary>What the toggle buttons show: one bit per <see cref="WristToggle"/> that is on, the label of the walls button, one bit per toggle that is unavailable (greyed, never outlined) while a gimmick is on, and the label of the Offset button ("Offset" or "Offset N").</summary>
-internal readonly record struct WristToggleState(int OnMask, string? WallsLabel, int UnavailableMask = 0, string? OffsetLabel = null)
+/// <summary>What the toggle buttons show: one bit per <see cref="WristToggle"/> that is on, the label of the walls button, one bit per toggle that is unavailable (greyed, never outlined) while a gimmick is on, the label of the Offset button ("Offset" or "Offset N"), and whether the mode buttons are unavailable too (Freeze).</summary>
+internal readonly record struct WristToggleState(int OnMask, string? WallsLabel, int UnavailableMask = 0, string? OffsetLabel = null, bool ModesUnavailable = false)
 {
     public static int Bit(WristToggle toggle) => 1 << (int)toggle;
     public bool IsOn(WristToggle toggle) => (OnMask & Bit(toggle)) != 0 && !IsUnavailable(toggle);
     public bool IsUnavailable(WristToggle toggle) => (UnavailableMask & Bit(toggle)) != 0;
+    /// <summary>Whether a button is greyed out: a toggle by its bit, a mode or saved pattern by <see cref="ModesUnavailable"/>.</summary>
+    public bool IsUnavailable(WristEntry entry) => entry.Toggle is WristToggle toggle ? IsUnavailable(toggle) : ModesUnavailable;
     public string LabelFor(WristEntry entry) => entry.Toggle == WristToggle.ResetOffset && OffsetLabel is not null ? OffsetLabel
         : entry.Toggle == WristToggle.Walls && WallsLabel is not null ? WallsLabel : entry.Label;
 }
@@ -185,7 +187,7 @@ internal static partial class WristMenu
     /// <summary>True when at least one button is drawn lit (the mode or pattern that is active, or a toggle that is on): only then the pattern clock has to run for the wrist menu.</summary>
     public static bool AnyLit(TeleportMode? active, WristLayout layout, string? activePattern, WristToggleState toggles)
     {
-        if (SelectedSlot(active, layout, activePattern) >= 0) return true;
+        if (!toggles.ModesUnavailable && SelectedSlot(active, layout, activePattern) >= 0) return true;
         foreach (int i in layout.Items)
             if (layout.Entries[i].Toggle is WristToggle toggle && toggles.IsOn(toggle)) return true;
         return false;
@@ -194,7 +196,7 @@ internal static partial class WristMenu
     public static int SelectedSlots(int[] slots, TeleportMode? active, WristLayout layout, string? activePattern, WristToggleState toggles)
     {
         int count = 0, selected = SelectedSlot(active, layout, activePattern);
-        if (selected >= 0) slots[count++] = selected;
+        if (selected >= 0 && !toggles.ModesUnavailable) slots[count++] = selected;
         foreach (int i in layout.Items)
             if (layout.Entries[i].Toggle is WristToggle toggle && toggles.IsOn(toggle) && count < slots.Length) slots[count++] = i;
         return count;

@@ -29,11 +29,11 @@ internal sealed partial class MainWindow
         if (MathF.Abs(bobbingIntensity - bobAmplitude) < .01f) bobAmplitude = bobbingIntensity;
     }
 
-    /// <summary>The user's displacement along <paramref name="axis"/>: the play space's offset plus the driver's part (the head's move, so a turn about the head counts as none).</summary>
+    /// <summary>The user's displacement along <paramref name="axis"/>: the play space's offset plus the driver's part (the head's move, so a turn about the head counts as none; Freeze's share left out).</summary>
     private float BobHeight(Vector3 axis)
     {
         var origin = space!.CurrentCalibration().Origin;
-        var (translation, rotation) = DriverOffsetNow();
+        var (translation, rotation) = DriverOffsetForTest ?? rotationDriver.ReadUnfrozenOffset(); // crouching while Freeze pins the height is no movement of the user
         Vector3 driverPart = HeadSourceAvailable && SeenHeadPose() is { Tracked: true } head
             ? head.Matrix.Position - UnmovedHead(head.Matrix.Position, translation, rotation) : translation;
         return Vector3.Dot(axis, space.Offset + origin.Unrotate(driverPart));

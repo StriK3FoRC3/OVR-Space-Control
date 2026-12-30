@@ -56,7 +56,7 @@ internal sealed unsafe partial class OpenVr : IDisposable
     public OpenVr()
     {
         using var server = FindServer();
-        if (server is null) throw new InvalidOperationException("Waiting for SteamVR.");
+        if (!SteamVrSession.Seen(false, server is not null, SteamVrSession.MonitorRunning)) throw new InvalidOperationException("Waiting for SteamVR.");
         if (!WaitNamedPipe(@"\\.\pipe\SteamVR_Namespace", 2000))
         {
             int errorCode = Marshal.GetLastPInvokeError();
@@ -251,6 +251,7 @@ internal sealed unsafe partial class OpenVr : IDisposable
         if (wristGrabOutline != 0) ((delegate* unmanaged<ulong, int>)Slot(overlay, 3))(wristGrabOutline);
         if (wristButton != 0) ((delegate* unmanaged<ulong, int>)Slot(overlay, 3))(wristButton);
         DisposeWristInfoBar();
+        DisposeSwingRope();
         foreach (ulong outline in wristOutlines) if (outline != 0) ((delegate* unmanaged<ulong, int>)Slot(overlay, 3))(outline);
         VR_ShutdownInternal();
         initialized = false;

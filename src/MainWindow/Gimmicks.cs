@@ -1,7 +1,7 @@
 // The gimmick registry and the runtime override layer. A gimmick is a special mode of its own that is only turned on and off on the wrist menu.
 // Idle Bobbing is not one of them (it can be on with any gimmick): see Gimmicks.Pages.
 // Add one: a WristToggle value, an entry in Gimmicks.All (the Gimmicks list, the wrist menu editor and the wrist button all read it) and its page drawing/hit test.
-// All holds four: Australian, Spiderman, Rubber Band, Direct Walk. With Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll the list is exactly full (DashboardPanel.MaxGimmicks = 8).
+// All holds six: Australian, Spiderman, Rubber Band, Direct Walk, Freeze, Swing. With Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll the list is exactly full (DashboardPanel.MaxGimmicks = 10).
 using System.Numerics;
 
 /// <summary>
@@ -41,7 +41,17 @@ internal static class Gimmicks
             "Walk with the left stick and turn with the right stick. Moves your play space, so it works in every game. The Action button does nothing while it's on.",
             TeleportMode.SpaceDrag, "Direct Walk on. Left stick walks, right stick turns.", "Direct Walk off.",
             window => window.DirectWalkSwitchedOn, window => null, window => window.StartDirectWalk(), window => window.StopDirectWalk(),
-            DashboardPanel.HitDirectWalkPage, DashboardPanel.DrawDirectWalkPage)
+            DashboardPanel.HitDirectWalkPage, DashboardPanel.DrawDirectWalkPage),
+        new("Freeze", WristToggle.Freeze, "Freeze",
+            "Keeps your headset at the same spot in the play space. Walking in your room no longer moves you.",
+            TeleportMode.SpaceDrag, "Freeze on. Walking in your room no longer moves you.", "Freeze off.",
+            window => window.FreezeSwitchedOn, window => window.FreezeCannotStart, window => window.StartFreeze(), window => window.StopFreeze(),
+            DashboardPanel.HitFreezePage, DashboardPanel.DrawFreezePage),
+        new("Swing", WristToggle.Swing, "Swing",
+            "Hangs you from a point above your head, like a swing. Boost (or a kick, with Kick to push) pushes you and holding Reset brakes.",
+            TeleportMode.SpaceDrag, "Swing on. Press Boost to push.", "Swing off.",
+            window => window.SwingSwitchedOn, window => window.SwingCannotStart, window => window.StartSwing(), window => window.StopSwing(),
+            DashboardPanel.HitSwingPage, DashboardPanel.DrawSwingPage)
     ];
 
     /// <summary>
@@ -54,7 +64,7 @@ internal static class Gimmicks
     [
         .. All,
         new("Idle Bobbing", WristToggle.IdleBobbing, "Idle bobbing",
-            "Makes you hover gently up and down while you hold still. Works in every mode and with every gimmick. Bobbing time is how long one up and down takes.",
+            "Makes you hover gently up and down while you hold still. Works in every mode and with every gimmick but Swing. Bobbing time is how long one up and down takes.",
             TeleportMode.SpaceDrag, "Idle bobbing on.", "Idle bobbing off.",
             window => window.BobbingNow, window => null, window => { }, window => { },
             DashboardPanel.HitBobbingPage, DashboardPanel.DrawBobbingPage,
@@ -99,6 +109,10 @@ internal static class Gimmicks
     /// <summary>The index of Rubber Band's page (it has no Space Drag surfaces of its own either: the band is anchored where you are, the selected mode's boundaries stay).</summary>
     public static int RubberBandPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.RubberBand);
 
+    /// <summary>The indexes of Freeze's and Swing's pages (like Direct Walk's and Rubber Band's they have no Space Drag surfaces of their own).</summary>
+    public static int FreezePage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Freeze);
+    public static int SwingPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Swing);
+
     public static int AustralianPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Australian);
     public static int SpidermanPage => Array.FindIndex(All, gimmick => gimmick.Toggle == WristToggle.Spiderman);
 
@@ -116,13 +130,20 @@ internal static class Gimmicks
     /// (<paramref name="placing"/>) it always works: a placement can be cancelled. The Smooth reset button works with no gimmick on and not in a teleport mode (<paramref name="teleportMode"/>).
     /// The four Roll buttons work in every mode, with no gimmick on. The Offset button works in every mode and with every gimmick but the flip ones (<paramref name="flipOn"/>: Australian or Spiderman mode on, active or settling).
     /// Smooth reset also works while Rubber Band runs (<paramref name="bandOn"/>: the gimmick is on, no flip gimmick turns back, the driver carries the band): the only gimmick it works with.
+    /// With Swing on (<paramref name="swingOn"/>) "Show boundaries", "Idle bobbing" and the Offset button do not work either.
+    /// With Freeze on (<paramref name="freezeOn"/>) the other gimmicks' buttons do not work: turn Freeze off first. The mode buttons follow <see cref="IsModeUsable"/>.
     /// </summary>
-    public static bool IsUsable(WristToggle toggle, bool gimmickOn, bool spidermanOn, bool wallsMode = true, bool placing = false, bool teleportMode = false, bool flipOn = false, bool bandOn = false) =>
+    public static bool IsUsable(WristToggle toggle, bool gimmickOn, bool spidermanOn, bool wallsMode = true, bool placing = false, bool teleportMode = false, bool flipOn = false, bool bandOn = false, bool swingOn = false, bool freezeOn = false) =>
+        freezeOn && toggle != WristToggle.Freeze && IsGimmickToggle(toggle) ? false :
+        swingOn && toggle is WristToggle.Boundaries or WristToggle.IdleBobbing or WristToggle.ResetOffset ? false :
         IsRollToggle(toggle) ? !gimmickOn :
         toggle == WristToggle.ResetOffset ? !flipOn :
         toggle == WristToggle.Walls ? placing || (gimmickOn ? spidermanOn : wallsMode) :
         toggle == WristToggle.SmoothReset ? (!gimmickOn || bandOn) && !teleportMode :
         toggle == WristToggle.NextWall ? spidermanOn : toggle is WristToggle.Boundaries or WristToggle.IdleBobbing || !gimmickOn || IsGimmickToggle(toggle);
+
+    /// <summary>Whether the wrist menu's mode buttons (the modes and the saved patterns) work right now: not while Freeze is on.</summary>
+    public static bool IsModeUsable(bool freezeOn) => !freezeOn;
 }
 
 internal sealed partial class MainWindow
@@ -178,8 +199,8 @@ internal sealed partial class MainWindow
     internal DragControls DragNow => FreshDragNow ? DragControls.Default : dragSettings;
     internal int BrakeNow => FreshDragNow ? Fresh.SpaceDragBrakeStrength ?? AppSettings.DefaultBrakeStrength : BrakeStrengthForMode;
     internal int SpaceDragResistanceNow => FreshDragNow ? Fresh.SpaceDragResistance : spaceDragResistance;
-    /// <summary>Idle bobbing is global: it does not depend on the mode or on a gimmick (nor on Keep Space Drag active).</summary>
-    internal bool BobbingNow => idleBobbing;
+    /// <summary>Idle bobbing is global: it does not depend on the mode or on a gimmick (nor on Keep Space Drag active). Only Swing stops it.</summary>
+    internal bool BobbingNow => idleBobbing && !swingMode;
     internal int SpaceDragGravityNow => FreshDragNow ? Fresh.SpaceDragGravity : spaceDragGravity;
     internal bool SpaceDragLockHeightNow => FreshDragNow ? Fresh.SpaceDragLockHeight : spaceDragLockHeight;
     internal bool SpaceDragRotateNow => FreshDragNow ? Fresh.SpaceDragRotate : spaceDragRotate;
@@ -205,8 +226,9 @@ internal sealed partial class MainWindow
     /// whatever mode is selected (the saved mode never changes).
     /// </summary>
     internal bool PageDragNow => gimmicksOpen && !IsGimmickOn && keepSpaceDragActive && !settingsOpen && !infoOpen && HasOwnSurfacePage;
-    /// <summary>The picked Gimmicks page belongs to a gimmick that works in Space Drag (Direct Walk's, Rubber Band's and the Idle Bobbing page do not: the selected mode keeps working there).</summary>
-    private bool HasOwnSurfacePage => gimmickIndex < Gimmicks.All.Length && gimmickIndex != Gimmicks.DirectWalkPage && gimmickIndex != Gimmicks.RubberBandPage;
+    /// <summary>The picked Gimmicks page belongs to a gimmick that works in Space Drag (Direct Walk's, Rubber Band's, Freeze's, Swing's and the Idle Bobbing page do not: the selected mode keeps working there).</summary>
+    private bool HasOwnSurfacePage => gimmickIndex < Gimmicks.All.Length && gimmickIndex != Gimmicks.DirectWalkPage && gimmickIndex != Gimmicks.RubberBandPage &&
+        gimmickIndex != Gimmicks.FreezePage && gimmickIndex != Gimmicks.SwingPage;
     /// <summary>The mode the boundaries are drawn for: Space Drag on a gimmick page with Keep active (Flight Mode has none).</summary>
     private TeleportMode GridMode => PageDragNow ? TeleportMode.SpaceDrag : mode;
     /// <summary>
@@ -251,7 +273,7 @@ internal sealed partial class MainWindow
             if (gimmick.Toggle is WristToggle.Australian or WristToggle.Spiderman) resetRaiseApplied = 0; // the flip gimmicks fall to the real floor: a raised floor does not come back after them
             // 3D Space Drag keeps its tilt and lift in the driver: turn it upright and fold it into the play space first (the gimmick's own start waits for it).
             // Rubber Band anchors where you are: a tilted offset (3D drag, Snap Roll ...) is first turned upright about the head, nothing is folded; the band arms when that is over. No tilt: it arms at once.
-            if (gimmick.Toggle == WristToggle.RubberBand) BeginBandUpright(bandRolling);
+            if (gimmick.Toggle == WristToggle.RubberBand) BeginBandUpright(bandRolling || SwingHoming); // after a swing the offset is read again once the driver has homed it
             else BeginDriverLevel(gimmick.Toggle switch { WristToggle.Spiderman => spidermanFlipMs, WristToggle.Australian => australianFlipMs, _ => 1000 });
             gimmickIndex = Gimmicks.IndexOf(gimmick);
             // Walls and the boundary grids are ignored now: fade out what is showing (they come back by themselves when it is off).
@@ -285,7 +307,7 @@ internal sealed partial class MainWindow
             }
             gimmickPreviousPattern = null;
         }
-        ready = status = !on ? gimmick.OffText : gimmick.Toggle == WristToggle.Spiderman && walls.Count == 0 ? SpidermanOnNoWallsText : gimmick.OnText;
+        ready = status = !on ? gimmick.OffText : gimmick.Toggle == WristToggle.Spiderman && walls.Count == 0 ? SpidermanOnNoWallsText : gimmick.Toggle == WristToggle.Swing && swingKick ? SwingOnKickText : gimmick.OnText;
     }
 
     internal const string SpidermanOnNoWallsText = "Spiderman mode on. Place walls, then walk to one or press Next wall.";

@@ -1361,7 +1361,7 @@ int main(){
  {
    flightClock=flightTestClock;
    static_assert(offsetof(Channel,turnVersion)==offsetof(Channel,carrySpin)+sizeof(float[3]),"the turn block starts where the 704-byte channel ended");
-   static_assert(offsetof(Channel,turnPoint)==offsetof(Channel,turnAckAngle)+sizeof(float) && offsetof(Channel,bandVersion)==offsetof(Channel,turnPoint)+sizeof(float[3]) && sizeof(Channel)==840,"the turn point follows the 748-byte version 1 block, the band block follows the turn point");
+   static_assert(offsetof(Channel,turnPoint)==offsetof(Channel,turnAckAngle)+sizeof(float) && offsetof(Channel,bandVersion)==offsetof(Channel,turnPoint)+sizeof(float[3]) && sizeof(Channel)==984,"the turn point follows the 748-byte version 1 block, the band block follows the turn point");
    {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
    local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=0;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
    local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
@@ -2075,7 +2075,7 @@ int main(){
  {
    flightClock=flightTestClock;
    resetBand();
-   static_assert(offsetof(Channel,bandSequence)==764 && offsetof(Channel,bandEpoch)==768 && offsetof(Channel,bandFlags)==772 && offsetof(Channel,bandOmega)==776 && offsetof(Channel,bandDamping)==780 && offsetof(Channel,bandGravity)==784 && offsetof(Channel,bandFloorAxis)==788 && offsetof(Channel,bandFloorLimit)==800 && offsetof(Channel,bandAckEpoch)==804 && offsetof(Channel,bandState)==808 && offsetof(Channel,bandTurnDamping)==812 && offsetof(Channel,bandReserved)==816 && sizeof(Channel)==offsetof(Channel,bandReserved)+sizeof(float[6]) && sizeof(Channel)==840,"the band block: 760 version, 768..803 and 812 the app's, 804 / 808 the driver's, 816..839 reserved");
+   static_assert(offsetof(Channel,bandSequence)==764 && offsetof(Channel,bandEpoch)==768 && offsetof(Channel,bandFlags)==772 && offsetof(Channel,bandOmega)==776 && offsetof(Channel,bandDamping)==780 && offsetof(Channel,bandGravity)==784 && offsetof(Channel,bandFloorAxis)==788 && offsetof(Channel,bandFloorLimit)==800 && offsetof(Channel,bandAckEpoch)==804 && offsetof(Channel,bandState)==808 && offsetof(Channel,bandTurnDamping)==812 && offsetof(Channel,bandReserved)==816 && offsetof(Channel,freezeVersion)==offsetof(Channel,bandReserved)+sizeof(float[6]) && offsetof(Channel,freezeVersion)==840,"the band block: 760 version, 768..803 and 812 the app's, 804 / 808 the driver's, 816..839 reserved");
    {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
    local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=100;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
    local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
@@ -2462,7 +2462,7 @@ int main(){
      const double heldX=applied.translation.x;
      local.command=-1;
      for(int i=1;i<=9;++i){t+=dt90;head3(t);}
-     if(!(applied.translation.x<heldX-.02) || bandOn || bandStateNow!=0 || local.bandState!=0 || local.bandAckEpoch!=0)return 512; // glided on in the direction of the drag
+     if(!(applied.translation.x<heldX-.02) || bandOn || bandStateNow!=0 || local.bandState!=0 || local.bandAckEpoch!=0)return 974; // glided on in the direction of the drag
    }
    // (r) The floor arms where the head is, before the rest check and before the step: after a Reset (command 0, then 2) gravity works (the sag, or the floor); a release above the limit with a downward speed that crosses it on the first step is caught; below the limit nothing arms.
    {
@@ -3366,6 +3366,1783 @@ int main(){
    local.heartbeat=GetTickCount();
    flightClock=realFlightClock;
  }
+ // Freeze (Channel freeze block): the head's movement is taken off `applied`, its velocity and acceleration off every device.
+ {
+   flightClock=flightTestClock;
+   static_assert(offsetof(Channel,freezeVersion)==offsetof(Channel,bandReserved)+sizeof(float[6]) && offsetof(Channel,swingVersion)==offsetof(Channel,freezeDevicesHigh)+sizeof(LONG) && sizeof(Channel)==offsetof(Channel,swingReserved)+sizeof(float[2]),"the freeze block follows the 840 bytes of the band's channel, the swing block follows it");
+   resetBand();resetFreeze();resetPoseSync();
+   {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=0;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;
+   local.bandSequence=0;local.turnSequence=0;turnEpochSeen=0;local.flightSequence=0;local.flightStamp=0;local.freezeSequence=0;
+   const V up{0,1,0},rawHead{2,1.7,3},walk{.8,0,.6},headMotion{1,.5,2},headPush{.2,.3,.4},handSpeed{2,0,0};
+   const Transform turned{unit(Q{std::cos(.4),0,std::sin(.4),0}),{1,.2,-2}}; // an offset with a yaw, so a frame mix-up shows
+   const LONG holdCommand=16+1+64*3; // device 1, 1x
+   auto at=[&](double t){flightTestTime=t;local.heartbeat=GetTickCount();};
+   auto freeze=[&](LONG epoch,LONG flags,V axis){
+     const LONG seq=local.freezeSequence&~1;
+     local.freezeSequence=seq+1;
+     local.freezeEpoch=epoch;local.freezeFlags=flags;local.freezeUp[0]=float(axis.x);local.freezeUp[1]=float(axis.y);local.freezeUp[2]=float(axis.z);
+     local.freezeSequence=seq+2;
+   };
+   auto pose=[](V position,V velocity=V{},V acceleration=V{}){
+     vr::DriverPose_t q{};q.deviceIsConnected=q.poseIsValid=true;q.qRotation=q.qWorldFromDriverRotation={1,0,0,0};
+     q.vecPosition[0]=position.x;q.vecPosition[1]=position.y;q.vecPosition[2]=position.z;
+     q.vecVelocity[0]=velocity.x;q.vecVelocity[1]=velocity.y;q.vecVelocity[2]=velocity.z;
+     q.vecAcceleration[0]=acceleration.x;q.vecAcceleration[1]=acceleration.y;q.vecAcceleration[2]=acceleration.z;
+     return q;
+   };
+   auto run=[&](unsigned device,double t,vr::DriverPose_t q){at(t);process(device,q);return q;};
+   auto head=[&](double t,V position){return run(0,t,pose(position));};
+   auto hand=[&](double t,V position){return run(1,t,pose(position));};
+   auto closeTo=[](V a,V b,double tolerance=1e-9){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;};
+   auto seen=[&](V p){return rotate(applied.rotation,p)+applied.translation;};
+   auto posed=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecPosition))+readVec(q.vecWorldFromDriverTranslation);}; // where the apps see a rewritten pose
+   auto moving=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecVelocity));};
+   auto pushing=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecAcceleration));};
+   auto published=[&](){return V{local.freezeShift[0],local.freezeShift[1],local.freezeShift[2]};};
+   // A clean offset (command 2, Freeze off, the head at rawHead).
+   auto clean=[&](double t){
+     local.command=0;freeze(0,0,up);head(t,rawHead);head(t,rawHead);
+     resetFreeze();swingEpochOn=false;glideVelocity={};angularVelocity={};gravitySpeed=0;rotationPivot={};previousPivot={};previousGlide={};previousSpin={};
+     local.command=2;head(t,rawHead);
+   };
+   // A new epoch: acked, nothing shifted in that pose, wherever the head is by then.
+   {
+     clean(12000);applied=turned;freeze(1,0,up);
+     const auto out=head(12000.01,rawHead+V{.5,0,0});
+     if(!bandSame(applied,turned) || local.freezeAckEpoch!=1 || !closeTo(published(),{0,0,0}) || !closeTo(posed(out),seen(rawHead+V{.5,0,0})))return 773;
+     // A 1 m walk leaves the seen head where it is; the shift is published with the offset.
+     const V before=posed(out);
+     const auto walked=head(12000.02,rawHead+V{.5,0,0}+walk);
+     if(!closeTo(posed(walked),before) || !closeTo(freezeShift,walk) || !closeTo(published(),walk,1e-6) || std::abs(local.poseOffset[0]-applied.translation.x)>1e-6 || std::abs(local.poseOffset[2]-applied.translation.z)>1e-6)return 774;
+     // Without bit 0 the height passes through.
+     const auto low=head(12000.03,rawHead+V{.5,-.4,0}+walk);
+     if(!closeTo(posed(low),before+V{0,-.4,0}) || std::abs(freezeShift.y)>1e-9)return 775;
+   }
+   // Bit 0: the height is pinned as well.
+   {
+     clean(12010);applied=turned;freeze(2,1,up);
+     const auto first=head(12010.01,rawHead);
+     const V step{.3,-.6,.2};
+     const auto out=head(12010.02,rawHead+step);
+     if(!closeTo(posed(out),posed(first)) || !closeTo(freezeShift,step))return 776;
+   }
+   // The height is along freezeUp (here z, and not of length 1), not along the raw y.
+   {
+     clean(12020);freeze(3,0,{0,0,1.2});head(12020.01,rawHead);
+     const auto out=head(12020.02,rawHead+V{.3,.4,.5});
+     if(!closeTo(freezeShift,{.3,.4,0},1e-6) || !closeTo(posed(out),rawHead+V{0,0,.5},1e-6))return 777;
+   }
+   // A hand keeps its place relative to the head.
+   {
+     clean(12030);applied=turned;freeze(4,0,up);
+     const V reach{.3,-.4,.1},extra{0,.1,-.2};
+     const auto h0=head(12030.01,rawHead);const auto c0=hand(12030.011,rawHead+reach);
+     const auto h1=head(12030.02,rawHead+walk);const auto c1=hand(12030.021,rawHead+walk+reach);
+     const auto c2=hand(12030.03,rawHead+walk+reach+extra);
+     if(!closeTo(posed(h1),posed(h0)) || !closeTo(posed(c1),posed(c0)) || !closeTo(posed(c1)-posed(h1),rotate(turned.rotation,reach)) || !closeTo(posed(c2)-posed(c1),rotate(turned.rotation,extra)))return 778;
+   }
+   // Velocity and acceleration of the head are taken off the headset (through a turned driver frame); the angular velocity stays.
+   {
+     clean(12040);applied=turned;freeze(5,0,up);
+     head(12040.01,rawHead);
+     const Q frame{std::cos(.7),0,std::sin(.7),0};
+     auto in=pose(rotate(inverse(frame),rawHead+walk),rotate(inverse(frame),headMotion),rotate(inverse(frame),headPush));
+     in.qWorldFromDriverRotation=frame;in.vecAngularVelocity[0]=.1;in.vecAngularVelocity[1]=.2;in.vecAngularVelocity[2]=.3;
+     const auto out=run(0,12040.02,in);
+     if(!closeTo(moving(out),rotate(turned.rotation,{0,headMotion.y,0})) || !closeTo(pushing(out),rotate(turned.rotation,{0,headPush.y,0})) ||
+        out.vecAngularVelocity[0]!=.1 || out.vecAngularVelocity[1]!=.2 || out.vecAngularVelocity[2]!=.3)return 779;
+     // A hand: its own motion less the head's.
+     const auto held=run(1,12040.021,pose(rawHead,handSpeed,handSpeed));
+     const V want=rotate(turned.rotation,handSpeed-V{headMotion.x,0,headMotion.z}),push=rotate(turned.rotation,handSpeed-V{headPush.x,0,headPush.z});
+     if(!closeTo(moving(held),want) || !closeTo(pushing(held),push))return 780;
+     // With bit 0 the vertical part is taken off as well.
+     freeze(5,1,up);run(0,12040.03,pose(rawHead+walk,headMotion,headPush));
+     const auto pinned=run(1,12040.031,pose(rawHead,handSpeed));
+     if(!closeTo(moving(pinned),rotate(turned.rotation,handSpeed-headMotion)))return 781;
+   }
+   // An identity offset (armed, not walked yet) still takes the velocity off.
+   {
+     clean(12050);freeze(6,0,up);
+     const auto out=run(0,12050.01,pose(rawHead,headMotion));
+     const auto held=run(1,12050.011,pose(rawHead,handSpeed));
+     if(!bandSame(applied,Transform{}) || !closeTo(moving(out),{0,.5,0}) || !closeTo(moving(held),handSpeed-V{1,0,2}))return 782;
+   }
+   // Streamed headset (display correction): taken off in the normal update and in the pose-sync resend alike.
+   {
+     clean(12060);local.requiresDisplayCorrection=1;resetPoseSync();freeze(7,0,up);
+     ResendBatch batch;
+     auto headBatch=[&](double t,V position){at(t);auto q=pose(position,headMotion,headPush);process(0,q,false,nullptr,&batch);return q;};
+     headBatch(12060.01,rawHead);
+     const auto input=pose(rawHead,handSpeed,handSpeed);
+     run(1,12060.011,input);
+     headBatch(12060.02,rawHead+walk);
+     const V want=handSpeed-V{headMotion.x,0,headMotion.z},push=handSpeed-V{headPush.x,0,headPush.z};
+     if(batch.count!=1 || !closeTo(moving(batch.entries[0].pose),want) || !closeTo(pushing(batch.entries[0].pose),push))return 783;
+     const auto normal=run(1,12060.021,input);
+     if(!closeTo(moving(normal),want) || !closeTo(pushing(normal),push))return 784;
+     local.requiresDisplayCorrection=0;resetPoseSync();
+   }
+   // A head pose older than 300 ms: its velocity no longer counts.
+   {
+     clean(12070);freeze(8,0,up);run(0,12070.01,pose(rawHead,headMotion));
+     headTime=GetTickCount()-100;
+     const auto young=run(1,12070.011,pose(rawHead,handSpeed));
+     headTime=GetTickCount()-400;
+     const auto old=run(1,12070.012,pose(rawHead,handSpeed));
+     if(!closeTo(moving(young),handSpeed-V{1,0,2}) || !closeTo(moving(old),handSpeed))return 785;
+   }
+   // Epoch 0 keeps the place: nothing jumps, walking moves again, the velocity is the device's own.
+   {
+     clean(12080);applied=turned;freeze(9,1,up);head(12080.01,rawHead);head(12080.02,rawHead+walk);
+     const Transform kept=applied;
+     freeze(0,0,up);
+     const auto first=head(12080.03,rawHead+walk);
+     const auto next=run(0,12080.04,pose(rawHead+walk+V{1,0,0},headMotion));
+     if(!bandSame(applied,kept) || !closeTo(posed(next)-posed(first),rotate(turned.rotation,{1,0,0})) || !closeTo(moving(next),rotate(turned.rotation,headMotion)) || local.freezeAckEpoch!=0)return 786;
+     // Off counts even with no up axis in the block.
+     freeze(10,1,up);head(12080.05,rawHead);freeze(0,0,{0,0,0});head(12080.06,rawHead);
+     const Transform off=applied;
+     head(12080.07,rawHead+walk);
+     if(!bandSame(applied,off) || freezeEpochSeen!=0)return 787;
+   }
+   // Command 0 clears the offset and the shift; with command 2 it pins again from where the head is then.
+   {
+     clean(12090);freeze(11,0,up);head(12090.01,rawHead);head(12090.02,rawHead+walk);
+     local.command=0;
+     const auto out=run(0,12090.03,pose(rawHead+walk+walk,headMotion));
+     if(!bandSame(applied,Transform{}) || !closeTo(published(),{0,0,0}) || !closeTo(freezeShift,{0,0,0}) || !closeTo(moving(out),headMotion))return 788;
+     local.command=2;
+     const auto first=head(12090.04,rawHead+walk+walk);
+     const auto next=head(12090.05,rawHead+walk);
+     if(!closeTo(posed(first),rawHead+walk+walk) || !closeTo(posed(next),posed(first)) || !closeTo(freezeShift,V{}-walk))return 789;
+   }
+   // A dead app: cleared; its block does not run again when the app is back, only a new write does.
+   {
+     clean(12100);freeze(12,0,up);head(12100.01,rawHead);head(12100.02,rawHead+walk);
+     local.heartbeat=static_cast<LONG>(GetTickCount())-5000;flightTestTime=12100.03;
+     auto q=pose(rawHead+walk,headMotion);process(0,q);
+     if(!bandSame(applied,Transform{}) || !closeTo(published(),{0,0,0}) || !closeTo(moving(q),headMotion))return 790;
+     head(12100.04,rawHead+walk);head(12100.05,rawHead);
+     if(!bandSame(applied,Transform{}) || local.freezeAckEpoch!=0 || !closeTo(freezeShift,{0,0,0}))return 791;
+     freeze(12,0,up);head(12100.06,rawHead);head(12100.07,rawHead+walk);
+     if(local.freezeAckEpoch!=12 || !closeTo(freezeShift,walk))return 792;
+   }
+   // Torn and unfinished blocks are ignored.
+   {
+     clean(12110);freeze(13,0,up);head(12110.01,rawHead);
+     freeze(14,0,up);
+     freezeReadHook=[](){channel->freezeEpoch=0;channel->freezeSequence=channel->freezeSequence+2;freezeReadHook=nullptr;}; // the app finishes another block while the driver reads this one
+     head(12110.02,rawHead+walk);
+     if(local.freezeAckEpoch!=13 || !closeTo(freezeShift,walk))return 793;
+     freeze(13,0,up);head(12110.03,rawHead+walk);
+     local.freezeSequence=local.freezeSequence+1;local.freezeEpoch=0; // odd: being written
+     head(12110.04,rawHead+walk+walk);
+     if(local.freezeAckEpoch!=13 || !closeTo(freezeShift,walk+walk))return 794;
+     local.freezeSequence=local.freezeSequence+1;
+   }
+   // A bad up axis: the whole block is ignored (epoch and flag), the last good one stays. Lengths just inside 0.5..1.5 are good.
+   {
+     clean(12120);freeze(15,0,up);head(12120.01,rawHead);
+     const V bad[]={{0,std::nan(""),0},{0,.4,0},{0,1.6,0},{0,std::numeric_limits<double>::infinity(),0},{0,0,0}};
+     int k=0;
+     for(const V& axis:bad){
+       freeze(20+k,1,axis);
+       const V at0=rawHead+V{.1*(k+1),-.1*(k+1),0};
+       const auto out=head(12120.02+k*.01,at0);
+       if(local.freezeAckEpoch!=15 || !closeTo(posed(out),{rawHead.x,at0.y,rawHead.z}))return 795;
+       ++k;
+     }
+     freeze(26,0,{0,.6,0});head(12120.1,rawHead);
+     if(local.freezeAckEpoch!=26)return 796;
+     freeze(27,0,{0,1.4,0});head(12120.11,rawHead);
+     if(local.freezeAckEpoch!=27)return 796;
+   }
+   // A head pose that is not finite changes nothing, and the next good one counts from the last good one.
+   {
+     clean(12130);applied=turned;freeze(28,0,up);head(12130.01,rawHead);
+     const auto good=head(12130.02,rawHead+walk);
+     rotationPivot={1,2,3};
+     const Transform kept=applied;const V shift=freezeShift;
+     head(12130.03,{std::nan(""),1,1});
+     auto spun=pose(rawHead+V{5,0,0});spun.qWorldFromDriverRotation={std::nan(""),0,0,0};
+     run(0,12130.04,spun);
+     if(!bandSame(applied,kept) || !closeTo(freezeShift,shift) || !closeTo(rotationPivot,{1,2,3}))return 797;
+     const auto after=head(12130.05,rawHead+walk+walk);
+     if(!closeTo(posed(after),posed(good)) || !closeTo(freezeShift,walk+walk))return 798;
+     rotationPivot={};
+     // A head velocity that is not finite is not passed on to the other devices.
+     run(0,12130.06,pose(rawHead+walk+walk,{std::nan(""),0,0},{0,std::numeric_limits<double>::infinity(),0}));
+     const auto held=run(1,12130.061,pose(rawHead,handSpeed,handSpeed));
+     if(!closeTo(moving(held),rotate(turned.rotation,handSpeed)) || !closeTo(pushing(held),rotate(turned.rotation,handSpeed)))return 799;
+   }
+   // A hold while frozen drags only by the hand's movement relative to the body.
+   {
+     clean(12140);applied=turned;freeze(29,0,up);
+     const V reach{0,-.5,-.3},pull{.1,.2,-.15};
+     local.command=holdCommand;head(12140.01,rawHead);hand(12140.011,rawHead+reach);
+     head(12140.02,rawHead+walk);hand(12140.021,rawHead+walk+reach);
+     if(heldDevice!=1 || !closeTo(applied.translation,turned.translation-rotate(turned.rotation,walk)) || gravitySpeed!=0)return 800;
+     const Transform before=applied;
+     hand(12140.03,rawHead+walk+reach+pull);
+     if(!closeTo(applied.translation,before.translation-rotate(turned.rotation,pull)))return 801;
+     // A new epoch in the middle of the hold (armed again) does not lose what the hand has not seen yet.
+     head(12140.04,rawHead+walk+walk);
+     const V hold=rawHead+walk+walk+reach+pull;
+     freeze(30,0,up);head(12140.05,rawHead+walk+walk);
+     const Transform still=applied;
+     hand(12140.051,hold);
+     if(!closeTo(applied.translation,still.translation))return 802;
+     local.command=2;head(12140.06,rawHead+walk+walk);
+   }
+   // Turning the hand while walking keeps the hand's seen point (also rotation only, where the pivot alone decides it).
+   for(int only=0;only<2;++only){
+     clean(12150+only);applied=turned;freeze(31,0,up);
+     const V reach{.4,-.5,-.3};
+     local.command=holdCommand+only*32768;head(12150.01+only,rawHead);
+     const auto first=hand(12150.011+only,rawHead+reach);
+     head(12150.02+only,rawHead+walk);
+     auto twisted=pose(rawHead+walk+reach);twisted.qRotation=unit(Q{std::cos(.2),0,std::sin(.2),0});
+     const auto out=run(1,12150.021+only,twisted);
+     if(gravitySpeed!=0 || !closeTo(posed(out),posed(first)) || std::abs(applied.rotation.y-turned.rotation.y)<.05)return 803;
+     local.command=2;head(12150.03+only,rawHead+walk);
+   }
+   // The drag acceleration uses the hand's speed less the head's.
+   {
+     clean(12160);local.accelerationSteps=4;freeze(32,0,up);
+     const V reach{0,-.5,-.3},pull{.1,0,0},pace{1.5,0,0};
+     local.command=holdCommand;run(0,12160.01,pose(rawHead,pace));run(1,12160.011,pose(rawHead+reach,pace));
+     run(0,12160.02,pose(rawHead+walk,pace));
+     const Transform before=applied;
+     run(1,12160.021,pose(rawHead+walk+reach+pull,pace));
+     if(!closeTo(applied.translation,before.translation-pull))return 804;
+     local.accelerationSteps=0;local.command=2;head(12160.03,rawHead+walk);
+   }
+   // A cancelled hold after walking does not jump by the walk.
+   {
+     clean(12170);applied=turned;freeze(33,0,up);
+     const V reach{0,-.5,-.3};
+     local.command=holdCommand;const auto first=head(12170.01,rawHead);hand(12170.011,rawHead+reach);
+     hand(12170.02,rawHead+reach+V{.5,0,0});
+     head(12170.03,rawHead+walk);
+     local.command=3;
+     const auto out=head(12170.04,rawHead+walk);
+     if(!closeTo(posed(out),posed(first)))return 805;
+   }
+   // A spin glide while walking keeps its pivot.
+   {
+     clean(12180);applied=turned;freeze(34,0,up);head(12180.01,rawHead);
+     rotationPivot=rawHead+V{.5,-.3,.2};angularVelocity={0,1,0};
+     const V pivotSeen=seen(rotationPivot);
+     local.command=-1;
+     for(int i=1;i<=10;++i){
+       head(12180.01+i*.01,rawHead+scaled(walk,i*.1));
+       if(!closeTo(seen(rotationPivot),pivotSeen,1e-7))return 806;
+     }
+     if(std::abs(applied.rotation.y-turned.rotation.y)<.02)return 807;
+     local.command=2;angularVelocity={};rotationPivot={};head(12180.2,rawHead+walk);
+   }
+   // Pinned height over the glide floor: crouching does not let gravity pull the head down.
+   {
+     clean(12190);freeze(35,1,up);head(12190.01,rawHead);
+     local.gravity=100;local.command=-1;
+     const V crouched=rawHead+V{0,-.5,0};
+     for(int i=1;i<=90;++i){
+       const auto out=head(12190.01+i/90.0,crouched);
+       if(std::abs(posed(out).y-rawHead.y)>.01)return 808;
+     }
+     local.gravity=0;local.command=2;gravitySpeed=0;glideVelocity={};head(12191.5,crouched);
+   }
+   // A Reset Offset SET (turn pivot 66): its offset exactly, the walked shift dropped with the old one, and Freeze goes on from there.
+   {
+     clean(12200);freeze(36,0,up);head(12200.01,rawHead);head(12200.02,rawHead+walk);
+     {
+       const LONG seq=local.turnSequence&~1;
+       local.turnSequence=seq+1;
+       local.turnEpoch=700;local.turnPivot=66;local.turnAxis[0]=0;local.turnAxis[1]=1;local.turnAxis[2]=0;local.turnAngle=.75f;local.turnSeconds=0;
+       local.turnPoint[0]=1.5f;local.turnPoint[1]=.25f;local.turnPoint[2]=-2.5f;
+       local.turnSequence=seq+2;
+     }
+     const auto set=head(12200.03,rawHead+walk);
+     const Q q{std::cos(.375),0,std::sin(.375),0};
+     const V point{1.5,.25,-2.5};
+     if(std::abs(applied.rotation.y-q.y)>1e-6 || !closeTo(applied.translation,point-rotate(q,point),1e-6) || !closeTo(published(),{0,0,0}))return 809;
+     const auto next=head(12200.04,rawHead);
+     if(!closeTo(posed(next),posed(set),1e-6) || !closeTo(freezeShift,V{}-walk))return 810;
+     local.turnSequence=(local.turnSequence&~1)+1;local.turnEpoch=0;local.turnPivot=0;local.turnSequence=local.turnSequence+1;
+     head(12200.05,rawHead);
+   }
+   // A band epoch on: no shift and no velocity taken off; after it Freeze counts from where the head is then.
+   {
+     clean(12210);freeze(37,0,up);head(12210.01,rawHead);
+     auto band=[&](LONG epoch){
+       const LONG seq=local.bandSequence&~1;
+       local.bandSequence=seq+1;
+       local.bandEpoch=epoch;local.bandFlags=0;local.bandOmega=5;local.bandDamping=1;local.bandTurnDamping=1;local.bandGravity=0;local.bandFloorAxis[0]=0;local.bandFloorAxis[1]=1;local.bandFloorAxis[2]=0;local.bandFloorLimit=0;
+       local.bandSequence=seq+2;
+     };
+     band(3);head(12210.02,rawHead);
+     const auto out=run(0,12210.03,pose(rawHead+walk,headMotion));
+     if(!bandSame(applied,Transform{}) || !closeTo(freezeShift,{0,0,0}) || !closeTo(moving(out),headMotion))return 811;
+     band(0);head(12210.04,rawHead+walk);head(12210.05,rawHead+walk+walk);
+     if(!closeTo(freezeShift,walk) || !closeTo(applied.translation,V{}-walk))return 812;
+     local.bandSequence=0;resetBand();
+   }
+   // A swing epoch on: the same.
+   {
+     clean(12220);freeze(38,0,up);head(12220.01,rawHead);
+     auto swing=[&](LONG epoch){
+       const LONG seq=local.swingSequence&~1;
+       local.swingSequence=seq+1;
+       local.swingEpoch=epoch;local.swingFlags=0;local.swingAxis[0]=1;local.swingAxis[1]=0;local.swingAxis[2]=0;local.swingPoint[0]=2;local.swingPoint[1]=4;local.swingPoint[2]=3;
+       local.swingOmega2=1;local.swingDrag=local.swingBrake=local.swingBrakeFriction=local.swingPushRate=0;local.swingBrakeZone=.45f;
+       local.swingSequence=seq+2;
+     };
+     swing(3);head(12220.015,rawHead);
+     const auto out=run(0,12220.02,pose(rawHead+walk,headMotion));
+     if(!bandSame(applied,Transform{}) || !closeTo(freezeShift,{0,0,0}) || !closeTo(moving(out),headMotion))return 813;
+     swing(0);head(12220.025,rawHead+walk);head(12220.03,rawHead+walk+walk);
+     if(!closeTo(freezeShift,walk))return 814;
+     local.swingSequence=0;resetSwing();
+   }
+   // Ack and shift are written inside the poseSequence pair.
+   {
+     static LONG closedSequence,closedAck;static float closedShift;
+     clean(12230);freeze(39,0,up);head(12230.01,rawHead);
+     poseClosingHook=[](){closedSequence=channel->poseSequence;closedAck=channel->freezeAckEpoch;closedShift=channel->freezeShift[0];};
+     head(12230.02,rawHead+walk);
+     poseClosingHook=nullptr;
+     if(!(closedSequence&1) || closedAck!=39 || std::abs(closedShift-walk.x)>1e-6)return 815;
+   }
+   // A head position that is finite but absurd is treated like a broken pose: the offset keeps its precision.
+   {
+     clean(12290);applied=turned;freeze(55,1,up);head(12290.01,rawHead);head(12290.02,rawHead+walk);
+     const Transform kept=applied;
+     for(const V& wild:{V{1e17,1.7,3},V{2,-1e7,3},V{2,1.7,2e6}})head(12290.03,wild);
+     head(12290.04,rawHead+walk);
+     if(!bandSame(applied,kept) || !closeTo(freezeShift,walk))return 816;
+   }
+   // Off and on again (a new epoch) keeps the shift: the glide floor stays where the pinned height is.
+   {
+     clean(12280);freeze(53,1,up);head(12280.01,rawHead);
+     const V sat=rawHead+V{0,-.5,0};
+     head(12280.02,sat);freeze(0,0,up);head(12280.03,sat);freeze(54,1,up);head(12280.04,sat);
+     if(local.freezeAckEpoch!=54 || !closeTo(freezeShift,{0,-.5,0}))return 817;
+     local.gravity=100;local.command=-1;
+     for(int i=1;i<=90;++i){
+       const auto out=head(12280.04+i/90.0,sat);
+       if(std::abs(posed(out).y-rawHead.y)>.01)return 817;
+     }
+     local.gravity=0;local.command=2;gravitySpeed=0;glideVelocity={};head(12281.5,sat);
+   }
+   // A hand or tracker gets the shift of its own sample time: the head has walked on since its last pose.
+   const V pace{1,0,.5},reach{.3,-.4,.1};
+   {
+     clean(12250);applied=turned;freeze(50,0,up);run(0,12250.01,pose(rawHead,pace));
+     const V raw=rawHead+scaled(pace,.01)+reach;
+     const auto out=run(1,12250.02,pose(raw,pace));
+     if(!closeTo(posed(out),seen(rawHead+reach)))return 818;
+     // A stale head pose: no extrapolation. The time and the length are capped.
+     headTime=GetTickCount()-400;
+     const auto old=run(1,12250.021,pose(raw));
+     headTime=GetTickCount();
+     const auto late=run(1,12250.5,pose(raw));
+     if(!closeTo(posed(old),seen(raw)) || !closeTo(posed(late),seen(raw-scaled(pace,.1))))return 820;
+     run(0,12250.51,pose(rawHead,{90,0,0})); // 3.6 m by the hand's sample
+     const auto thrown=run(1,12250.55,pose(raw));
+     if(!closeTo(posed(thrown),seen(raw-V{1,0,0})))return 821;
+     run(0,12250.56,pose(rawHead,{1e30,0,0})); // garbage: no speed at all, so no lead
+     const auto garbage=run(1,12250.6,pose(raw));
+     if(!closeTo(posed(garbage),seen(raw)))return 821;
+   }
+   // Also with the offset still the identity (no early return).
+   {
+     clean(12300);freeze(56,0,up);run(0,12300.01,pose(rawHead,pace));
+     const auto out=run(1,12300.02,pose(rawHead,pace));
+     if(!bandSame(applied,Transform{}) || !closeTo(posed(out),rawHead-scaled(pace,.01)))return 822;
+   }
+   // Streamed headset: the pose-sync resend (a sample older than the head pose) and the latched normal update alike.
+   {
+     clean(12260);applied=turned;local.requiresDisplayCorrection=1;resetPoseSync();freeze(51,0,up);
+     ResendBatch batch;
+     auto headBatch=[&](double t,V position){at(t);auto q=pose(position,pace);process(0,q,false,nullptr,&batch);return q;};
+     auto on=[&](double t){return rawHead+scaled(pace,t-12260.02);}; // the head walks at `pace`
+     headBatch(12260.01,rawHead);headBatch(12260.02,rawHead);
+     run(1,12260.027,pose(on(12260.027)+reach,pace));
+     const auto walked=headBatch(12260.031,on(12260.031));
+     const V want=posed(walked)+rotate(turned.rotation,reach);
+     if(batch.count!=1 || !closeTo(posed(batch.entries[0].pose),want))return 819;
+     const auto normal=run(1,12260.04,pose(on(12260.04)+reach,pace));
+     if(!closeTo(posed(normal),want))return 819;
+     local.requiresDisplayCorrection=0;resetPoseSync();
+   }
+   // The hold uses the same shift: a hand sampled before the head in each frame drags nothing while you walk.
+   {
+     clean(12270);applied=turned;freeze(52,0,up);
+     const V below{0,-.5,-.3};
+     auto on=[&](double t){return rawHead+scaled(pace,t-12270.01);};
+     local.command=holdCommand;run(0,12270.01,pose(rawHead,pace));
+     run(1,12270.02,pose(on(12270.02)+below,pace));run(1,12270.03,pose(on(12270.03)+below,pace));
+     if(heldDevice!=1 || !closeTo(applied.translation,turned.translation))return 824;
+     run(0,12270.04,pose(on(12270.04),pace));run(1,12270.05,pose(on(12270.05)+below,pace));
+     if(!closeTo(applied.translation,turned.translation-rotate(turned.rotation,scaled(pace,.03))))return 824;
+     local.command=2;head(12270.06,on(12270.06));
+   }
+   // A garbage head velocity or acceleration is not taken off a hand; each is judged on its own, and a normal one still is.
+   {
+     clean(12310);freeze(57,1,up);head(12310.01,rawHead);
+     const V own{.5,-.25,2},ownPush{3,1,-2},slow{1,0,0};
+     double t=12310.02;
+     auto handAfter=[&](V velocity,V acceleration){run(0,t,pose(rawHead,velocity,acceleration));const auto out=run(1,t+.001,pose(rawHead,own,ownPush));t+=.01;return out;};
+     for(const double bad:{1e6,-1e6,1e308,std::numeric_limits<double>::infinity(),std::numeric_limits<double>::quiet_NaN()}){
+       const auto out=handAfter({bad,0,0},{0,bad*1000,0});
+       if(!closeTo(moving(out),own) || !closeTo(pushing(out),ownPush))return 913; // NaN and Inf fail closeTo
+     }
+     const auto speedOnly=handAfter(slow,{0,0,1e9}),pushOnly=handAfter({0,1e6,0},headPush);
+     if(!closeTo(moving(speedOnly),own-slow) || !closeTo(pushing(speedOnly),ownPush) || !closeTo(moving(pushOnly),own) || !closeTo(pushing(pushOnly),ownPush-headPush))return 913;
+     const auto normal=handAfter(slow,headPush);
+     if(!closeTo(moving(normal),own-slow) || !closeTo(pushing(normal),ownPush-headPush))return 913;
+   }
+   // Held devices (freezeFlags bit n = device n, freezeDevicesHigh bit n = device 32+n): the position is held, the rotation stays the device's own.
+   {
+     LONG heightBit=1; // the height held too (all three axes), until the height-free cases below clear it
+     auto keep=[&](LONG epoch,LONG flags,uint64_t devices,V axis=V{0,1,0}){
+       const LONG seq=local.freezeSequence&~1;
+       local.freezeSequence=seq+1;
+       local.freezeEpoch=epoch;local.freezeFlags=static_cast<LONG>(static_cast<uint32_t>(devices))|flags|heightBit;local.freezeDevicesHigh=static_cast<LONG>(static_cast<uint32_t>(devices>>32));
+       local.freezeUp[0]=float(axis.x);local.freezeUp[1]=float(axis.y);local.freezeUp[2]=float(axis.z);
+       local.freezeSequence=seq+2;
+     };
+     const uint64_t one=2; // device 1
+     const V a=rawHead+V{.3,-.4,.1},b=a+V{.2,.1,-.3},c=a+V{-.5,.3,.2};
+     // The hand moves, its seen place does not; rotation and angular velocity are those of a device that is not held, linear motion is zero.
+     {
+       clean(12500);applied=turned;keep(60,0,one);head(12500.01,rawHead);
+       const auto first=run(1,12500.011,pose(a,handSpeed,handSpeed));
+       if(!closeTo(posed(first),seen(a)) || !closeTo(moving(first),rotate(turned.rotation,handSpeed)))return 948; // the pinning pose is unchanged
+       auto in=pose(b,handSpeed,handSpeed);in.qRotation=unit(Q{std::cos(.3),std::sin(.3),0,0});
+       in.vecAngularVelocity[0]=.1;in.vecAngularVelocity[1]=.2;in.vecAngularVelocity[2]=.3;in.vecAngularAcceleration[1]=.4;
+       const auto out=run(1,12500.02,in),loose=run(2,12500.021,in);
+       if(!closeTo(posed(out),posed(first)) || !closeTo(moving(out),{0,0,0}) || !closeTo(pushing(out),{0,0,0}))return 949;
+       if(std::memcmp(&out.qRotation,&loose.qRotation,sizeof out.qRotation) || std::memcmp(&out.qWorldFromDriverRotation,&loose.qWorldFromDriverRotation,sizeof out.qRotation) ||
+          std::memcmp(out.vecAngularVelocity,loose.vecAngularVelocity,sizeof out.vecAngularVelocity) || std::memcmp(out.vecAngularAcceleration,loose.vecAngularAcceleration,sizeof out.vecAngularAcceleration))return 950;
+       // Bit clear: as without the feature.
+       if(!closeTo(posed(loose),seen(b)) || !closeTo(moving(loose),rotate(turned.rotation,handSpeed)) || !closeTo(pushing(loose),rotate(turned.rotation,handSpeed)) || freezePinned[2])return 951;
+       // Through a turned and moved driver frame the held place is the same.
+       const Q frame{std::cos(.7),0,std::sin(.7),0};const V origin{.5,.2,-.1};
+       auto framed=pose(rotate(inverse(frame),c-origin));framed.qWorldFromDriverRotation=frame;
+       framed.vecWorldFromDriverTranslation[0]=origin.x;framed.vecWorldFromDriverTranslation[1]=origin.y;framed.vecWorldFromDriverTranslation[2]=origin.z;
+       if(!closeTo(posed(run(1,12500.03,framed)),posed(first)))return 952;
+       // The head walks 1 m: head and device are both seen in place. It crouches (height held): head and device keep their height.
+       const auto before=head(12500.04,rawHead);
+       const auto walked=head(12500.05,rawHead+walk);
+       if(!closeTo(posed(walked),posed(before)) || !closeTo(posed(run(1,12500.051,pose(b+walk))),posed(first)))return 953;
+       const auto low=head(12500.06,rawHead+walk+V{0,-.5,0});
+       if(!closeTo(posed(low),posed(before)) ||!closeTo(posed(run(1,12500.061,pose(b+walk+V{0,-.5,0}))),posed(first)))return 954;
+     }
+     // Devices 31, 32 and 63 through the two words; their neighbours are free. Flags bit 0 (the height) never holds the headset.
+     {
+       clean(12510);applied=turned;const uint64_t set=(1ull<<31)|(1ull<<32)|(1ull<<63);
+       keep(61,1,set);head(12510.01,rawHead);
+       for(unsigned device:{31u,32u,63u,30u,33u,62u})run(device,12510.011,pose(a));
+       for(unsigned device:{31u,32u,63u})if(!closeTo(posed(run(device,12510.02,pose(b))),seen(a)))return 955;
+       for(unsigned device:{30u,33u,62u})if(!closeTo(posed(run(device,12510.02,pose(b))),seen(b)))return 956;
+       if(freezeNow.devices!=set || freezePinned[0])return 957;
+       freezeNow.devices|=1;auto own=pose(a);
+       holdFrozenPlace(own,0,12510.03,GetTickCount());holdFrozenPlace(own,0,12510.04,GetTickCount());
+       if(freezePinned[0] || own.vecPosition[0]!=a.x || own.vecPosition[1]!=a.y || own.vecPosition[2]!=a.z)return 958;
+       local.freezeDevicesHigh=0;
+     }
+     // Epoch 0, and the bit cleared on the same epoch: at its real place again. Set again: held from where it is then.
+     for(int off=0;off<2;++off){
+       const double t=12520+off;
+       clean(t);applied=turned;keep(62,0,one);head(t+.01,rawHead);run(1,t+.011,pose(a));
+       keep(off ? 62 : 0,0,off ? 0 : one);head(t+.02,rawHead);
+       if(!closeTo(posed(run(1,t+.021,pose(b))),seen(b)))return 959;
+       keep(off ? 62 : 63,0,one);head(t+.03,rawHead);run(1,t+.031,pose(c));
+       if(!closeTo(posed(run(1,t+.04,pose(a))),seen(c)))return 960;
+     }
+     // Command 0 drops the pins, whether the device sends a pose meanwhile or not.
+     {
+       clean(12530);applied=turned;keep(64,0,one);head(12530.01,rawHead);run(1,12530.011,pose(a));
+       local.command=0;head(12530.02,rawHead);
+       if(!closeTo(posed(run(1,12530.021,pose(b))),b))return 961;
+       local.command=2;head(12530.03,rawHead);
+       if(!closeTo(posed(run(1,12530.031,pose(c))),b))return 962;
+       local.command=0;head(12530.04,rawHead);local.command=2;head(12530.05,rawHead);
+       if(!closeTo(posed(run(1,12530.051,pose(c))),c) || !closeTo(posed(run(1,12530.06,pose(a))),c))return 963;
+     }
+     // A dead app drops them too.
+     {
+       clean(12540);keep(65,0,one);head(12540.01,rawHead);run(1,12540.011,pose(a));
+       local.heartbeat=static_cast<LONG>(GetTickCount())-5000;flightTestTime=12540.02;
+       auto q=pose(rawHead);process(0,q);
+       if(freezePinned[1])return 964;
+       keep(65,0,one);head(12540.03,rawHead);
+       if(!closeTo(posed(run(1,12540.031,pose(b))),b) || !closeTo(posed(run(1,12540.04,pose(c))),b))return 965;
+     }
+     // So does a SET (turn pivot 66).
+     {
+       clean(12550);keep(66,0,one);head(12550.01,rawHead);run(1,12550.011,pose(a));
+       const LONG seq=local.turnSequence&~1;
+       local.turnSequence=seq+1;
+       local.turnEpoch=710;local.turnPivot=66;local.turnAxis[0]=0;local.turnAxis[1]=1;local.turnAxis[2]=0;local.turnAngle=.75f;local.turnSeconds=0;
+       local.turnPoint[0]=1.5f;local.turnPoint[1]=.25f;local.turnPoint[2]=-2.5f;
+       local.turnSequence=seq+2;
+       head(12550.02,rawHead);
+       if(!closeTo(posed(run(1,12550.021,pose(b))),seen(b)) || !closeTo(posed(run(1,12550.03,pose(c))),seen(b)))return 966;
+       local.turnSequence=(local.turnSequence&~1)+1;local.turnEpoch=0;local.turnPivot=0;local.turnSequence=local.turnSequence+1;
+       head(12550.04,rawHead);
+     }
+     // A broken pose of a held device: nothing is written and the pin stays.
+     {
+       clean(12560);applied=turned;keep(67,0,one);head(12560.01,rawHead);run(1,12560.011,pose(a));
+       const V pin=freezePin[1];
+       auto broken=pose({std::nan(""),1,1},handSpeed);
+       auto spun=pose(b,handSpeed);spun.qWorldFromDriverRotation={std::nan(""),0,0,0};
+       auto wild=pose({1e17,0,0},handSpeed);
+       auto invalid=pose(b,handSpeed);invalid.poseIsValid=false;
+       double t=12560.02;
+       for(const auto& in:{broken,spun,wild,invalid}){
+         auto q=in;holdFrozenPlace(q,1,t,GetTickCount());
+         if(std::memcmp(&q,&in,sizeof q) || !freezePinned[1] || !closeTo(freezePin[1],pin))return 967;
+         run(1,t,in);t+=.001;
+       }
+       if(!closeTo(freezePin[1],pin) || !closeTo(posed(run(1,12560.03,pose(b))),seen(a)))return 968;
+     }
+     // Streamed headset: the pose-sync resend carries the held place, with no linear motion, while the head walks.
+     {
+       clean(12570);applied=turned;local.requiresDisplayCorrection=1;resetPoseSync();keep(68,0,one);
+       ResendBatch batch;
+       const V pace{1,0,.5};
+       auto headBatch=[&](double t,V position){at(t);auto q=pose(position,pace);process(0,q,false,nullptr,&batch);};
+       headBatch(12570.01,rawHead);headBatch(12570.02,rawHead);
+       const auto first=run(1,12570.027,pose(a,handSpeed,handSpeed));
+       run(1,12570.028,pose(b,handSpeed,handSpeed));
+       headBatch(12570.031,rawHead+walk);
+       if(batch.count!=1 || !closeTo(posed(batch.entries[0].pose),posed(first)) || !closeTo(moving(batch.entries[0].pose),{0,0,0}) || !closeTo(pushing(batch.entries[0].pose),{0,0,0}))return 969;
+       if(!closeTo(posed(run(1,12570.04,pose(c,handSpeed))),posed(first)))return 970;
+       local.requiresDisplayCorrection=0;resetPoseSync();
+     }
+     // A hold (cmd >= 16) by a held device still drags by the real hand movement, and the held device moves with the space.
+     {
+       clean(12580);applied=turned;keep(69,0,one);
+       const V pull{.1,.2,-.15};
+       local.command=holdCommand;head(12580.01,rawHead);hand(12580.011,a);
+       const Transform before=applied;
+       const auto out=hand(12580.02,a+pull);
+       if(heldDevice!=1 || !closeTo(applied.translation,before.translation-rotate(turned.rotation,pull)) || !closeTo(posed(out),seen(a)))return 971;
+       local.command=2;head(12580.03,rawHead);
+     }
+     // A torn block: the device words are not taken.
+     {
+       clean(12590);keep(70,0,one);head(12590.01,rawHead);
+       freezeReadHook=[](){channel->freezeFlags=1<<2;channel->freezeDevicesHigh=1;channel->freezeSequence=channel->freezeSequence+2;freezeReadHook=nullptr;};
+       keep(70,0,(1ull<<3)|(1ull<<40));head(12590.02,rawHead);
+       if(freezeNow.devices!=one)return 972;
+       head(12590.03,rawHead);
+       if(freezeNow.devices!=((1ull<<2)|(1ull<<32)))return 973;
+       local.freezeDevicesHigh=0;
+     }
+     // Turned off while the device sleeps (bit cleared, or epoch 0) and on again: it is held from where it wakes up, not at the old pin.
+     for(int off=0;off<2;++off){
+       const double t=12600+off;
+       clean(t);applied=turned;keep(71,0,one);head(t+.01,rawHead);run(1,t+.011,pose(a));
+       keep(off ? 0 : 71,0,off ? one : 0);head(t+.02,rawHead);head(t+.03,rawHead);
+       keep(off ? 72 : 71,0,one);head(t+.04,rawHead);
+       if(!closeTo(posed(run(1,t+.041,pose(c))),seen(c)) || !closeTo(posed(run(1,t+.05,pose(b))),seen(c)))return 975+off;
+     }
+     // The device's origin is held, not its tracking point: turning a held device moves the point around the lever.
+     {
+       clean(12610);applied=turned;keep(73,0,one);head(12610.01,rawHead);
+       const V offset{0,0,.1};
+       auto levered=[&](V position,Q turn){auto q=pose(position);q.qRotation=turn;q.vecDriverFromHeadTranslation[2]=offset.z;return q;};
+       auto origin=[&](const vr::DriverPose_t& q){return posed(q)+rotate(unit(mul(q.qWorldFromDriverRotation,q.qRotation)),offset);};
+       const Q straight{1,0,0,0},quarter{std::sqrt(.5),0,std::sqrt(.5),0};
+       run(1,12610.011,levered(a,straight));
+       const V moved=a+offset-rotate(quarter,offset);
+       const auto still=run(1,12610.02,levered(a,quarter)),away=run(1,12610.03,levered(b,quarter));
+       if(!closeTo(origin(still),seen(a+offset)) || !closeTo(readVec(still.vecPosition),moved))return 977;
+       if(!closeTo(origin(away),seen(a+offset)) || !closeTo(readVec(away.vecPosition),moved) || !closeTo(moving(away),{0,0,0}))return 978;
+       const V pin=freezePin[1];
+       auto lost=levered(b,straight);lost.vecDriverFromHeadTranslation[0]=std::nan("");
+       auto long_=levered(b,straight);long_.vecDriverFromHeadTranslation[1]=11;
+       auto spun=levered(b,{std::nan(""),0,0,0});
+       for(const auto& in:{lost,long_,spun}){
+         auto q=in;holdFrozenPlace(q,1,12610.04,GetTickCount());
+         if(std::memcmp(&q,&in,sizeof q) || !freezePinned[1] || !closeTo(freezePin[1],pin))return 979;
+       }
+     }
+     // The velocity of a Snap Roll is taken at the held point, not where the real hand is (1 m away).
+     {
+       clean(12620);keep(74,0,one);head(12620.01,rawHead);run(1,12620.011,pose(a));
+       const V point{1.5,.25,-2.5};
+       const LONG seq=local.turnSequence&~1;
+       local.turnSequence=seq+1;
+       local.turnEpoch=711;local.turnPivot=65;local.turnAxis[0]=0;local.turnAxis[1]=1;local.turnAxis[2]=0;local.turnAngle=1.2f;local.turnSeconds=2;
+       local.turnPoint[0]=float(point.x);local.turnPoint[1]=float(point.y);local.turnPoint[2]=float(point.z);
+       local.turnSequence=seq+2;
+       for(int i=1;i<=10;++i)head(12620.02+i*.05,rawHead);
+       const auto out=run(1,12620.57,pose(a+V{1,0,0}));
+       const V spin=scaled(rotate(applied.rotation,{0,1,0}),turnRate);
+       if(turnRate<.1 || !closeTo(posed(out),seen(a),1e-6) || !closeTo(moving(out),cross(spin,posed(out)-seen(point)),1e-6))return 980;
+       local.turnSequence=(local.turnSequence&~1)+1;local.turnEpoch=0;local.turnPivot=0;local.turnSequence=local.turnSequence+1;
+       head(12620.6,rawHead);turnEpochSeen=0;
+     }
+     // Without the height flag a held device is held only across freezeUp: along it, it is where it really is. Velocity and acceleration likewise.
+     heightBit=0;
+     {
+       clean(12700);applied=turned;keep(80,0,one);head(12700.01,rawHead);
+       const V pace{2,.5,-1},push{1,-3,4},high=a+V{0,.3,0};
+       run(1,12700.011,pose(a,handSpeed,handSpeed));
+       const auto out=run(1,12700.02,pose(a+V{.4,.3,.3},pace,push));
+       if(!closeTo(posed(out),seen(high)) || !closeTo(freezePin[1],high))return 981;
+       if(!closeTo(moving(out),rotate(turned.rotation,{0,pace.y,0})) || !closeTo(pushing(out),rotate(turned.rotation,{0,push.y,0})))return 982;
+       // The flag set on the same epoch: it stays at the height it has, not at the first one. Cleared again: the height follows at once.
+       heightBit=1;keep(80,0,one);head(12700.03,rawHead);
+       const auto locked=run(1,12700.031,pose(b,pace,push)),later=run(1,12700.04,pose(a+V{.1,-.6,.1},pace,push));
+       for(const auto& q:{locked,later})if(!closeTo(posed(q),seen(high)) || !closeTo(moving(q),{0,0,0}) || !closeTo(pushing(q),{0,0,0}))return 983;
+       heightBit=0;keep(80,0,one);head(12700.05,rawHead);
+       if(!closeTo(posed(run(1,12700.051,pose(b))),seen({a.x,b.y,a.z})))return 984;
+       // The head walks and crouches: a device that stays where it is does not move.
+       const auto still=run(1,12700.06,pose(a));
+       head(12700.07,rawHead+walk+V{0,-.5,0});
+       if(!closeTo(posed(run(1,12700.071,pose(a+walk))),posed(still)))return 985;
+       // NaN, Inf and absurd motion: nothing of it gets into the pose or the pin.
+       const double bad=std::numeric_limits<double>::quiet_NaN();
+       double t=12700.08;
+       for(const V& wrong:{V{bad,bad,bad},V{0,std::numeric_limits<double>::infinity(),0},V{0,1e9,0}}){
+         const auto q=run(1,t,pose(a+walk,wrong,wrong));t+=.001;
+         if(!closeTo(posed(q),posed(still)) || !closeTo(moving(q),{0,0,0}) || !closeTo(pushing(q),{0,0,0}) || !bandFinite(freezePin[1]))return 986;
+       }
+     }
+     // A tilted freezeUp is the free axis, not world Y; the device's driver frame is turned as well.
+     {
+       const V tilt{.6,.8,0},side{.8,-.6,0},pace{2,.5,-1},origin{.5,.2,-.1};
+       const Q frame{std::cos(.7),std::sin(.7),0,0};
+       auto framed=[&](V position){
+         const V own=rotate(inverse(frame),pace);
+         auto q=pose(rotate(inverse(frame),position-origin),own,own);q.qWorldFromDriverRotation=frame;
+         q.vecWorldFromDriverTranslation[0]=origin.x;q.vecWorldFromDriverTranslation[1]=origin.y;q.vecWorldFromDriverTranslation[2]=origin.z;
+         return q;
+       };
+       clean(12710);applied=turned;keep(81,0,one,tilt);head(12710.01,rawHead);run(1,12710.011,framed(a));
+       const auto out=run(1,12710.02,framed(a+scaled(tilt,.3)+scaled(side,.2)+V{0,0,.4}));
+       const V part=rotate(turned.rotation,scaled(tilt,dot(pace,tilt)));
+       if(!closeTo(posed(out),seen(a+scaled(tilt,.3)),1e-6) || !closeTo(moving(out),part,1e-6) || !closeTo(pushing(out),part,1e-6))return 987;
+     }
+     // The pose-sync resend of a held device follows the same rule.
+     {
+       clean(12720);applied=turned;local.requiresDisplayCorrection=1;resetPoseSync();keep(82,0,one);
+       ResendBatch batch;
+       const V pace{1,0,.5},own{2,.5,-1};
+       auto headBatch=[&](double t,V position){at(t);auto q=pose(position,pace);process(0,q,false,nullptr,&batch);};
+       headBatch(12720.01,rawHead);headBatch(12720.02,rawHead);
+       const auto first=run(1,12720.027,pose(a,own,own));
+       run(1,12720.028,pose(b,own,own));
+       headBatch(12720.031,rawHead+walk);
+       const V raised=posed(first)+V{0,b.y-a.y,0},part{0,own.y,0};
+       if(batch.count!=1 || !closeTo(posed(batch.entries[0].pose),raised) || !closeTo(moving(batch.entries[0].pose),part) || !closeTo(pushing(batch.entries[0].pose),part))return 988;
+       local.requiresDisplayCorrection=0;resetPoseSync();
+     }
+     // The shift already has a part along up (crouched with the height held), then the height is freed on the same epoch: the device is at its real height at once.
+     {
+       const V low=rawHead+V{0,-.5,0},to=a+V{.4,.3,.3};
+       heightBit=1;clean(12730);applied=turned;keep(83,0,one);head(12730.01,rawHead);run(1,12730.011,pose(a));
+       head(12730.02,low);
+       heightBit=0;keep(83,0,one);head(12730.03,low);
+       if(!closeTo(freezeShift,{0,-.5,0}) || !closeTo(posed(run(1,12730.031,pose(to))),seen({a.x,to.y,a.z})))return 989;
+     }
+     // With the height free it is still the origin that counts: its height is the real origin's (raw + lever), its sideways place the held one.
+     {
+       const V offset{0,0,.1},to=a+V{.4,.3,.3};
+       const Q tipped{std::sqrt(.5),-std::sqrt(.5),0,0};
+       auto levered=[&](V position,Q turn){auto q=pose(position);q.qRotation=turn;q.vecDriverFromHeadTranslation[2]=offset.z;return q;};
+       clean(12740);applied=turned;keep(84,0,one);head(12740.01,rawHead);run(1,12740.011,levered(a,{1,0,0,0}));
+       const auto out=run(1,12740.02,levered(to,tipped));
+       const V real=to+rotate(tipped,offset),origin=posed(out)+rotate(unit(mul(out.qWorldFromDriverRotation,out.qRotation)),offset);
+       if(std::abs(real.y-to.y)<.05 || !closeTo(origin,seen({a.x,real.y,a.z+offset.z})))return 990;
+     }
+     local.command=2;
+   }
+   // What Provider::Init does with the mapping: the driver's fields are zero but for the versions.
+   {
+     static Channel fresh;
+     std::memset(&fresh,0x5A,sizeof fresh);
+     channel=&fresh;initChannel();channel=&local;
+     if(fresh.freezeVersion!=3 || fresh.freezeDevicesHigh!=0 || fresh.swingVersion!=1 || fresh.freezeSequence!=0 || fresh.freezeEpoch!=0 || fresh.swingSequence!=0 || fresh.swingEpoch!=0)return 823;
+   }
+   local.command=0;freeze(0,0,up);head(12240,rawHead);head(12240,rawHead);
+   resetFreeze();
+   local.heartbeat=GetTickCount();
+   flightClock=realFlightClock;
+ }
+ // Swing (Channel swing block): a pendulum about a fixed raw point, run at 90 poses a second.
+ {
+   flightClock=flightTestClock;
+   resetBand();resetFreeze();resetSwing();resetPoseSync();
+   {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   local.gravity=0;local.bounce=0;local.ceiling=0;local.wallCount=0;local.brake=0;local.spinResistance=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   local.bandSequence=0;local.turnSequence=0;turnEpochSeen=0;local.flightSequence=0;local.flightStamp=0;local.swingSequence=0;local.freezeSequence=0;
+   const double dt=1.0/90,pi=3.14159265358979323846;
+   const V rawHead{2,1.5,3},pivot{2,4.5,3},axis{1,0,0}; // 3 m of rope; a positive angle moves the head forward (-z)
+   const Transform turned{unit(Q{std::cos(.4),0,std::sin(.4),0}),{1,.2,-2}}; // an offset with a yaw, so a frame mix-up shows
+   const float omega2=3.27f,strength=.28f;
+   struct Block{LONG epoch,flags,pushes,homes;V point,axis;float omega2,drag,brake,friction,zone,push;};
+   const Block plain{0,0,0,0,pivot,axis,omega2,0,0,0,.45f,strength};
+   Block block=plain;
+   LONG epochs=0;
+   double t=13000;
+   auto write=[&]{
+     const LONG seq=local.swingSequence&~1;
+     local.swingSequence=seq+1;
+     local.swingEpoch=block.epoch;local.swingFlags=block.flags;local.swingPushCount=block.pushes;local.swingHomeCount=block.homes;
+     local.swingPoint[0]=float(block.point.x);local.swingPoint[1]=float(block.point.y);local.swingPoint[2]=float(block.point.z);
+     local.swingAxis[0]=float(block.axis.x);local.swingAxis[1]=float(block.axis.y);local.swingAxis[2]=float(block.axis.z);
+     local.swingOmega2=block.omega2;local.swingDrag=block.drag;local.swingBrake=block.brake;local.swingBrakeFriction=block.friction;local.swingBrakeZone=block.zone;local.swingPushRate=block.push;
+     local.swingSequence=seq+2;
+   };
+   auto pose=[](V position){
+     vr::DriverPose_t q{};q.deviceIsConnected=q.poseIsValid=true;q.qRotation=q.qWorldFromDriverRotation={1,0,0,0};
+     q.vecPosition[0]=position.x;q.vecPosition[1]=position.y;q.vecPosition[2]=position.z;
+     return q;
+   };
+   auto run=[&](unsigned device,vr::DriverPose_t q){local.heartbeat=GetTickCount();process(device,q);return q;};
+   auto head=[&]{t+=dt;flightTestTime=t;return run(0,pose(rawHead));};
+   auto steps=[&](double seconds){for(long long i=std::llround(seconds*90);i>0;--i)head();};
+   auto closeTo=[](V a,V b,double tolerance=1e-9){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;};
+   auto same=[&](const Transform& a,const Transform& b){return std::abs(a.rotation.w-b.rotation.w)<1e-9 && std::abs(a.rotation.x-b.rotation.x)<1e-9 && std::abs(a.rotation.y-b.rotation.y)<1e-9 && std::abs(a.rotation.z-b.rotation.z)<1e-9 && closeTo(a.translation,b.translation);};
+   auto seen=[&](V p){return rotate(applied.rotation,p)+applied.translation;};
+   auto posed=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecPosition))+readVec(q.vecWorldFromDriverTranslation);};
+   auto moving=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecVelocity));};
+   auto turning=[](const vr::DriverPose_t& q){return rotate(unit(mul(q.qWorldFromDriverRotation,q.qRotation)),readVec(q.vecAngularVelocity));};
+   auto length=[](V v){return std::sqrt(dot(v,v));};
+   // A clean offset `from` with the swing off (the push and home counts run on, as the app's do).
+   auto clean=[&](const Transform& from){
+     local.command=0;const LONG pushes=block.pushes,homes=block.homes;block=plain;block.pushes=pushes;block.homes=homes;write();head();
+     resetSwing();local.command=2;head();applied=from;
+   };
+   auto start=[&](const Transform& from){clean(from);block.epoch=++epochs;write();head();};
+   // A running swing at this angle and speed (the offset that goes with them).
+   auto put=[&](double angle,double rate){swingAngle=angle;swingRate=rate;applied=compose(swingStart,turnAbout(swingAxis,angle,swingPoint));swingWritten=applied;};
+   auto energy=[&]{return .5*swingRate*swingRate+omega2*(1-std::cos(swingAngle));};
+   // At rest without a push: nothing moves; ack and state are published.
+   start({});steps(3);
+   if(!same(applied,Transform{}) || local.swingAckEpoch!=block.epoch || local.swingState!=1 || local.swingAngle!=0 || local.swingRate!=0)return 830;
+   // One push from exact rest: forward, paid out over .4 s, adds the push rate.
+   start({});block.omega2=.01f;block.push=.25f;++block.pushes;write();steps(.2);
+   if(std::abs(swingRate-.125)>.002)return 831;
+   steps(.3);
+   if(std::abs(swingRate-.25)>.001 || swingAngle<=0 || seen(rawHead).z>=rawHead.z)return 832;
+   // From a small angle at rest, either side: forward. Further out: toward the low point. Moving: the way it moves.
+   for(double from : {.01,-.01}){
+     start({});put(from,0);++block.pushes;write();steps(.2);
+     if(swingRate<.1)return 833;
+   }
+   for(double from : {.5,-.5}){
+     start({});block.omega2=.01f;write();put(from,0);++block.pushes;write();steps(.2);
+     if(swingRate*from>=0 || std::abs(swingRate)<.1)return 834;
+   }
+   start({});block.omega2=.01f;write();put(0,-.5);++block.pushes;write();steps(.5);
+   if(swingRate>-.7)return 835;
+   // A small swing: period 2 pi / sqrt(omega2); the pivot's seen point never moves and the head stays a rope's length from it.
+   {
+     start(turned);block.push=.05f;++block.pushes;write();
+     const V fixedPivot=rotate(turned.rotation,pivot)+turned.translation;
+     double last=swingAngle,first=0,latest=0;int crossings=0;
+     for(int i=0;i<90*20;++i){
+       head();
+       if(!closeTo(seen(pivot),fixedPivot) || std::abs(length(seen(rawHead)-fixedPivot)-3)>1e-9)return 836;
+       if(last<0 && swingAngle>=0){latest=t-dt*swingAngle/(swingAngle-last);if(!crossings++)first=latest;}
+       last=swingAngle;
+     }
+     const double period=2*pi/std::sqrt(static_cast<double>(omega2));
+     if(crossings<4 || std::abs((latest-first)/(crossings-1)-period)>.01*period)return 837;
+   }
+   // No drag: the energy stays. Air drag .1 takes it away as exp(-.1 t).
+   {
+     start({});put(2,0);
+     const double full=energy();
+     for(int i=0;i<900;++i){head();if(std::abs(energy()-full)>.01*full)return 838;}
+     start({});block.drag=.1f;write();put(.05,0);
+     const double small=energy();steps(10);
+     if(std::abs(energy()/small-std::exp(-1.0))>.05)return 839;
+   }
+   // Foot brake: nothing outside the zone, it slows inside.
+   {
+     start({});block.brake=1.5f;block.friction=2.4f;write();put(2,0);
+     const double full=energy();
+     int outside=0;
+     while(outside<900){head();if(swingAngle<=.5)break;++outside;if(std::abs(energy()-full)>.001*full)return 840;}
+     if(outside<20 || outside>=900)return 840;
+     start({});block.brake=1.5f;block.friction=2.4f;write();put(0,1);steps(.1);
+     if(swingRate>.7 || swingRate<.4)return 841;
+     // It never reverses the motion.
+     start({});block.omega2=.01f;block.brake=50;block.friction=200;write();put(0,.3);
+     for(int i=0;i<45;++i){head();if(swingRate<0)return 842;}
+     if(swingRate!=0)return 842;
+     // A slow swing is held still at the low point, and one near it does not start.
+     start({});block.brake=1.5f;block.friction=2.4f;write();put(.02,0);
+     for(int i=0;i<90;++i){head();if(swingRate!=0 || std::abs(swingAngle-.02)>.0005)return 843;}
+     put(0,.2);steps(1);
+     if(swingRate!=0 || std::abs(swingAngle)>.05)return 843;
+     // Stable at the limits.
+     start({});block.brake=50;block.friction=200;write();put(0,20);
+     for(int i=0;i<180;++i){head();if(!std::isfinite(swingAngle) || !(swingRate>=0 && swingRate<=20))return 844;}
+     if(swingRate!=0 || swingAngle<=0 || swingAngle>.45)return 844;
+     start({});block.omega2=.01f;block.push=50;block.pushes+=3;write();
+     for(int i=0;i<90;++i){head();if(std::abs(swingRate)>20)return 845;}
+     if(swingRate<19.9)return 845;
+   }
+   // Enough pushes take it over the top.
+   {
+     start({});block.drag=.03f;write();
+     bool over=false;
+     for(int i=0;i<90*200 && !over;++i){if(i%150==0){++block.pushes;write();}head();over=std::abs(swingAngle)>pi;}
+     if(!over)return 846;
+   }
+   // Home: in one pose, the push under way dropped; the swing stays on.
+   start(turned);put(1,.8);++block.pushes;write();head();
+   ++block.homes;write();head();
+   if(!same(applied,turned) || swingAngle!=0 || swingRate!=0 || local.swingState!=1)return 847;
+   steps(1);
+   if(!same(applied,turned) || swingRate!=0)return 848;
+   // Epoch 0 homes.
+   put(1,.5);block.epoch=0;write();head();
+   if(!bandSame(applied,turned) || local.swingState!=0 || local.swingAckEpoch!=0 || local.swingAngle!=0 || local.swingRate!=0)return 849;
+   // Settle: 2 s without a jump, exactly on the start; also from 10 rad/s, from the top and with pause set.
+   {
+     struct Case{double angle,rate,target;LONG flags;int code;};
+     for(const Case& c : {Case{1,1.5,0,1,850},Case{.2,10,2*pi,1,851},Case{pi,0,2*pi,1,852},Case{1,1,0,3,853}}){
+       start(turned);put(c.angle,c.rate);block.flags=c.flags;write();
+       double last=swingAngle;
+       for(int i=1;i<180;++i){head();if(local.swingState!=2 || std::abs(swingAngle-last)>.2)return c.code;last=swingAngle;}
+       head();
+       if(local.swingState!=3 || !bandSame(applied,turned) || local.swingRate!=0 || std::abs(swingAngle-c.target)>1e-9 || std::abs(swingAngle-last)>.2)return c.code;
+       ++block.pushes;write();steps(1);
+       if(local.swingState!=3 || !bandSame(applied,turned))return c.code;
+     }
+   }
+   // Pause: any device's pose holds it; pushes are dropped; it goes on from speed 0.
+   {
+     start({});put(.5,1);block.flags=2;write();run(1,pose(rawHead));
+     if(swingRate!=0 || swingStateNow!=4)return 854;
+     const Transform held=applied;
+     ++block.pushes;write();steps(1);
+     if(local.swingState!=4 || !bandSame(applied,held) || local.swingRate!=0 || std::abs(local.swingAngle-.5f)>1e-6)return 855;
+     block.flags=0;write();head();
+     if(swingAngle!=.5 || swingRate!=0 || local.swingState!=1)return 856;
+     head();
+     if(!(swingRate<0 && swingRate>-.03))return 856;
+   }
+   // A 1 s pose gap moves at most .1 s.
+   start({});block.omega2=.01f;write();put(0,1);t+=1;head();
+   if(std::abs(swingAngle-.1)>.001)return 857;
+   // Command 0: the swing hangs at rest on the identity and stays on; counts of that time fire nothing.
+   start(turned);put(1,1);local.command=0;++block.pushes;write();head();
+   if(!bandSame(applied,Transform{}) || swingAngle!=0 || swingRate!=0 || local.swingAckEpoch!=block.epoch)return 858;
+   local.command=2;steps(1);
+   if(!same(applied,Transform{}) || local.swingState!=1 || swingRate!=0)return 859;
+   ++block.pushes;write();steps(.4);
+   if(swingRate<.1 || !closeTo(seen(pivot),pivot))return 860;
+   // A dead app: all swing state gone, the block it left does not run again, a new write does.
+   {
+     start({});put(1,1);
+     local.heartbeat=GetTickCount()-5000;{auto q=pose(rawHead);t+=dt;flightTestTime=t;process(0,q);}
+     if(!bandSame(applied,Transform{}) || local.swingState!=0 || local.swingAckEpoch!=0 || local.swingRate!=0 || swingEpochOn)return 861;
+     steps(1);
+     if(!bandSame(applied,Transform{}) || local.swingState!=0 || swingEpochSeen!=0)return 862;
+     write();head();
+     if(local.swingState!=1 || local.swingAckEpoch!=block.epoch)return 863;
+   }
+   // Bad blocks are ignored as a whole, torn ones too; the limits themselves are taken.
+   {
+     start({});
+     const Block good=block;
+     auto refused=[&](Block bad){
+       bad.epoch=good.epoch+100;bad.flags=2;block=bad;write();head();
+       const bool kept=swingNow.epoch==good.epoch && swingNow.flags==0 && local.swingState==1 && local.swingAckEpoch==good.epoch;
+       block=good;return kept;
+     };
+     const float nan=std::nanf("");
+     float Block::* const fields[]={&Block::omega2,&Block::drag,&Block::brake,&Block::friction,&Block::zone,&Block::push};
+     const float wrong[6][3]={{nan,.005f,2000},{nan,-1,51},{nan,-1,51},{nan,-1,201},{nan,.005f,3.2f},{nan,-1,51}};
+     for(int i=0;i<6;++i)for(float x : wrong[i]){Block bad=good;bad.*fields[i]=x;if(!refused(bad))return 864;}
+     for(V point : {V{nan,0,0},V{0,200000,0},V{0,0,INFINITY}}){Block bad=good;bad.point=point;if(!refused(bad))return 865;}
+     for(V wrongAxis : {V{0,0,0},V{.4,0,0},V{1.6,0,0},V{nan,0,0}}){Block bad=good;bad.axis=wrongAxis;if(!refused(bad))return 866;}
+     swingReadHook=[](){channel->swingSequence=channel->swingSequence+2;};
+     block.epoch=good.epoch+100;write();head();
+     swingReadHook=nullptr;
+     if(swingNow.epoch!=good.epoch)return 867;
+     block={++epochs,0,good.pushes,good.homes,{100000,-100000,100000},{0,0,1.5},1000,50,50,200,3.15f,50};write();head();
+     if(local.swingAckEpoch!=block.epoch || !closeTo(swingAxis,{0,0,1}))return 868;
+   }
+   // The counts seen first are the base. A count that jumped or went back is one push, at most 3 wait.
+   {
+     clean({});block.pushes+=5;block.homes+=7;block.epoch=++epochs;write();steps(1);
+     if(swingRate!=0 || swingAngle!=0 || swingBudget!=0)return 869;
+     auto pushed=[&](LONG by,LONG then){
+       start({});block.omega2=.01f;block.push=.25f;block.pushes+=by;write();head();block.pushes+=then;write();steps(1.5);
+       return swingRate;
+     };
+     if(std::abs(pushed(10,0)-.25)>.02 || std::abs(pushed(-2,0)-.25)>.02 || std::abs(pushed(4,0)-.25)>.02)return 870;
+     if(std::abs(pushed(3,0)-.75)>.03 || std::abs(pushed(3,3)-.75)>.03)return 871;
+   }
+   // Ack, state, angle and rate are written inside the poseSequence pair.
+   {
+     static LONG closedSequence,closedAck,closedState;static float closedAngle,closedRate;
+     start({});put(.5,1);
+     poseClosingHook=[](){closedSequence=channel->poseSequence;closedAck=channel->swingAckEpoch;closedState=channel->swingState;closedAngle=channel->swingAngle;closedRate=channel->swingRate;};
+     head();
+     poseClosingHook=nullptr;
+     if(!(closedSequence&1) || closedAck!=block.epoch || closedState!=1 || closedAngle!=float(swingAngle) || closedRate!=float(swingRate) || closedAngle==.5f)return 872;
+   }
+   // Velocities for SteamVR's prediction, as for a turn: headset and hand.
+   {
+     start(turned);put(.3,1.2);
+     const auto a=head(),b=head();
+     const V spin=scaled(rotate(turned.rotation,axis),swingRate),centre=rotate(turned.rotation,pivot)+turned.translation;
+     const auto hand=run(1,pose(rawHead+V{.3,-.4,.1}));
+     const auto c=head();
+     if(!closeTo(moving(b),cross(spin,posed(b)-centre)) || !closeTo(turning(b),spin) || !closeTo(moving(b),scaled(posed(c)-posed(a),.5/dt),.04))return 873;
+     if(!closeTo(moving(hand),cross(spin,posed(hand)-centre)) || !closeTo(turning(hand),spin))return 874;
+     // Also while the offset is the identity (no early return).
+     start({});put(0,1);
+     const auto level=run(1,pose(rawHead));
+     if(!closeTo(moving(level),cross(axis,rawHead-pivot)) || !closeTo(turning(level),axis))return 875;
+     local.requiresDisplayCorrection=1;
+     const auto streamed=run(1,pose(rawHead));
+     local.requiresDisplayCorrection=0;
+     headTime=GetTickCount()-400;
+     const auto stale=run(1,pose(rawHead));
+     head();block.flags=2;write();head();
+     const auto paused=run(1,pose(rawHead));
+     if(length(moving(streamed))!=0 || length(moving(stale))!=0 || length(moving(paused))!=0 || length(turning(paused))!=0)return 876;
+   }
+   // A hold ends the swing for this epoch and keeps `applied`; epoch 0 then homes nothing.
+   {
+     start({});put(.5,0);
+     const Transform before=applied;
+     local.command=16+1+64*3;run(1,pose({0,1,0}));run(1,pose({.2,1,0}));
+     const Transform held=applied;
+     head();local.command=2;steps(.5);
+     if(bandSame(held,before) || !bandSame(applied,held) || local.swingState!=0 || local.swingRate!=0)return 877;
+     block.epoch=0;write();head();
+     if(!bandSame(applied,held))return 878;
+   }
+   // A Reset Offset SET: the new offset is the low point, the swing hangs at rest there (also in mid-settle and with a stop in the same pose gap).
+   {
+     auto turn=[&](LONG epoch,LONG kind){
+       const LONG seq=local.turnSequence&~1;
+       local.turnSequence=seq+1;
+       local.turnEpoch=epoch;local.turnPivot=kind;local.turnAxis[0]=0;local.turnAxis[1]=1;local.turnAxis[2]=0;local.turnAngle=.75f;local.turnSeconds=0;
+       local.turnPoint[0]=1.5f;local.turnPoint[1]=.25f;local.turnPoint[2]=-2.5f;
+       local.turnSequence=seq+2;
+     };
+     const Transform set=turnAbout({0,1,0},.75,{1.5,.25,-2.5});
+     start({});put(.5,.5);
+     turn(900,66);head();
+     if(!same(applied,set) || swingAngle!=0 || swingRate!=0 || local.swingState!=1)return 879;
+     steps(.5);
+     if(!same(applied,set))return 880;
+     ++block.homes;write();head();
+     if(!same(applied,set))return 880;
+     start({});put(1,1);block.flags=1;write();steps(.5);
+     turn(901,66);head();
+     if(!same(applied,set) || local.swingState!=2)return 887;
+     for(int i=0;i<180;++i){head();if(!same(applied,set))return 887;}
+     if(local.swingState!=3)return 887;
+     start({});put(1,0);turn(902,66);block.epoch=0;write();head();
+     if(!same(applied,set))return 888;
+     turn(0,0);head();
+   }
+   // Smooth Reset's hand-over: the swing yields and leaves the offset; a new epoch swings again.
+   {
+     start({});put(.5,1);
+     captureCarry(GetTickCount(),2,1,10,10,0);
+     const Transform left=applied;
+     steps(.5);
+     if(!bandSame(applied,left) || local.swingState!=0)return 881;
+     block.epoch=0;write();head();
+     if(!bandSame(applied,left))return 881;
+     block.epoch=++epochs;write();head();
+     if(local.swingState!=1)return 882;
+     clearCarry();carryEpochNow=0;
+   }
+   // A new epoch over a running one homes it first.
+   start(turned);put(1,0);block.epoch=++epochs;write();head();
+   if(!same(applied,turned) || swingAngle!=0)return 883;
+   // Freeze takes nothing off while a swing epoch is on, not even in the pose that homes it.
+   {
+     auto freeze=[&](LONG epoch){
+       const LONG seq=local.freezeSequence&~1;
+       local.freezeSequence=seq+1;
+       local.freezeEpoch=epoch;local.freezeFlags=0;local.freezeUp[0]=0;local.freezeUp[1]=1;local.freezeUp[2]=0;
+       local.freezeSequence=seq+2;
+     };
+     const V walk{.8,0,.6};
+     start({});freeze(50);head();run(0,pose(rawHead+walk));
+     if(!closeTo(freezeShift,{0,0,0}))return 884;
+     block.epoch=0;write();head();
+     if(!closeTo(freezeShift,{0,0,0}) || !same(applied,Transform{}))return 885;
+     run(0,pose(rawHead+walk));
+     if(!closeTo(freezeShift,walk))return 886;
+     freeze(0);head();
+   }
+   static const LONG holdCommand=16+1+64*3; // device 1, 1x
+   const V reach{.3,-.4,.1};
+   // Off or a new epoch with a hold command in the same pose gap: home first, the hold takes the homed offset.
+   {
+     start(turned);put(1.2,0);block.epoch=0;write();local.command=holdCommand;
+     run(1,pose({0,1,0}));
+     if(!same(applied,turned) || !same(beforeHold,turned) || swingEpochSeen!=0)return 889;
+     head();local.command=2;head();
+     if(!same(applied,turned) || local.swingState!=0)return 889;
+     start(turned);put(1,0);block.epoch=++epochs;write();local.command=holdCommand;
+     run(1,pose({0,1,0}));head();
+     if(!same(applied,turned) || local.swingState!=0 || local.swingAckEpoch!=block.epoch)return 890;
+     local.command=2;head();
+     // Both written between the block's read and the step of one pose: that pose leaves the swing alone, the next one homes it.
+     start(turned);put(1.2,0);
+     swingReadHook=[](){channel->swingSequence=channel->swingSequence+1;channel->swingEpoch=0;channel->swingSequence=channel->swingSequence+1;channel->command=holdCommand;swingReadHook=nullptr;};
+     head();run(1,pose({0,1,0}));head();
+     if(!same(applied,turned) || local.swingState!=0)return 911;
+     local.command=2;head();
+   }
+   // Command 0 that only the second read sees: the offset is cleared with the swing's state, in that pose.
+   {
+     auto zeroMidPose=[&]{swingReadHook=[](){channel->command=0;swingReadHook=nullptr;};head();};
+     start(turned);put(1.2,0);freezeShift={1,0,0};zeroMidPose();
+     if(!bandSame(applied,Transform{}) || !closeTo(freezeShift,{0,0,0}) || swingAngle!=0 || local.swingState!=1)return 891;
+     local.command=2;steps(.5);
+     if(!same(applied,Transform{}))return 891;
+     start(turned);put(1.2,0);block.epoch=0;write();zeroMidPose();
+     if(!bandSame(applied,Transform{}) || local.swingState!=0)return 892;
+     local.command=2;
+     start(turned);put(1.2,0);block.epoch=++epochs;write();zeroMidPose();
+     if(!bandSame(applied,Transform{}) || local.swingState!=1)return 893;
+     local.command=2;head();block.epoch=0;write();head();
+     if(!same(applied,Transform{}))return 893;
+   }
+   // A hand between two headset poses is turned by the angle of its own time; the swing itself is not stepped.
+   {
+     start(turned);put(.3,1.2);head();
+     const double angle=swingAngle,rate=swingRate;const Transform kept=applied;
+     for(double late : {.008,.5}){
+       flightTestTime=t+late;
+       const auto hand=run(1,pose(rawHead+reach));
+       const Transform then=compose(turned,turnAbout(axis,angle+rate*(std::min)(late,.1),pivot));
+       const V spin=scaled(rotate(turned.rotation,axis),rate),centre=rotate(turned.rotation,pivot)+turned.translation;
+       if(!closeTo(posed(hand),rotate(then.rotation,rawHead+reach)+then.translation) || !closeTo(moving(hand),cross(spin,posed(hand)-centre)))return 894;
+       if(swingAngle!=angle || swingRate!=rate || !bandSame(applied,kept))return 894;
+     }
+     // On the streamed latch path the device keeps the headset's offset.
+     local.requiresDisplayCorrection=1;resetPoseSync();head();
+     const Transform latch=applied;
+     flightTestTime=t+.008;
+     const auto hand=run(1,pose(rawHead+reach));
+     local.requiresDisplayCorrection=0;resetPoseSync();
+     if(!closeTo(posed(hand),rotate(latch.rotation,rawHead+reach)+latch.translation))return 895;
+     // Streamed with a head pose too old for the latch (150 ms): still no lead over the headset's offset.
+     local.requiresDisplayCorrection=1;head();
+     headTime=GetTickCount()-150;flightTestTime=t+.008;
+     const auto stale=run(1,pose(rawHead+reach));
+     local.requiresDisplayCorrection=0;resetPoseSync();
+     if(!closeTo(posed(stale),rotate(applied.rotation,rawHead+reach)+applied.translation))return 912;
+   }
+   // Freeze counts again once the swing is off, also when a bad or unfinished block follows epoch 0.
+   {
+     auto freeze=[&](LONG epoch){
+       const LONG seq=local.freezeSequence&~1;
+       local.freezeSequence=seq+1;
+       local.freezeEpoch=epoch;local.freezeFlags=0;local.freezeUp[0]=0;local.freezeUp[1]=1;local.freezeUp[2]=0;
+       local.freezeSequence=seq+2;
+     };
+     const V walk{.8,0,.6};
+     for(int odd=0;odd<2;++odd){
+       start({});freeze(60+odd);head();
+       block.epoch=0;write();head();
+       if(odd)local.swingSequence=local.swingSequence+1;
+       else{block.epoch=++epochs;block.push=99;write();}
+       head();run(0,pose(rawHead+walk));
+       if(!closeTo(freezeShift,walk) || swingEpochOn)return 897;
+       freeze(0);head();
+     }
+   }
+   // A hand-over in the same pose as epoch 0 (or a new epoch): home first.
+   {
+     auto handOver=[&](LONG epoch){
+       const LONG seq=local.flightSequence&~1;
+       local.flightSequence=seq+1;
+       for(int i=0;i<7;++i)local.flight[i]=0;
+       local.flightStamp=GetTickCount();local.flightPivot=0;local.flightFloorOn=0;local.flightEpoch=epoch;
+       local.flightTargetSpeed=local.flightDecay=local.flightTurnDecay=local.flightFall=local.flightGravity=0;
+       local.handoverAcceleration=10;local.handoverTurnAcceleration=10;local.handoverMaxSeconds=0;
+       local.flightSequence=seq+2;
+     };
+     for(int fresh=0;fresh<2;++fresh){
+       start(turned);put(1,0);block.epoch=fresh ? ++epochs : 0;write();handOver(7000+fresh);head();
+       if(!same(applied,turned) || local.carryEpoch!=7000+fresh || local.swingState!=0)return 898;
+     }
+     local.handoverAcceleration=0;local.handoverTurnAcceleration=0;local.flightSequence=0;local.flightStamp=0;
+     flightSeqSeen=0;flightLoaded=false;clearCarry();carryEpochNow=0;
+   }
+   // The heartbeat is sampled once per pose: an app that goes quiet in mid-pose counts as alive for all of it.
+   {
+     start(turned);put(1,0);
+     swingReadHook=[](){channel->heartbeat=static_cast<LONG>(GetTickCount())-5000;swingReadHook=nullptr;};
+     head();
+     if(!same(applied,compose(turned,turnAbout(axis,swingAngle,pivot))) || swingAngle<=.9 || local.swingState!=1)return 899;
+   }
+   // An emptied push budget forgets its direction.
+   {
+     start({});block.omega2=.01f;write();put(.5,0);++block.pushes;write();head();
+     if(swingDirection!=-1)return 900;
+     block.push=0;write();head();
+     if(swingBudget!=0 || swingDirection!=0)return 900;
+     block.push=strength;write();put(0,0);++block.pushes;write();steps(.2);
+     if(swingRate<.1)return 900;
+   }
+   // Only a valid headset pose moves the swing.
+   {
+     start(turned);put(.5,1);
+     const Transform held=applied;
+     flightTestTime=t+=dt;
+     run(1,pose(rawHead));
+     auto lost=pose(rawHead);lost.poseIsValid=false;run(0,lost);
+     lost=pose(rawHead);lost.deviceIsConnected=false;run(0,lost);
+     if(swingAngle!=.5 || swingRate!=1 || !bandSame(applied,held))return 901;
+   }
+   // The pivot and the axis are latched at the epoch.
+   {
+     start({});put(.5,0);block.point={0,9,0};block.axis={0,0,1};write();head();head();
+     if(!closeTo(swingPoint,pivot) || !closeTo(swingAxis,axis) || !closeTo(seen(pivot),pivot))return 902;
+     block.point=pivot;block.axis=axis;
+   }
+   // The reported velocity follows the settle.
+   {
+     start({});put(1,0);block.flags=1;write();steps(.5);
+     const auto a=head();
+     if(local.swingState!=2 || std::abs(swingRate)<.1 || !closeTo(turning(a),scaled(axis,swingRate)) || length(moving(a))<.1)return 903;
+   }
+   // With the space flipped the velocities are in the frame the apps see.
+   {
+     {const float flipped[7]={.5f,0,0,0,1,0,0};for(int i=0;i<7;++i)local.flip[i]=flipped[i];local.flipSequence=(local.flipSequence&~1)+2;}
+     start(turned);put(.3,1.2);
+     const auto b=head();
+     const Transform scene=compose(flipFrame,applied);
+     const V spin=scaled(rotate(scene.rotation,axis),swingRate),centre=rotate(scene.rotation,pivot)+scene.translation;
+     if(closeTo(rotate(scene.rotation,axis),rotate(applied.rotation,axis),.1) || !closeTo(moving(b),cross(spin,posed(b)-centre)) || !closeTo(turning(b),spin))return 904;
+     {const float upright[7]={0,0,0,0,0,0,1};for(int i=0;i<7;++i)local.flip[i]=upright[i];local.flipSequence=(local.flipSequence&~1)+2;}
+   }
+   // Pushes still waiting are dropped when settle starts.
+   {
+     start({});block.omega2=.01f;write();++block.pushes;write();head();
+     if(!(swingBudget>0))return 905;
+     block.flags=1;write();head();
+     if(swingBudget!=0 || swingDirection!=0)return 905;
+     block.flags=0;write();head();
+     const double rate=swingRate;steps(.5);
+     if(std::abs(swingRate-rate)>.01)return 905;
+   }
+   // A block left half written (odd sequence) is not read.
+   {
+     start({});
+     local.swingSequence=local.swingSequence+1;local.swingEpoch=0;local.swingFlags=2;
+     steps(.2);
+     if(swingNow.epoch!=block.epoch || swingNow.flags!=0 || local.swingState!=1)return 906;
+   }
+   // Epoch 0 turns it off whatever the other fields say.
+   {
+     start(turned);put(1,.5);
+     const float nan=std::nanf("");
+     block={0,0,block.pushes,block.homes,{nan,0,0},{0,0,0},nan,-1,51,201,4,nan};write();head();
+     if(!bandSame(applied,turned) || local.swingState!=0)return 907;
+   }
+   // Count differences at the ends of the range: more than 3 (or back) is one push, a wrap-around counts as usual.
+   {
+     auto pushed=[&](LONG base,LONG next){
+       block.pushes=base;start({});block.omega2=.01f;block.push=.25f;block.pushes=next;write();head();steps(1.5);
+       return swingRate;
+     };
+     if(std::abs(pushed(0,LONG_MIN)-.25)>.02 || std::abs(pushed(LONG_MIN,LONG_MAX)-.25)>.02 || std::abs(pushed(LONG_MAX,LONG_MIN+1)-.5)>.02)return 908;
+     block.pushes=0;
+   }
+   // The golden runs of the law (the C# copy is held to these): one push from exact rest, poses every 1/90 s; then the same with the foot brake from 3 s on.
+   {
+     auto golden=[&](bool brake,double* out){
+       start({});block.omega2=3.924f;block.drag=.03f;block.zone=.4510f;block.push=.28f;write();head();
+       ++block.pushes;write();
+       for(int k=1;k<=(brake ? 540 : 900);++k){
+         head();
+         if(k==90 && !brake){out[0]=swingAngle;out[1]=swingRate;}
+         if(k==270 && !brake){out[2]=swingAngle;out[3]=swingRate;}
+         if(k==270 && brake){block.brake=.75f;block.friction=1.2f;write();}
+       }
+       out[brake ? 0 : 4]=swingAngle;out[brake ? 1 : 5]=swingRate;
+     };
+     double a[6]{},b[2]{};
+     golden(false,a);golden(true,b);
+     printf("Swing golden A (angle, rate): 1 s %.6g %.6g, 3 s %.6g %.6g, 10 s %.6g %.6g\n",a[0],a[1],a[2],a[3],a[4],a[5]);
+     printf("Swing golden B (angle, rate): 6 s %.6g %.6g\n",b[0],b[1]);
+     const double wantA[6]={.13614,-.00517577,-.0894464,.193754,.061419,.200691},wantB[2]={-.0682355,0};
+     for(int i=0;i<6;++i)if(std::abs(a[i]-wantA[i])>1e-4)return 909;
+     for(int i=0;i<2;++i)if(std::abs(b[i]-wantB[i])>1e-4)return 910;
+   }
+   local.command=0;block.epoch=0;write();head();head();
+   resetSwing();resetFreeze();
+   local.swingSequence=0;
+   local.heartbeat=GetTickCount();
+   flightClock=realFlightClock;
+ }
+ // Input checks: garbage in the glide fields, the replay rotation, the flip, the turn block and the hold's pivot (any program can write the shared memory), and the safety net under `applied`.
+ {
+   flightClock=flightTestClock;
+   resetBand();resetFreeze();resetSwing();resetPoseSync();
+   const double dt=1.0/90;
+   const float nan=std::numeric_limits<float>::quiet_NaN(),inf=std::numeric_limits<float>::infinity();
+   const float badFloats[]={nan,inf,-inf,1e30f,-1e30f,1e-40f};
+   const LONG badLongs[]={LONG_MIN,LONG_MAX,-1000};
+   const V rawHead{2,1.5,3},rawHand{2.3,1.1,2.6},up{0,1,0};
+   const LONG holdCommand=16+1+64*3; // device 1, 1x
+   const Transform turned{unit(Q{std::cos(.4),0,std::sin(.4),0}),{1,.2,-2}};
+   double t=14000;
+   LONG epochs=100000;
+   auto pose=[](V position,Q rotation=Q{1,0,0,0}){
+     vr::DriverPose_t q{};q.deviceIsConnected=q.poseIsValid=true;q.qRotation=rotation;q.qWorldFromDriverRotation={1,0,0,0};
+     q.vecPosition[0]=position.x;q.vecPosition[1]=position.y;q.vecPosition[2]=position.z;
+     return q;
+   };
+   auto run=[&](unsigned device,vr::DriverPose_t q){local.heartbeat=GetTickCount();flightTestTime=t;process(device,q);return q;};
+   auto headAt=[&](V position){t+=dt;return run(0,pose(position));};
+   auto head=[&]{return headAt(rawHead);};
+   auto closeTo=[](V a,V b,double tolerance=1e-9){return std::abs(a.x-b.x)<tolerance && std::abs(a.y-b.y)<tolerance && std::abs(a.z-b.z)<tolerance;}; // NaN and Inf fail
+   auto same=[&](const Transform& a,const Transform& b){return std::abs(a.rotation.w-b.rotation.w)<1e-9 && std::abs(a.rotation.x-b.rotation.x)<1e-9 && std::abs(a.rotation.y-b.rotation.y)<1e-9 && std::abs(a.rotation.z-b.rotation.z)<1e-9 && closeTo(a.translation,b.translation);};
+   auto seen=[&](V p){return rotate(applied.rotation,p)+applied.translation;};
+   auto posed=[](const vr::DriverPose_t& q){return rotate(q.qWorldFromDriverRotation,readVec(q.vecPosition))+readVec(q.vecWorldFromDriverTranslation);};
+   auto turning=[](const vr::DriverPose_t& q){return rotate(unit(mul(q.qWorldFromDriverRotation,q.qRotation)),readVec(q.vecAngularVelocity));};
+   auto length=[](V v){return std::sqrt(dot(v,v));};
+   // Every number of a pose that went out, of the offset and of what is published with it is finite.
+   auto sound=[&](const vr::DriverPose_t& q){
+     bool ok=offsetFinite(applied);
+     for(double x:{q.qRotation.w,q.qRotation.x,q.qRotation.y,q.qRotation.z,q.qWorldFromDriverRotation.w,q.qWorldFromDriverRotation.x,q.qWorldFromDriverRotation.y,q.qWorldFromDriverRotation.z})ok=ok && std::isfinite(x);
+     for(const double* v:{q.vecPosition,q.vecWorldFromDriverTranslation,q.vecVelocity,q.vecAcceleration,q.vecAngularVelocity})ok=ok && bandFinite(readVec(v));
+     for(float x:local.poseOffset)ok=ok && std::isfinite(x);
+     for(int i=0;i<3;++i)ok=ok && std::isfinite(local.carryLeft[i]) && std::isfinite(local.carryVelocity[i]) && std::isfinite(local.flightOffset[i]) && std::isfinite(local.freezeShift[i]);
+     return ok;
+   };
+   auto turn=[&](LONG epoch,LONG pivot,V axis,float angle,float seconds){
+     const LONG seq=local.turnSequence&~1;
+     local.turnSequence=seq+1;
+     local.turnEpoch=epoch;local.turnPivot=pivot;local.turnAxis[0]=float(axis.x);local.turnAxis[1]=float(axis.y);local.turnAxis[2]=float(axis.z);local.turnAngle=angle;local.turnSeconds=seconds;
+     local.turnSequence=seq+2;
+   };
+   auto flip=[&](const float(&v)[7]){const LONG seq=local.flipSequence&~1;local.flipSequence=seq+1;for(int i=0;i<7;++i)local.flip[i]=v[i];local.flipSequence=seq+2;};
+   const float noFlip[7]={0,0,0,0,0,0,1};
+   // A legal room: floor plane y = 0 with a bounce floor at .5 m, a ceiling at 3 m, walls at x = 0 and x = 5.
+   auto room=[&](LONG gravity){
+     local.floorX=0;local.floorY=1;local.floorZ=0;local.floorOffset=0;local.gravity=gravity;local.bounce=1;local.bounceOffset=.5f;local.ceiling=3;
+     local.wallCount=2;
+     const float walls[2][4]={{1,0,0,0},{-1,0,0,-5}};
+     for(int i=0;i<2;++i)for(int k=0;k<4;++k)local.walls[i][k]=walls[i][k];
+     local.spinResistance=0;local.brake=0;local.smoothing=0;local.accelerationSteps=0;local.pivotDevice=0;local.requiresDisplayCorrection=0;
+   };
+   auto clean=[&]{
+     local.command=0;turn(0,0,up,0,0);flip(noFlip);
+     local.bandSequence=0;local.freezeSequence=0;local.swingSequence=0;local.flightSequence=0;local.flightStamp=0;local.handoverAcceleration=local.handoverTurnAcceleration=local.handoverMaxSeconds=0;
+     resetBand();resetFreeze();resetSwing();
+     head();head();
+     rotationPivot={};previousPivot={};
+     local.command=2;head();
+   };
+   // The glide everything runs in: 4 m/s toward a wall, a slow spin about the head, no resistance.
+   auto glide=[&](LONG gravity){
+     clean();room(gravity);
+     glideVelocity={4,0,0};angularVelocity={0,.3,0};rotationPivot=rawHead;glideTime=t;
+     local.command=-1;
+     for(int i=0;i<10;++i)head();
+   };
+   // The poses are sound and the head never moves more than 20 cm in one (the glide's fastest legal pose is 10 cm).
+   auto calm=[&](int poses){
+     V last=seen(rawHead);
+     for(int i=0;i<poses;++i){
+       const auto out=head();
+       if(!sound(out) || !closeTo(posed(out),last,.2))return false;
+       last=posed(out);
+     }
+     return true;
+   };
+   // The whole glide works: it bounces between floor and ceiling and off both walls, and it spins.
+   auto glides=[&]{
+     for(int i=0;i<120;++i)head(); // back into the room
+     int bounces=0,walls=0;double low=100,high=-100;
+     const Q from=applied.rotation;
+     for(int i=0;i<360;++i){
+       const double fall=gravitySpeed,along=glideVelocity.x;
+       if(!sound(head()))return false;
+       const V at=seen(rawHead);
+       if(gravitySpeed*fall<0)++bounces;
+       if(glideVelocity.x*along<0)++walls;
+       low=(std::min)(low,at.y);high=(std::max)(high,at.y);
+       if(at.x<-.1 || at.x>5.1)return false;
+     }
+     return bounces>=2 && walls>=2 && low>.5-1e-6 && high<3+1e-6 && (low<.51 || high>2.99) && std::abs(from.w*applied.rotation.w+from.y*applied.rotation.y)<.99;
+   };
+   // `field` holds each bad value for 30 poses of the glide; then the legal one again.
+   auto fieldHolds=[&](auto& field,const auto& bad,LONG gravity){
+     for(const auto value:bad){
+       glide(gravity);
+       const auto legal=field;
+       field=value;
+       if(!calm(30))return false;
+       field=legal;
+       if(!glides())return false;
+     }
+     return true;
+   };
+   glide(100);if(!glides())return 914;
+   glide(-100);if(!glides())return 914;
+   // The floor normal in the glide.
+   for(float* field:{&local.floorX,&local.floorY,&local.floorZ})if(!fieldHolds(*field,badFloats,100))return 915;
+   for(LONG bounce:{0,1}){ // the walls and the coast go on without a floor, nothing falls
+     glide(100);local.bounce=bounce;local.floorX=nan;
+     const double height=seen(rawHead).y;int walls=0;
+     for(int i=0;i<300;++i){const double along=glideVelocity.x;head();if(glideVelocity.x*along<0)++walls;}
+     if(walls<2 || gravitySpeed!=0 || std::abs(seen(rawHead).y-height)>1e-9)return 916;
+   }
+   // The floor's height with and without a bounce, the bounce floor, the ceiling (a tiny one would put the head on the floor plane at once), the gravity, the spin resistance and the counts.
+   if(!fieldHolds(local.floorOffset,badFloats,100))return 917;
+   for(float value:badFloats){
+     glide(100);local.bounce=0;local.floorOffset=value;
+     if(!calm(30))return 917;
+   }
+   if(!fieldHolds(local.bounceOffset,badFloats,100) || !fieldHolds(local.bounceOffset,badFloats,-100))return 918;
+   {
+     const float badCeilings[]={nan,inf,-inf,1e30f,-1e30f,1e-40f,.01f,.49f};
+     if(!fieldHolds(local.ceiling,badCeilings,-100))return 919;
+     glide(100);local.ceiling=.01f;
+     for(int i=0;i<90;++i)head();
+     if(std::abs(gravitySpeed)<.1)return 919; // no ceiling, but the floor part stays on
+   }
+   if(!fieldHolds(local.gravity,badLongs,100))return 920;
+   for(LONG value:badLongs){ // clamped to -100..100: one second changes the speed by at most 9.81 m/s
+     glide(100);local.bounce=0;local.ceiling=0;local.gravity=value;gravitySpeed=0;
+     for(int i=0;i<10;++i)head();
+     if(std::abs(gravitySpeed)>9.80665*10*dt+1e-9)return 920;
+   }
+   for(LONG value:badLongs){
+     glide(100);local.spinResistance=value;
+     if(!calm(90) || length(angularVelocity)>.3+1e-9)return 921; // never faster
+     local.spinResistance=0;angularVelocity={0,.3,0}; // LONG_MAX is 100: the spin stopped
+     if(!glides())return 921;
+   }
+   if(!fieldHolds(local.wallCount,badLongs,100))return 922;
+   {volatile LONG& bounce=local.bounce;for(LONG value:badLongs){glide(100);bounce=value;if(!calm(30))return 922;bounce=1;if(!glides())return 922;}}
+   // The walls: a bad one is skipped, the other still turns the glide round.
+   for(int wall=0;wall<2;++wall)for(int k=0;k<4;++k)if(!fieldHolds(local.walls[wall][k],badFloats,100))return 923;
+   for(float value:{nan,inf,1e30f}){
+     glide(100);local.walls[0][0]=value;
+     int hits=0;
+     for(int i=0;i<200;++i){const double along=glideVelocity.x;head();if(glideVelocity.x*along<0)++hits;}
+     if(hits!=1 || std::abs(glideVelocity.x+4)>1e-9)return 924;
+   }
+   // A normal that is not a unit vector is made one (a wall's distance with it); outside .5 .. 1.5 it is refused.
+   {
+     auto path=[&](float floorLength,float wallLength){
+       glide(100);local.floorY=floorLength;for(int i=0;i<2;++i){local.walls[i][0]*=wallLength;local.walls[i][3]*=wallLength;}
+       for(int i=0;i<300;++i)head();
+       return seen(rawHead);
+     };
+     const V want=path(1,1);
+     if(!closeTo(path(1.4f,1),want,1e-4) || !closeTo(path(.6f,1),want,1e-4) || !closeTo(path(1,1.4f),want,1e-4) || !closeTo(path(1,.6f),want,1e-4))return 925;
+     for(float wrong:{.45f,1.55f}){path(wrong,1);if(gravitySpeed!=0)return 925;path(1,wrong);if(glideVelocity.x!=4)return 925;}
+     // A unit vector as float is taken bit for bit.
+     local.floorX=.6f;local.floorY=.8f;local.command=2;head();
+     if(glideNow.normal.x!=double(.6f) || glideNow.normal.y!=double(.8f))return 925;
+   }
+   // A normal of zero length is no garbage: only the floor part is off, the walls and the coast go on.
+   {
+     glide(100);local.floorY=0;local.gravity=0;local.bounce=0;local.ceiling=0;gravitySpeed=0;
+     const V from=seen(rawHead);head();
+     if(!closeTo(seen(rawHead),from+V{4*dt,0,0}))return 926;
+     int walls=0;
+     for(int i=0;i<300;++i){const double along=glideVelocity.x;if(!sound(head()))return 926;if(glideVelocity.x*along<0)++walls;}
+     if(walls<2 || std::abs(std::abs(glideVelocity.x)-4)>1e-9 || std::abs(seen(rawHead).y-from.y)>1e-9)return 926;
+   }
+   // The highest ceiling the app can write keeps the gravity and the floor, and is no ceiling at 3 m.
+   {
+     auto path=[&](float ceiling){glide(100);local.ceiling=ceiling;gravitySpeed=8;double high=0;for(int i=0;i<300;++i){head();high=(std::max)(high,seen(rawHead).y);}return V{seen(rawHead).x,seen(rawHead).y,high};};
+     const V none=path(0),highest=path(21474836.f);
+     if(!closeTo(highest,none) || highest.z<4 || !glideNow.floorOk || glideNow.ceiling!=21474836.0)return 927;
+   }
+   // The hold that grabs a running glide: normal and brake.
+   {
+     auto grab=[&](auto& field,auto value){
+       glide(100);
+       const auto legal=field;
+       field=value;local.command=holdCommand;
+       V last=seen(rawHead);
+       for(int i=0;i<60;++i){
+         const auto out=head();const auto hand=run(1,pose(rawHand));
+         if(!sound(out) || !sound(hand) || !closeTo(posed(out),last,.2))return false;
+         last=posed(out);
+       }
+       field=legal;
+       return calm(5);
+     };
+     for(float* field:{&local.floorX,&local.floorY,&local.floorZ})for(float value:badFloats)if(!grab(*field,value))return 928;
+     for(LONG value:badLongs)if(!grab(local.brake,value))return 929;
+     glide(100);local.brake=50;local.command=holdCommand; // and a legal brake slows it
+     head();run(1,pose(rawHand));const double first=previousGlide.x;
+     for(int i=0;i<10;++i){head();run(1,pose(rawHand));}
+     if(!(first>3 && previousGlide.x>.1 && previousGlide.x<first*.7))return 929;
+   }
+   // The hand-over in the pose that has the garbage.
+   auto handOver=[&]{
+     const LONG seq=local.flightSequence&~1;
+     local.flightSequence=seq+1;
+     for(int i=0;i<7;++i)local.flight[i]=0;
+     local.flight[4]=1;local.flightPivot=0;local.flightStamp=static_cast<LONG>(GetTickCount());local.flightFloorOn=0;local.flightEpoch=++epochs;
+     local.flightTargetSpeed=local.flightDecay=local.flightTurnDecay=local.flightFall=local.flightGravity=0;
+     local.handoverAcceleration=10;local.handoverTurnAcceleration=10;local.handoverMaxSeconds=0;
+     local.flightSequence=seq+2;
+   };
+   {
+     auto taken=[&](auto& field,auto value){
+       for(LONG bounce:{0,1}){
+         glide(100);local.bounce=bounce;
+         const auto legal=field;
+         field=value;handOver();
+         if(!calm(150) || local.carryEpoch!=epochs || carryActive)return false;
+         field=legal;
+       }
+       glide(100);handOver(); // repaired: braked to rest, never through the floor
+       for(int i=0;i<150;++i)if(!sound(head()) || seen(rawHead).y<.5-1e-6)return false;
+       return local.carryEpoch==epochs && !carryActive;
+     };
+     for(float* field:{&local.floorX,&local.floorY,&local.floorZ,&local.floorOffset,&local.bounceOffset})for(float value:badFloats)if(!taken(*field,value))return 930;
+     for(LONG value:badLongs)if(!taken(local.gravity,value))return 930;
+   }
+   // The replay rotation: a bad one leaves the offset alone (the head is turned: with a level one an Inf fell back to the identity by luck), the next good one counts.
+   {
+     clean();
+     const Q tilted=unit(Q{std::cos(.35),std::sin(.35)*.6,std::sin(.35)*.8,0}),target{.6f,.8f,0,0};
+     local.command=4;
+     auto replay=[&](const float(&v)[4]){
+       const LONG seq=local.replaySequence&~1;
+       local.replaySequence=seq+1;for(int i=0;i<4;++i)local.replayRotation[i]=v[i];local.replaySequence=seq+2;
+       t+=dt;return run(0,pose(rawHead,tilted));
+     };
+     auto works=[&]{const float good[4]={.8f,0,0,.6f};const auto out=replay(good);return sound(out) && std::abs(out.qRotation.w*target.w+out.qRotation.x*target.x)>1-1e-9 && closeTo(posed(out),rawHead,1e-6);};
+     if(!works())return 931;
+     auto refused=[&](const float(&v)[4]){const Transform before=applied;return sound(replay(v)) && bandSame(applied,before) && sound(run(0,pose(rawHead,tilted))) && bandSame(applied,before) && works();};
+     for(int i=0;i<4;++i)for(float value:{nan,inf,-inf,1e30f,-1e30f}){float v[4]={.8f,0,0,.6f};v[i]=value;if(!refused(v))return 931;}
+     for(float value:{0.f,1e-40f,.2f,.8f,nan,inf}){const float v[4]={value,value,value,value};if(!refused(v))return 931;}
+   }
+   // The flip's translation: the last good flip stays.
+   {
+     clean();
+     const float good[7]={4,2.5f,0,0,0,1,0},edge[7]={-1e8f,1e8f,0,0,0,1,0};
+     flip(good);
+     const V want=posed(head());
+     if(!closeTo(want,{2,1,3}))return 932;
+     for(int i=0;i<3;++i)for(float value:{nan,inf,-inf,1e30f,-1e30f,1.1e8f}){
+       float v[7];for(int k=0;k<7;++k)v[k]=good[k];
+       v[i]=value;flip(v);
+       const auto out=head();
+       if(!sound(out) || !closeTo(posed(out),want))return 932;
+     }
+     for(int i=3;i<7;++i)for(float value:badFloats){float v[7];for(int k=0;k<7;++k)v[k]=good[k];v[i]=value;flip(v);if(!sound(head()))return 932;}
+     flip(edge);if(!closeTo(posed(head()),{-1e8-2,1e8-1.5,3},1e-3))return 932; // the limit itself is legal
+     flip(noFlip);if(!closeTo(posed(head()),rawHead))return 932;
+   }
+   // The turn block's angle and seconds: a bad block does nothing, the most the app can write runs.
+   {
+     auto refused=[&](float angle,float seconds){
+       clean();turn(++epochs,0,up,angle,seconds);
+       for(int i=0;i<5;++i)if(!sound(head()))return false;
+       if(!bandSame(applied,Transform{}) || local.turnAckEpoch!=0)return false;
+       turn(epochs,0,up,.5f,0);head(); // repaired: the epoch runs
+       return std::abs(turnApplied-.5)<1e-6 && local.turnAckEpoch==epochs;
+     };
+     for(float bad:{nan,inf,-inf,1e30f,-1e30f,701.f,-701.f})if(!refused(bad,1))return 933;
+     for(float bad:{nan,inf,1e30f,701.f})if(!refused(.4f,bad))return 933;
+     for(float seconds:{600.f,1e-40f,-1e30f}){
+       clean();turn(++epochs,0,up,628.3f,seconds);
+       if(!calm(20) || local.turnAckEpoch!=epochs || (seconds==600 ? !(turnApplied>0 && turnApplied<.1) : std::abs(turnApplied-628.3)>1e-3))return 933;
+     }
+     clean();turn(++epochs,0,up,1e-40f,1);if(!calm(20) || local.turnAckEpoch!=epochs)return 933;
+     // A bad block over a running roll: it waits and then finishes.
+     clean();turn(++epochs,0,up,1.2f,1);for(int i=0;i<30;++i)head();
+     const LONG epoch=epochs;
+     for(float bad:{nan,1e30f,-1e30f}){const double before=turnApplied;turn(epoch,0,up,bad,1);if(!calm(5) || turnApplied!=before)return 934;}
+     turn(epoch,0,up,1.2f,1);for(int i=0;i<90;++i)head();
+     if(std::abs(turnApplied-1.2)>1e-6 || std::abs(applied.rotation.y-std::sin(.6))>1e-6)return 934;
+   }
+   // The turn rate SteamVR gets is at most 1000 rad/s, the turn itself is not touched; a slower one is reported as it is.
+   {
+     auto fastest=[&](float angle,float seconds,bool& exact){
+       clean();turn(++epochs,0,up,angle,seconds);
+       double most=0;exact=true;
+       for(int i=0;i<40;++i){
+         t+=.001;const auto out=run(0,pose(rawHead));
+         if(std::abs(turnApplied-turnPos(turnClock))>1e-6)exact=false;
+         most=(std::max)(most,length(turning(out)));
+         if(turnClock<turnEnd && std::abs(length(turning(out))-(std::min)(1000.0,std::abs(turnSpeedAt(turnClock))))>1e-6)exact=false;
+       }
+       if(std::abs(turnApplied-double(angle))>1e-6)exact=false;
+       return most;
+     };
+     bool exact{};
+     for(float angle:{628.3f,-628.3f})if(std::abs(fastest(angle,.03f,exact)-1000)>1e-6 || !exact)return 935;
+     const double calmTurn=fastest(4,.03f,exact);
+     if(!exact || calmTurn<190 || calmTurn>201)return 935;
+   }
+   // The hold's pivot device: a number that is no device means the hand, as 0 does.
+   {
+     auto drag=[&](LONG device){
+       clean();room(0);local.pivotDevice=device;local.command=holdCommand;
+       run(1,pose(rawHand));t+=dt;
+       const auto out=run(1,pose(rawHand+V{.1,.05,0},unit(Q{std::cos(.2),std::sin(.2),0,0})));
+       return sound(out) ? applied : Transform{};
+     };
+     const Transform want=drag(0);
+     if(bandSame(want,Transform{}))return 936;
+     for(LONG value:badLongs)if(!bandSame(drag(value),want))return 936;
+     for(LONG value:{65L,0L-1})if(!bandSame(drag(value),want))return 936;
+     if(bandSame(drag(1),want))return 936; // the headset is still another pivot
+   }
+   // The safety net. A roll about a tracker (device 3) whose pose is garbage makes `applied` not finite.
+   const V bad{std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity(),0},rawTracker{1,.2,2};
+   auto tracker=[&](V position){return run(3,pose(position));};
+   // A garbage headset pose: the last good offset, in the same pose; all motion is over.
+   {
+     for(double value:{std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity(),-std::numeric_limits<double>::infinity()}){
+       clean();applied=turned;turn(++epochs,0,up,1,1);
+       for(int i=0;i<10;++i)head();
+       const Transform before=applied;
+       const double angle=turnApplied;
+       glideVelocity={1,2,3};angularVelocity={1,0,0};previousGlide={1,0,0};previousSpin={0,1,0};gravitySpeed=1;
+       headAt({value,1.5,3});
+       if(!bandSame(applied,before) || turnApplied!=angle || local.poseOffset[0]!=float(before.translation.x) || local.poseOffset[4]!=float(before.rotation.y))return 937;
+       if(length(glideVelocity)!=0 || length(angularVelocity)!=0 || length(previousGlide)!=0 || length(previousSpin)!=0 || gravitySpeed!=0 || turnRate!=0 || carryActive)return 937;
+       if(!calm(120) || std::abs(turnApplied-1)>1e-6 || !closeTo(seen(rawHead),rotate(turned.rotation,rawHead)+turned.translation))return 937; // the roll still ends where it should
+     }
+     // An offset that was garbage before the pose: the identity.
+     clean();applied.translation.x=std::numeric_limits<double>::quiet_NaN();freezeShift={1,0,0};
+     if(!sound(head()) || !bandSame(applied,Transform{}) || length(freezeShift)!=0)return 938;
+     clean();applied.rotation.w=std::numeric_limits<double>::infinity();
+     if(!sound(head()) || !bandSame(applied,Transform{}))return 938;
+   }
+   // With Freeze on: the walk of the garbage pose is still taken off, freezeShift and `applied` agree, and all ends as without the garbage.
+   {
+     const V walk{.3,.1,-.2};
+     auto rolled=[&](bool garbage,Transform& end){
+       clean();applied=turned;
+       local.freezeSequence=1;local.freezeEpoch=++epochs;local.freezeFlags=1;local.freezeUp[0]=0;local.freezeUp[1]=1;local.freezeUp[2]=0;local.freezeSequence=2;
+       tracker(rawTracker);head();headAt(rawHead+walk);
+       turn(++epochs,4,up,1,.5f);
+       for(int i=0;i<10;++i){tracker(rawTracker);headAt(rawHead+walk);}
+       const Transform before=applied;
+       if(garbage){tracker(bad);if(!bandSame(applied,before))return false;}
+       const auto out=headAt(rawHead+walk+walk);
+       if(garbage && (!sound(out) || !closeTo(applied.translation,before.translation-rotate(before.rotation,walk)) || !closeTo(posed(out),rotate(before.rotation,rawHead+walk)+before.translation)))return false;
+       if(!closeTo(freezeShift,walk+walk) || !closeTo(freezeRaw,rawHead+walk+walk))return false;
+       for(int i=0;i<90;++i){tracker(rawTracker);if(!sound(headAt(rawHead+walk+walk)))return false;}
+       end=applied;
+       return closeTo(freezeShift,walk+walk) && std::abs(turnApplied-1)<1e-6;
+     };
+     Transform clear,dirty;
+     if(!rolled(false,clear) || !rolled(true,dirty) || !same(clear,dirty))return 939;
+   }
+   // With a swing: it goes on pose by pose as if nothing had happened, and its stop ends level at the start.
+   {
+     auto swing=[&](LONG epoch){
+       const LONG seq=local.swingSequence&~1;
+       local.swingSequence=seq+1;
+       local.swingEpoch=epoch;local.swingFlags=0;local.swingPushCount=0;local.swingHomeCount=0;
+       local.swingPoint[0]=2;local.swingPoint[1]=4.5f;local.swingPoint[2]=3;local.swingAxis[0]=1;local.swingAxis[1]=local.swingAxis[2]=0;
+       local.swingOmega2=3.27f;local.swingDrag=local.swingBrake=local.swingBrakeFriction=0;local.swingBrakeZone=.45f;local.swingPushRate=.28f;
+       local.swingSequence=seq+2;
+     };
+     Transform path[2][60];
+     for(int garbage=0;garbage<2;++garbage){
+       clean();applied=turned;swing(++epochs);head();
+       swingAngle=.6;swingRate=.5;applied=compose(swingStart,turnAbout(swingAxis,.6,swingPoint));swingWritten=applied;
+       for(int i=0;i<60;++i){
+         if(garbage && i==20){tracker(bad);turn(++epochs,4,up,1,1);} // the roll never gets a good pivot
+         if(garbage && i==40)turn(0,0,up,0,0);
+         if(!sound(head()))return 940;
+         path[garbage][i]=applied;
+       }
+       swing(0);
+       if(!sound(head()) || !same(applied,turned))return 940;
+     }
+     for(int i=0;i<60;++i)if(!same(path[0][i],path[1][i]))return 940;
+     if(same(path[0][0],path[0][59]))return 940;
+     // Garbage in the swing's own base: the offset stays and the swing hangs there.
+     clean();applied=turned;swing(++epochs);head();swingRate=1;head();
+     const Transform before=applied;
+     swingStart.translation.x=std::numeric_limits<double>::quiet_NaN();
+     if(!sound(head()) || !bandSame(applied,before) || swingRate!=0)return 941;
+     for(int i=0;i<30;++i)if(!sound(head()) || !same(applied,before))return 941;
+     // An offset that was garbage before the pose: at rest at the identity, as after a Reset.
+     clean();applied=turned;swing(++epochs);head();swingRate=1;head();
+     applied.translation.y=std::numeric_limits<double>::infinity();
+     for(int i=0;i<5;++i)if(!sound(head()) || !same(applied,Transform{}))return 941;
+     swing(0);head();
+   }
+   // With a band: it pulls on from the last good offset without a jump and ends at its anchor. A garbage headset position does not get into the anchor, also with the turn kept or free.
+   {
+     auto band=[&](LONG epoch,LONG flags){
+       const LONG seq=local.bandSequence&~1;
+       local.bandSequence=seq+1;
+       local.bandEpoch=epoch;local.bandFlags=flags;local.bandOmega=5;local.bandDamping=local.bandTurnDamping=8;local.bandGravity=0;local.bandFloorLimit=0;local.bandFloorAxis[0]=local.bandFloorAxis[2]=0;local.bandFloorAxis[1]=1;
+       local.bandSequence=seq+2;
+     };
+     for(int way=0;way<2;++way)for(LONG flags:{0L,bandKeepTurnFlag,bandFreeTurnFlag}){
+       clean();band(++epochs,flags);head();
+       applied.rotation=turned.rotation;applied.translation={.4,.1,-.3};
+       head();head();
+       Q last=applied.rotation;
+       if(way){tracker(bad);turn(++epochs,4,up,1,1);head();turn(0,0,up,0,0);}
+       else headAt(bad);
+       for(int i=0;i<540;++i){
+         if(!offsetFinite(applied) || !offsetFinite(bandAnchor) || std::abs(last.w*applied.rotation.w+last.y*applied.rotation.y)<std::cos(.05))return 942;
+         last=applied.rotation;head();
+       }
+       if(bandStateNow!=3 || !closeTo(seen(rawHead),rawHead,.001))return 942;
+     }
+     band(0,0);head();
+   }
+   // A hold: one garbage hand pose moves nothing and the drag goes on from there; a cancel in a garbage pose still goes back.
+   {
+     clean();room(0);local.command=holdCommand;
+     run(1,pose(rawHand));t+=dt;run(1,pose(rawHand+V{.1,0,0}));
+     const Transform before=applied;
+     t+=dt;run(1,pose(bad));
+     if(!bandSame(applied,before))return 943;
+     t+=dt;run(1,pose(rawHand+V{.1,0,0}));
+     if(!bandSame(applied,before))return 943;
+     t+=dt;const auto out=run(1,pose(rawHand+V{.2,0,0}));
+     if(!sound(out) || !closeTo(applied.translation,before.translation-V{.1,0,0}))return 943;
+     clean();room(0);applied=turned;local.command=holdCommand;head();
+     run(1,pose(rawHand));t+=dt;run(1,pose(rawHand+V{.1,0,0}));
+     tracker(bad);turn(++epochs,4,up,1,0);local.command=3;head(); // 0 s: the roll acts (and breaks) in this very pose
+     if(!bandSame(applied,turned))return 943;
+     // A Reset stays a Reset.
+     applied.translation.x=std::numeric_limits<double>::quiet_NaN();local.command=0;
+     if(!sound(head()) || !bandSame(applied,Transform{}))return 943;
+   }
+   // Flight about a tracker with a garbage pose: flightOffset stays with the offset, and what SteamVR is told is finite (also with no turn, where the offset itself is fine).
+   {
+     auto fly=[&](float spin){
+       const LONG seq=local.flightSequence&~1;
+       local.flightSequence=seq+1;
+       local.flight[0]=1;local.flight[1]=local.flight[2]=local.flight[3]=local.flight[5]=0;local.flight[4]=1;local.flight[6]=spin;
+       local.flightPivot=4;local.flightStamp=static_cast<LONG>(GetTickCount());local.flightFloorOn=0;local.flightEpoch=++epochs;
+       local.flightTargetSpeed=local.flightDecay=local.flightTurnDecay=local.flightFall=local.flightGravity=0;local.handoverAcceleration=0;
+       local.flightSequence=seq+2;
+     };
+     for(float spin:{0.f,.5f}){
+       clean();tracker(rawTracker);fly(spin);head();head();
+       const Transform before=applied;const V total=flightTotal;
+       tracker(bad);
+       for(int i=0;i<3;++i)if(!sound(head()))return 944;
+       if(spin!=0 && (!bandSame(applied,before) || !closeTo(flightTotal,total)))return 944;
+       tracker(rawTracker);
+       const V from=flightTotal;head();
+       if(!closeTo(flightTotal,from+V{dt,0,0}) || bandSame(applied,before))return 944;
+     }
+   }
+   // A garbage pose during a hold does not forget where the hold started: a cancel goes back there, at once or after more of the drag.
+   for(double value:{bad.x,bad.y,1e308})for(int after=0;after<3;++after){
+     clean();room(0);applied.translation={5,0,0};
+     const Transform from=applied;
+     local.command=holdCommand;head();
+     run(1,pose(rawHand));
+     for(int i=1;i<=10;++i){head();run(1,pose(rawHand+V{.1*i,0,0}));}
+     if(!closeTo(applied.translation,{4,0,0}))return 945;
+     head();run(1,pose({value,1.1,2.6}));
+     if(!closeTo(applied.translation,{4,0,0}))return 945;
+     for(int i=1;i<=after;++i){head();run(1,pose(rawHand+V{1+.1*i,0,0}));}
+     if(!closeTo(applied.translation,{after==2 ? 3.9 : 4,0,0}))return 945; // the first good pose only takes the grip
+     local.command=3;
+     if(!sound(head()) || !bandSame(applied,from))return 945;
+     // The next hold has its own start.
+     applied.translation={7,0,0};local.command=holdCommand;head();
+     run(1,pose(rawHand));t+=dt;run(1,pose(rawHand+V{.1,0,0}));
+     local.command=3;head();
+     if(!closeTo(applied.translation,{7,0,0}))return 945;
+   }
+   // Finite numbers no float holds (1e308) from another driver: during a hold that ends in a glide, in a hold that only turns, as a roll's pivot. Every later pose, the offset and what is published stay finite.
+   {
+     for(double value:{1e308,-1e308,1e39,3e37})for(LONG hold:{holdCommand,holdCommand+32768L})for(int late=0;late<3;++late){
+       clean();room(100);local.wallCount=0;local.ceiling=0;applied.translation={1,0,0};
+       local.command=hold;head();
+       run(1,pose(rawHand));
+       for(int i=1;i<=5;++i){head();run(1,pose(rawHand+V{.02*i,0,0},unit(Q{1,0,.02*i,0})));}
+       const V last=seen(rawHead);
+       const auto hand=run(1,pose({value,1.1,2.6},unit(Q{1,0,.12,0})));t+=.001;
+       if(value!=3e37 && (!offsetFinite(applied) || !closeTo(seen(rawHead),last,.2) || !std::isfinite(hand.qRotation.w)))return 946;
+       for(int i=0;i<late;++i){if(!sound(head()) || !sound(run(1,pose(rawHand+V{.1+.02*i,0,0}))))return 946;}
+       local.command=-1;
+       for(int i=0;i<200;++i){
+         const auto out=head();
+         if(!sound(out) || !motionFinite() || !sound(run(1,pose(rawHand))))return 946;
+         if(value!=3e37 && !closeTo(posed(out),last,12))return 946;
+       }
+     }
+     // The motion alone is garbage and the offset is not (a hand-over in a garbage headset pose): only the motion goes, at once, nothing bad is published.
+     for(double value:{bad.x,bad.y,1e308}){
+       glide(100);local.bounce=0;local.gravity=0;gravitySpeed=0;handOver();
+       const V total=applied.translation;const Q rotation=applied.rotation;
+       const auto out=headAt({value,1.5,3});
+       (void)out;
+       if(!offsetFinite(applied) || !motionFinite() || carryActive)return 946;
+       for(int i=0;i<3;++i)if(!std::isfinite(local.carryLeft[i]) || !std::isfinite(local.carryVelocity[i]) || !std::isfinite(local.poseOffset[i]))return 946;
+       if(std::abs(applied.rotation.w-rotation.w)>.01 || (std::isfinite(value) ? false : !closeTo(applied.translation,total,.1)))return 946;
+       if(!calm(60))return 946;
+     }
+     // A finite offset is not touched when only the motion is bad, and the hold keeps its grip.
+     for(double value:{bad.x,bad.y,1e308}){
+       clean();room(0);applied=turned;local.command=holdCommand;head();
+       run(1,pose(rawHand));t+=dt;run(1,pose(rawHand+V{.1,0,0}));
+       const Transform before=applied;
+       V* motions[]={&glideVelocity,&angularVelocity,&previousGlide,&previousSpin,&bandVelocity,&bandERate};
+       for(V* motion:motions){
+         motion->y=value;t+=dt;run(3,pose(rawTracker));
+         if(!bandSame(applied,before) || !motionFinite() || length(*motion)!=0 || heldDevice!=1 || holdAgain)return 946;
+       }
+       gravitySpeed=value;t+=dt;run(3,pose(rawTracker));
+       if(!bandSame(applied,before) || gravitySpeed!=0)return 946;
+       t+=dt;run(1,pose(rawHand+V{.2,0,0}));
+       if(!closeTo(applied.translation,before.translation-rotate(before.rotation,{.1,0,0})))return 946;
+     }
+   }
+   // The new grip after a garbage hand position does not take the hold's own spin for a grabbed glide's: with the hand still the space stays, in the hold and after the release.
+   for(LONG hold:{holdCommand+32768L,holdCommand})for(LONG device:{1,0})for(double value:{bad.x,bad.y,1e308}){
+     clean();room(0);local.wallCount=0;local.pivotDevice=device;local.command=hold;head();
+     Q hand{1,0,0,0};
+     for(int i=0;i<20;++i){hand=unit(Q{std::cos(.01*i),0,std::sin(.01*i),0});run(1,pose(rawHand,hand));head();} // 1.8 rad/s
+     if(length(angularVelocity)<.5)return 947;
+     run(1,pose({value,1.1,2.6},hand));
+     const Transform still=applied;
+     auto stays=[&]{return sound(head()) && std::abs(still.rotation.w*applied.rotation.w+still.rotation.y*applied.rotation.y)>std::cos(.0005) && closeTo(seen(rawHead),rotate(still.rotation,rawHead)+still.translation,.005);}; // within .001 rad
+     for(int i=0;i<180;++i){run(1,pose(rawHand,hand));if(!stays())return 947;}
+     local.command=-1;
+     for(int i=0;i<180;++i)if(!stays())return 947;
+   }
+   clean();room(0);local.bounce=0;local.ceiling=0;local.wallCount=0;
+   local.command=0;head();
+   local.turnSequence=0;local.flightSequence=0;local.flightStamp=0;local.heartbeat=GetTickCount();
+   turnEpochSeen=0;resetBand();resetFreeze();resetSwing();
+   flightClock=realFlightClock;
+ }
+ puts("Input checks passed: every glide field, the replay rotation, the flip, the turn block and the hold's pivot with NaN, Inf, huge, tiny and LONG_MIN / LONG_MAX (finite poses, no jump, working again after the repair), zero normal, highest ceiling, reported turn rate; safety net with Freeze, a swing, a band, a hold (a cancel still goes back to its start), flight, and for the motion alone (NaN, Inf, 1e308).");
+ puts("Swing passed: rest, push (direction, .4 s, counts), period, energy and air drag, foot brake (zone, never reverses, holds still, limits), over the top, pivot fixed, home, epoch 0, settle, pause, pose gap, command 0, dead app, bad and torn blocks, published with the offset, velocities, hold, SET, hand-over, new epoch, no Freeze shift.");
+ puts("Freeze passed: a walk leaves the seen head in place (height passes, or is pinned with bit 0, along freezeUp), hands stay with the head, velocity and acceleration taken off (also resent and with display correction), epoch 0 keeps the place, command 0 / dead app clear, stale, torn and bad blocks and NaN poses ignored, holds drag only relative to the body, cancel and spin glide keep their place, pinned height over the glide floor, SET, no shift with a band or swing on, published with the offset, held devices (position held, rotation their own).");
  puts("Rubber Band passed: anchor at the epoch, return to the anchor (position and rotation, tilted anchor), overshoot = Springiness %, same path at 90 / 30 Hz and with other devices' poses, release carries on, bit 0 (hold rotates), spin past 180 degrees, gravity sag at rest, floor (never below, no bounce, rest on the floor, swing along it, below-floor start), command 0 / 3 / negative, new epoch / epoch 0 / dead app, bad and torn blocks ignored, ack inside the pose pair, block bytes untouched, no NaN, band off = old behaviour; floor arms where the head is (after a Reset, release crossing the limit), release keeps the hand's velocity (cross term) and a seen-frame turn, critical and over-damped steps = closed form, a dead app's block is forgotten; a changed floor limit / flag arms the floor again where the head is, an identical re-send does not; an air rest never ends below the floor; flags bit 2 (the turn stays): the release keeps the rotation and no spin, the head returns to the anchor point, set / cleared while returning, a Reset is the identity, without 3D mode the flag changes nothing; Smooth Reset's hand-over with the band on: the band's velocity and spin join the carry without a step and report nothing, the band yields (same epoch stays off, a new epoch anchors there, epoch 0 / a dead app clear it), at rest a zero carry, keep-turn = no spin, spin limit, band off = the old capture; the band's armed floor guards the carry (never below the limit), the spin on a tilted anchor with a drag about two axes, a hand-over in the pose that ends a hold and in the pose of a new epoch; band version 3: the turn damping (rotation only, bad values and the .01 omega limit), the free turn (constant spin at C = 0, exp(-C t) and w / C, mode changes, hand-over), the floor never bounces, a drag cannot go through the floor (every pose, 3D rotation, tilted axis, cancel), the 5 mm arming tolerance, the pause (state 4, same pose, a new epoch, a release, free -> return during the pause).");
  puts("Snap Roll turn block passed: right-multiply about the pivot, easing on the driver's clock, nothing consumed late, no pivot fallback, bad blocks ignored, glide / flight / carry untouched, ack with the offset, fixed raw point pivot (65).");
  puts("Hand-over passed: the glide, flight and an older carry are summed at the seen head and braked by the driver on its own clock, floor guard, published with the offset, cleared by epoch 0 / command 0 / a hold, nothing without the fields.");

@@ -60,7 +60,7 @@ internal sealed partial class MainWindow
                 Close();
                 return;
             }
-            runtimeSeen |= running;
+            runtimeSeen = SteamVrSession.Seen(runtimeSeen, running, SteamVrSession.MonitorRunning);
         }
         AdvanceScrolls();
         DropStaleHexTyping();
@@ -105,6 +105,8 @@ internal sealed partial class MainWindow
         UpdateSnapRoll();
         UpdateAustralian();
         UpdateRubberBand();
+        UpdateFreeze();
+        UpdateSwing();
         UpdateSpiderman();
         UpdateStickInvert();
         Visual("walls, floor and ceiling", UpdateBoundaryOverlays);
@@ -457,6 +459,13 @@ internal sealed partial class MainWindow
             return;
         }
         WallBoostIdle();
+        // Swing: Action does nothing, Reset brakes or homes and Boost pushes. With the driver lost Reset is the normal Reset again.
+        if (swingMode && SwingDriverOk)
+        {
+            status = ready; // no drag path runs here: the dashboard's text must not stay
+            SwingInput(resetButton, BoostHeldForTest?.Invoke() ?? this.vr?.BoostHeld() ?? false, WristSelectHeldForTest?.Invoke() ?? this.vr?.ReadWristButtons().Select.Held ?? false, now);
+            return;
+        }
         if (resetButton.Held)
         {
             if (resetButton.JustPressed && (action.Held || gesture.InProgress))
@@ -494,6 +503,7 @@ internal sealed partial class MainWindow
         if (ActionIgnoredNow)
         {
             UpdateDrag(0, false);
+            if (freezeMode && action.Held) status = "Freeze is on. Space Drag is off."; // the headset may be off: a bumped button must not move the space
             return;
         }
         if (!teleportEnabled && mode != TeleportMode.Custom && !BackgroundDragEnabled)

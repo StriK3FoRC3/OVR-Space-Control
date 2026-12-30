@@ -29,6 +29,9 @@ internal sealed partial class DashboardPanel
     /// <summary>Self-tests: while not null, every drawn text and the size it was drawn at is added here.</summary>
     internal static List<(string Value, int Size)>? TextLog;
 
+    /// <summary>Self-tests: while not null, every drawn text's box and measured size are added here.</summary>
+    internal static List<(string Value, Rectangle Bounds, SizeF Measured)>? TextPlaceLog;
+
     /// <summary>Self-tests: while not null, every text drawn in the regular (not semibold) weight is added here.</summary>
     internal static List<string>? RegularTextLog;
 
@@ -79,6 +82,7 @@ internal sealed partial class DashboardPanel
                     if (!fits && minSize >= size) RecordOverflow($"\"{value}\" at {size}px in {bounds.Width}x{bounds.Height}");
                     g.DrawString(value, font, brush, bounds, format);
                     TextLog?.Add((value, fontSize));
+                    TextPlaceLog?.Add((value, bounds, measured));
                     if (!bold) RegularTextLog?.Add(value);
                     return fontSize;
                 }

@@ -27,7 +27,7 @@ internal static partial class Program
                 view.Write(748, p.X); view.Write(752, p.Y); view.Write(756, p.Z);
                 view.Write(708, sequence + 2);
             }
-            Check(driver.SupportsTurn && driver.SupportsTurnPoint && view.Capacity == 840, "The rig's driver is the current one (840 bytes, turn version 2) and supports the turn point");
+            Check(driver.SupportsTurn && driver.SupportsTurnPoint && view.Capacity == 984, "The rig's driver is the current one (984 bytes, turn version 2) and supports the turn point");
             rig.SetOffset(startRotation, new Vector3(.3f, -.2f, .1f));
             rig.HeadTracked = false; // no fresh headset pose: a roll about the headset waits, a roll about a point does not
             rig.DriverRuns(40); // the last headset pose is over 300 ms old now

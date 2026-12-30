@@ -67,13 +67,13 @@ internal static partial class Program
         Check(notAGimmick && onAlone && pressDoesNothing && australianKeeps && australianOff && australianOn && spiderman && spidermanStill && !window.IsGimmickOn,
             "Idle Bobbing is not an exclusive gimmick: it is on or off with every mode and with Australian or Spiderman mode (Keep active off), never greyed, and turns no gimmick on or off");
 
-        // The Idle Bobbing page (fifth in the list): its button, then both steppers (never grey, also while off), clamping and the triple-press reset.
+        // The Idle Bobbing page (seventh in the list): its button, then both steppers (never grey, also while off), clamping and the triple-press reset.
         using var page = new MainWindow(connectOnShow: false);
         page.SelectMode(TeleportMode.Flight);
         page.Act(DashboardAction.Gimmicks);
         page.Act(DashboardAction.GimmickItem + Gimmicks.BobbingPage);
         var off = page.PanelStateNow;
-        bool pageOpen = off is { GimmicksOpen: true, Gimmick: 4, IdleHoverBobbing: false, HoverBobbingIntensity: 10, BobbingTimeTenths: 60, Mode: TeleportMode.Flight };
+        bool pageOpen = off is { GimmicksOpen: true, Gimmick: 6, IdleHoverBobbing: false, HoverBobbingIntensity: 10, BobbingTimeTenths: 60, Mode: TeleportMode.Flight };
         bool buttonHits = ClickCentreGives(off, DashboardAction.IdleHoverBobbing);
         bool notGreyedOff = HasTarget(off, DashboardAction.HoverIntensityDown) && HasTarget(off, DashboardAction.HoverIntensityUp) && HasTarget(off, DashboardAction.BobbingTimeDown) && HasTarget(off, DashboardAction.BobbingTimeUp) &&
             page.RepeatAllowedNow(DashboardAction.HoverIntensityUp) && page.RepeatAllowedNow(DashboardAction.BobbingTimeUp);

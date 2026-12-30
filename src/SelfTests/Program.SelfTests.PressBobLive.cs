@@ -303,7 +303,7 @@ internal static partial class Program
             var state = ui.PanelStateNow;
             var card = PressBobFind(state, new Rectangle(0, 126, DashboardPanel.Width, 580), a => a >= DashboardAction.WristPaletteItem && a < DashboardAction.WristPaletteItem + DashboardPanel.WristMaxItems, 8);
             var placed = PressBobFind(state, new Rectangle(0, 126, DashboardPanel.Width, 580), a => a >= DashboardAction.WristGridCell && a < DashboardAction.WristGridCell + WristLayout.MaxItems, 8);
-            var bar = PressBobFind(state, DashboardPanel.WristScrollTrack, a => a == DashboardAction.WristScroll, 2);
+            var bar = PressBobFind(state, DashboardPanel.WristEditorGeometryFor(state).ScrollTrack, a => a == DashboardAction.WristScroll, 2);
             Check(card is not null && placed is not null, "The wrist layout editor has a list card and a placed button to press");
             if (card is { } c) PressBobNone(ui, c, "a wrist editor list card");
             if (placed is { } p) PressBobNone(ui, p, "a placed wrist button");

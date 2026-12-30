@@ -99,13 +99,14 @@ internal sealed partial class MainWindow
     internal void StartCustomPlaybackForTest(SavedPattern saved) => customPlayback = new CustomPlayback(saved);
     internal void StartTransitionForTest(CalibrationSnapshot anchor) => normalTransition = (anchor, System.Numerics.Vector3.Zero, AppClock.Ms, 1000);
     /// <summary>Self-test hook: pretends the SteamVR driver is (not) connected, which Australian mode needs before it turns on.</summary>
-    internal void AssumeDriverReady(bool driverReady) => driverReadyForTests = driverReady;
+    internal void AssumeDriverReady(bool? driverReady) => driverReadyForTests = driverReady;
     /// <summary>Self-test hook: whether holding this stepper would keep repeating on the page and mode the window is in now.</summary>
     internal bool RepeatAllowedNow(DashboardAction action) => RepeatAllowed(action);
     /// <summary>Self-test hook: the VR dashboard pointer at a panel position, optionally pressing (true) or releasing (false) there.</summary>
     internal void PointerAt(Point panelPoint, bool? down)
     {
         vrPointer = panelPoint;
+        MoveScrollers(true, panelPoint.Y);
         if (wristDrag is not null) MoveWristDrag(true);
         if (down is bool pressed) PointerPress(panelPoint, pressed, inVr: true);
     }
@@ -296,18 +297,26 @@ internal sealed partial class MainWindow
                 StepSmoothReset(now);
                 UpdateSnapRoll();
                 UpdateRubberBand(); // as TickCore runs it (after UpdateAustralian, which a rig's tick leaves out)
+                UpdateFreeze();
+                UpdateSwing();
                 if (dashboard) // TickCore's dashboard branch: no UpdateInput, the dashboard takes the tick over and Action is cancelled
                 {
                     if (levelActive && !levelFold) DashboardTakesOverUpright(); // a running Upright turn: dropped, or kept for Rubber Band's own turn
                     DashboardLandsSmoothReset();
                     ReleaseRubberBandForDashboard();
                     CancelAction();
+                    status = DashboardStatus();
                     return;
                 }
                 UpdateInput(now, .011f, turnActive, action, reset, stick, turnActive);
             }
             finally { dashboardVisibleSource = visibleBefore; }
         });
+    /// <summary>Self-test seam: the Boost button without SteamVR (Swing reads it every tick).</summary>
+    internal Func<bool>? BoostHeldForTest;
+    /// <summary>Self-test seam: the wrist menu's select button without SteamVR (Swing reads it beside Boost).</summary>
+    internal Func<bool>? WristSelectHeldForTest;
+    internal float DriverDragHeightForTest => DriverDragHeight;
     internal string SystemInfoForTest() => BuildSystemInfo();
     internal (int Epoch, float FloorLimit, bool NeedsArm) RubberBandArmForTest => (rubberBandEpoch, rubberBandFloorLimit, rubberBandNeedsArm);
     /// <summary>The next tick arms the band again with a new epoch, where the offset is (a tilt put into the driver model after the start becomes the anchor).</summary>

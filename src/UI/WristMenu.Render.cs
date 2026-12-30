@@ -276,7 +276,7 @@ internal static partial class WristMenu
     private static void DrawButton(Graphics g, WristLayout layout, int slot, Rectangle bounds, bool modeSelected, bool covered, WristToggleState toggles, WristPanelCache? cache = null)
     {
         var entry = layout.Entries[slot];
-        bool unavailable = entry.Toggle is WristToggle unavailableToggle && toggles.IsUnavailable(unavailableToggle);
+        bool unavailable = toggles.IsUnavailable(entry);
         bool selected = IsLit(entry, modeSelected, toggles);
         string label = toggles.LabelFor(entry);
         var face = FaceOf(bounds);

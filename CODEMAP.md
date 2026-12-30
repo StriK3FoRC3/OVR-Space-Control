@@ -44,6 +44,9 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `MainWindow.ResetOffset.cs` - Reset Offset heights, slots and floor raise: LoadResetOffset, FloorRaiseNow, CycleResetOffset, SetResetOffsetCm
 - `MainWindow.SmoothReset.cs` - Smooth Reset flight back to start, hand-over and guards: BeginSmoothReset, StepSmoothReset, FinishSmoothReset, SmoothResetRefusal
 - `MainWindow.RubberBand.cs` - Rubber Band glue: UpdateRubberBand, ArmRubberBand, StopRubberBand, RubberBandInput, StepRubberBand, SuspendRubberBand
+- `MainWindow.Freeze.cs` - Freeze glue: UpdateFreeze, StartFreeze, StopFreeze, RearmFreeze, FreezeNow, FreezeCannotStart
+- `MainWindow.Swing.cs` - Swing glue: UpdateSwing, ArmSwing, SwingInput, BeginSwingSettle, StopSwing, SwingRopeShown, StepSwingSetting
+- `MainWindow.SwingKick.cs` - Kick to push glue: UpdateSwingKick, LookForKickFeet, ResetSwingKick, KickPosesForTest
 - `MainWindow.DirectWalk.cs` - Direct Walk gimmick on and off, stick walk and turn on the normal floor: Direct Walk, stick walk
 - `MainWindow.SnapRoll.cs` - Snap Roll direction, offset point and roll: SnapRollBegin, SnapRollPress, UpdateSnapRoll, CancelSnapRoll, SnapRollRefusal
 - `MainWindow.DriverLevel.cs` - Driver tilt levelling at gimmick start and Wrist Upright turn: BeginDriverLevel, BeginUprightTurn, UprightRefusal, UprightTarget
@@ -72,6 +75,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `DashboardPanel.LitAnimation.cs` - lit tile registry and redraw: CopyLitBounds, LitLayer, AnimateLit, LitRowAction, LitDrawnTime
 - `DashboardPanel.WristSettings.cs` - Wrist menu settings page: WristSettingsRows, DrawWristSettings
 - `DashboardPanel.WristEditor.cs` - Wrist layout editor page: WristEditorRows, DrawWristLayoutEditor, drop targets, scroll maths
+- `WristPictureGlide.cs` - 300 ms glide of the layout editor's menu picture to its new place: At (law), Start, Advance, Stop, Shown
 - `DashboardPanel.CustomEditor.cs` - point table page: CustomControls, scroll maths, DrawCustomEditor
 - `DashboardPanel.CustomPage.cs` - Custom Patterns record and question pages: CustomRows, DrawCustomPage
 - `DashboardPanel.Sidebar.cs` - sidebar card and saved patterns list: TeleportTab, SavedControls, SidebarItem, DrawTeleportSidebar
@@ -80,6 +84,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `DashboardPanel.ColorPicker.cs` - Accent colour page: ColorPickerRows, HexChip, ColorChannel, HitColorPicker, DrawColorPickerPage
 - `DashboardPanel.Teleport.cs` - Teleport, Circle and Sweep pages: TeleportRows, DrawTeleportPage
 - `DashboardPanel.RubberBand.cs` - Rubber Band page: RubberBandCells, HitRubberBandPage, DrawRubberBandPage
+- `DashboardPanel.FreezeSwing.cs` - Freeze and Swing pages: FreezeCells, SwingCells, DrawFreezePage, DrawSwingPage
 - `DashboardPanel.Gimmicks.cs` - Gimmicks tab and Snap Roll page: GimmickLayoutFor, DrawSidebar, SnapRollDirectionText, DrawResetOffsetPage
 - `DashboardPanel.Info.cs` - Info page: topic sidebar, content card, DrawInfoPage, InfoTab
 - `DashboardPanel.InfoScroll.cs` - Info page scrolling: InfoScrollMax, scroll bar track and thumb
@@ -104,6 +109,8 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `ResetPose.cs` - Reset Offset pose (X, Height, Z, Yaw, Pitch, Roll): FromSlot, Level, Tilt, DriverTurn
 - `CenterMarkerScale.cs` - centre marker distance scale: CenterMarkerScale.For
 - `RubberBand.cs` - Rubber Band physics law: RubberBand, Zeta, Omega, Drag, Damping, Turn, Transition
+- `Swing.cs` - Swing numbers and driver law copy: Swing, Pivot, Axis, Rope, RopeQuad, SwingMotion, SwingForces
+- `SwingKick.cs` - Kick to push rules: PushWay, Forward, ChooseFeet, KickDetector, KickDevice
 - `BobServo.cs` - idle bob velocity feed-forward and feedback: BobServo
 - `Spiderman.cs` - Spiderman wall flipper and facing wall: SpidermanFlipper, Compose, UserFrame, Walk
 - `SnapRoll.cs` - Snap Roll queue and steps: SnapRoller, SnapRollDirection, Roll, Step, Axis, MaxQueued
@@ -116,6 +123,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `PatternClock.cs` - clock of moving lit patterns and speeds: PatternClock, PatternSpeed, Snap, Next
 - `WristAccentGate.cs` - wrist accent refresh gate and failed-menu retry: WristAccentGate, WristRetry
 - `DashboardSetup.cs` - SteamVR dashboard setup retry timing: DashboardSetup, WaitMs, Reset
+- `SteamVrSession.cs` - What counts as a running SteamVR (vrserver and vrmonitor): SteamVrSession, IsSession, Seen, MonitorRunning
 
 ## src/OpenVR (native interop)
 - `OpenVr.cs` - OpenVR core: constructor, init, RegisterInput, CreateAimOverlay, CreateOrderedOverlay, Dispose, P/Invoke
@@ -127,9 +135,11 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `OpenVr.AimPreview.cs` - aim guide and direction lines: Preview, ShowCustomGuide, ShowDirectionLine, SetAimPose
 - `OpenVr.Wrist.cs` - wrist menu overlay and shared textures: ShowWristOutlines, HideWristMenu, TrySubmitWristTexture, WristAccentVersion
 - `OpenVr.WristInfoBar.cs` - info bar overlay: ShowWristInfoBar, HideWristInfoBar
+- `OpenVr.Swing.cs` - Swing 3D rope overlays: ShowSwingRope, FrameSeconds, DisposeSwingRope
 - `OpenVr.Dashboard.cs` - dashboard overlay, name keyboard and pointer: CreateDashboard, ShowNameKeyboard, TryReadDashboardPointer, QuitRequested
 - `OpenVrTypes.cs` - small OpenVR types: DigitalAction, TrackedPose
 - `RotationDriver.cs` - driver install and channel blocks: RotationDriver, SetTurn, SetBand, StopBand, ReadBand, SetStickBlock, SupportsBand
+- `RotationDriver.Motion2.cs` - Freeze and Swing driver blocks: SetFreeze, ReadFreeze, SetSwing, ReadSwing, SupportsFreeze, SupportsSwing
 
 ## src/SelfTests (built into the app: `--self-test`, `--preview-ui`)
 - `Program.SelfTests.cs` - Self-test entry: Test, Check, Topics (the topic table), SelfTestContext, RunTopic
@@ -143,6 +153,8 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.SelfTests.PlaySpace.cs` - Play space jumps, reset, sweep, turns: TestPlaySpace, SettingsChecks, UiChecks
 - `Program.SelfTests.SmoothReset.cs` - Smooth Reset motion law: TestSmoothReset, ShowReturnStep, smoothness ladder
 - `Program.SelfTests.WristLayout.cs` - Wrist geometry and layout editor: TestWristGeometry, TestWristLayoutEditor
+- `Program.SelfTests.WristEditorSpace.cs` - Wrist layout editor cards, picture, list columns, note and help fit: TestWristEditorSpace
+- `Program.SelfTests.WristPictureGlide.cs` - Editor picture glide: TestWristPictureGlide, law over all grid sizes, live window, drawing
 - `Program.SelfTests.Settings.cs` - Settings file checks: pattern library, settings migration, debug logging
 - `Program.SelfTests.SettingsMigration.cs` - Old settings.json converted to new key and mode names, also at the start
 - `Program.SelfTests.OwnerDefaults.cs` - Built-in defaults everywhere: OVR_SELFTEST_DUMP_DEFAULTS, empty settings
@@ -162,6 +174,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.SelfTests.AnimationSavings.cs` - RgbaToBgra swap, pooled pattern drawing, dashboard state read once per tick
 - `Program.SelfTests.WristAccentGate.cs` - Wrist accent gate and retry timing checks
 - `Program.SelfTests.DashboardSetup.cs` - Dashboard setup retry: DashboardSetup rule, reset, disconnect, failed create
+- `Program.SelfTests.SteamVrSession.cs` - SteamVR session rule: TestSteamVrSession, IsSession, Seen
 - `Program.SelfTests.WristTenByTen.cs` - Largest wrist grid: limits, hits, editor picture, overlay index ranges
 - `Program.SelfTests.Australian.cs` - Australian mode, stick invert, flipped space
 - `Program.SelfTests.Spiderman.cs` - Spiderman gimmick: facing wall, turn math, landing, wall switches, hand-over
@@ -179,6 +192,17 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.SelfTests.SmoothResetTeleport.cs` - Smooth Reset in teleport modes: TestSmoothResetTeleport, IsUsable
 - `Program.SelfTests.SmoothResetClocks.cs` - Smooth Reset flight time and turn range: SmoothResetClockChecks, SpinBrake, TurnEnd
 - `Program.SelfTests.RubberBandModel.cs` - Rig model of the driver band block: StepBandCurrent, ReadBandBlock, PublishBand
+- `Program.SelfTests.SwingLaw.cs` - swing law golden runs and physics: TestSwingLaw
+- `Program.SelfTests.SwingModel.cs` - SmoothResetRig model of the driver's swing block
+- `Program.SelfTests.SwingOff.cs` - Swing off paths, settle, wrist rules, model checks (part of TestSwing)
+- `Program.SelfTests.Swing.cs` - Swing glue, buttons, rope, texts: TestSwing, SwingRig
+- `Program.SelfTests.SwingKick.cs` - Kick to push: TestSwingKick, KickRig, detector, foot choice
+- `Program.SelfTests.SwingDirection.cs` - Swing Direction from: axis per mode, first push, flip while on (part of TestSwing)
+- `Program.SelfTests.SwingPage.cs` - Swing interop, page, settings, on / off: TestSwingPage
+- `Program.SelfTests.FreezeModel.cs` - SmoothResetRig model of the driver's freeze step
+- `Program.SelfTests.Freeze.cs` - Freeze: TestFreeze, interop, arm, off, page, Info, debug line
+- `Program.SelfTests.FreezeWrist.cs` - Freeze greys the wrist's other modes: FreezeWristChecks (part of TestFreeze)
+- `Program.SelfTests.FreezeDevices.cs` - Freeze trackers, dashboard pause, no Space Drag (part of TestFreeze): device words, tracker mask, page
 - `Program.SelfTests.RubberBandPage.cs` - Rubber Band settings page: RubberBandStrength, steppers, strength migration, hits
 - `Program.SelfTests.RubberBandPause.cs` - Band model pause, free turn and floor rules: BandModelV3Checks, SetBand
 - `Program.SelfTests.RubberBandDashboard.cs` - Rubber Band and dashboard: BandDashboardChecks, BandOpenTicks, BandLowestPose
@@ -221,6 +245,7 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.SelfTests.BobSoftStart.cs` - Idle Bobbing soft start: BobEasedTime, stop/start cycles, restart gap
 - `Program.SelfTests.Recenter.cs` - SteamVR recenter under held preview: TestRecenter, PlaySpace.SyncStart
 - `Program.SelfTests.Recenter2.cs` - Recenter rules: TestRecenterRules, TestRecenterAsked, RecenterStandIn
+- `Program.SelfTests.RecenterSeated.cs` - Seated-only reset under a held preview, Smooth Reset back after it: RecenterSeatedChecks, RecenterSeatedFlightChecks
 - `Program.SelfTests.DebugClear.cs` - Debug page Clear play space button and action, PlaySpace height trace lines: TestDebugClear
 - `Program.SelfTests.DesktopMoveGate.cs` - Desktop move gate and colour slider drag: DesktopMoveGate, flush by tick
 - `Program.SelfTests.FrameSync.cs` - AppClock, FrameSync decisions, post gate, TimerResolution
@@ -236,9 +261,10 @@ C# WinForms app (.NET 10) + native SteamVR driver (C++). All app code is in `src
 - `Program.Previews.WristInfoBar.cs` - preview-ui wrist settings and info bar pictures above the wrist panel
 - `Program.Previews.PatternAnimation.cs` - preview-ui film strip pattern-animation-strip.png, lit row, wrist button
 - `Program.Previews.PressBob.cs` - preview-ui press-bob strip: switch row, round stepper, segment chip, mode tab
+- `Program.Previews.WristGlide.cs` - preview-ui film strips of the layout editor picture's glide: PreviewWristGlide
 - `Program.Previews.Teleport.cs` - preview-ui pictures of Teleport, Circle, Sweep pages and sidebar patterns
 
 ## Outside src
-- `NativeDriver/` - C++ SteamVR driver: `Driver.cpp` (hold, glide, flight, turn block, carry, band block, shared channel), `PoseTests.cpp` (its tests). A change needs a SteamVR restart
+- `NativeDriver/` - C++ SteamVR driver: `Driver.cpp` (hold, glide, flight, turn block, carry, band / freeze / swing blocks, channel), `PoseTests.cpp`; needs a SteamVR restart
 - `SteamVR/` - driver manifest, bindings, icon (copied to output)
 - `OVRSpaceControl.csproj` - project file, also builds and tests the driver

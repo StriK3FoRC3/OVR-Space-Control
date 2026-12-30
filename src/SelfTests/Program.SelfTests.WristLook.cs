@@ -363,7 +363,7 @@ internal static partial class Program
             normal.GetPixel(modeCell.X + faceInset + faceRadius, modeCell.Y + faceInset + 1) != cornerPixel,
             "A placed button in the layout editor has the menu's rounded shape (the corner of its face shows the panel, the middle of its top edge the button)");
 
-        var card = DashboardPanel.WristCard(0, 0);
+        var card = DashboardPanel.WristEditorGeometryFor(4, 2).Card(0, 0);
         string firstKey = DashboardPanel.WristPalette(editor)[0].Key;
         using var dragged = Shot(editor with { WristDrag = new WristDragState(firstKey, -1, new Point(300, 560), true) });
         Check(Differ(normal, dragged, card), "A list card that is dragged away looks dimmed in the layout editor");

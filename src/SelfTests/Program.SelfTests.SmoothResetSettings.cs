@@ -5,7 +5,7 @@ internal static partial class Program
     {
         int page = Gimmicks.SmoothResetPage;
         // Registry: the page after Idle Bobbing, not a gimmick, and the saved defaults.
-        Check(page == 5 && page == Gimmicks.BobbingPage + 1 && Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.Pages[page].Name == "Smooth Reset" &&
+        Check(page == 7 && page == Gimmicks.BobbingPage + 1 && Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.Pages[page].Name == "Smooth Reset" &&
             Gimmicks.For(WristToggle.SmoothReset) is null && !Gimmicks.All.Any(gimmick => gimmick.Toggle == WristToggle.SmoothReset) && Gimmicks.Pages[page].WristLabel == "Smooth reset",
             "Smooth Reset is the Gimmicks page after Idle Bobbing and not an exclusive gimmick");
         var fresh = new AppSettings();
@@ -76,10 +76,10 @@ internal static partial class Program
         bool off = !window.PanelStateNow.SmoothResetOnController && window.ReadyTextsForTest().Status == "The Reset button now resets at once.";
         bool startsOff = window.PanelStateNow.SmoothResetMaxSeconds == 0;
         window.Act(DashboardAction.SmoothResetSpeedUp); window.Act(DashboardAction.SmoothResetAccelerationUp); window.Act(DashboardAction.SmoothResetSmoothnessDown); window.Act(DashboardAction.SmoothResetMaxTimeUp);
-        bool up = window.PanelStateNow is { SmoothResetSpeed: 11, SmoothResetAcceleration: 3, SmoothResetSmoothness: 90, SmoothResetMaxSeconds: 0 } && window.SettingsNow.SmoothResetSpeed == 11 && window.SettingsNow.SmoothResetMaxSeconds == 0;
+        bool up = window.PanelStateNow is { SmoothResetSpeed: 11, SmoothResetAcceleration: 3, SmoothResetSmoothness: 90, SmoothResetMaxSeconds: 3 } && window.SettingsNow.SmoothResetSpeed == 11 && window.SettingsNow.SmoothResetMaxSeconds == 3;
         window.Act(DashboardAction.SmoothResetMaxTimeDown); window.Act(DashboardAction.SmoothResetMaxTimeDown);
-        bool offDown = window.PanelStateNow.SmoothResetMaxSeconds == 299 && window.SettingsNow.SmoothResetMaxSeconds == 299;
-        // Down through the whole range: every press changes by exactly 1 (Max flight time: 299 -> 3 is 296 presses).
+        bool offDown = window.PanelStateNow.SmoothResetMaxSeconds == 0 && window.SettingsNow.SmoothResetMaxSeconds == 0;
+        // Down through the whole range: every press changes by exactly 1 (Max flight time is already Off and stays).
         bool singleDown = true;
         for (int i = 0; i < 1000; i++)
         {
@@ -87,9 +87,9 @@ internal static partial class Program
             window.Act(DashboardAction.SmoothResetSpeedDown); window.Act(DashboardAction.SmoothResetAccelerationDown); window.Act(DashboardAction.SmoothResetSmoothnessDown); window.Act(DashboardAction.SmoothResetMaxTimeDown);
             var after = window.PanelStateNow;
             singleDown &= after.SmoothResetSpeed == Math.Max(1, before.SmoothResetSpeed - 1) && after.SmoothResetAcceleration == Math.Max(1, before.SmoothResetAcceleration - 1) &&
-                after.SmoothResetMaxSeconds == Math.Max(3, before.SmoothResetMaxSeconds - 1);
+                after.SmoothResetMaxSeconds == 0;
         }
-        bool bottoms = window.PanelStateNow is { SmoothResetSpeed: 1, SmoothResetAcceleration: 1, SmoothResetSmoothness: 0, SmoothResetMaxSeconds: 3 };
+        bool bottoms = window.PanelStateNow is { SmoothResetSpeed: 1, SmoothResetAcceleration: 1, SmoothResetSmoothness: 0, SmoothResetMaxSeconds: 0 };
         bool singleUp = true;
         for (int i = 0; i < 1000; i++)
         {
@@ -97,15 +97,21 @@ internal static partial class Program
             window.Act(DashboardAction.SmoothResetSpeedUp); window.Act(DashboardAction.SmoothResetAccelerationUp); window.Act(DashboardAction.SmoothResetSmoothnessUp); window.Act(DashboardAction.SmoothResetMaxTimeUp);
             var after = window.PanelStateNow;
             singleUp &= after.SmoothResetSpeed == Math.Min(1000, before.SmoothResetSpeed + 1) && after.SmoothResetAcceleration == Math.Min(50, before.SmoothResetAcceleration + 1) &&
-                after.SmoothResetMaxSeconds == (before.SmoothResetMaxSeconds == 300 || before.SmoothResetMaxSeconds == 0 ? 0 : before.SmoothResetMaxSeconds + 1);
+                after.SmoothResetMaxSeconds == (before.SmoothResetMaxSeconds == 0 ? 3 : Math.Min(300, before.SmoothResetMaxSeconds + 1));
         }
-        bool tops = window.PanelStateNow is { SmoothResetSpeed: 1000, SmoothResetAcceleration: 50, SmoothResetSmoothness: 100, SmoothResetMaxSeconds: 0 } && window.SettingsNow.SmoothResetMaxSeconds == 0;
+        bool tops = window.PanelStateNow is { SmoothResetSpeed: 1000, SmoothResetAcceleration: 50, SmoothResetSmoothness: 100, SmoothResetMaxSeconds: 300 } && window.SettingsNow.SmoothResetMaxSeconds == 300;
+        // Max flight time from the top: 300 -> 3 in steps of 1, then Off.
+        bool timeDown = true;
+        for (int i = 0; i < 298; i++)
+        {
+            int before = window.PanelStateNow.SmoothResetMaxSeconds;
+            window.Act(DashboardAction.SmoothResetMaxTimeDown);
+            timeDown &= window.PanelStateNow.SmoothResetMaxSeconds == (before == 3 ? 0 : before - 1);
+        }
         window.Act(DashboardAction.SmoothResetMaxTimeDown);
-        bool offDown300 = window.PanelStateNow.SmoothResetMaxSeconds == 300;
-        window.Act(DashboardAction.SmoothResetMaxTimeUp); window.Act(DashboardAction.SmoothResetMaxTimeUp);
-        bool offStays = window.PanelStateNow.SmoothResetMaxSeconds == 0;
-        Check(on && off && startsOff && up && offDown && singleDown && bottoms && singleUp && tops && offDown300 && offStays,
-            "Smooth Reset: the switch toggles with its texts; speed, acceleration and time change by exactly 1 per press over the whole range, stop at both ends, and Off is above 300 s");
+        bool offStays = window.PanelStateNow.SmoothResetMaxSeconds == 0 && window.SettingsNow.SmoothResetMaxSeconds == 0;
+        Check(on && off && startsOff && up && offDown && singleDown && bottoms && singleUp && tops && timeDown && offStays,
+            "Smooth Reset: the switch toggles with its texts; speed, acceleration and time change by exactly 1 per press over the whole range, stop at both ends, and Off is below 3 s");
         // Pure functions over the full range and the limit rules.
         bool pure = true;
         for (int v = 1; v < 1000; v++) pure &= SmoothReturn.StepSpeed(v, true) == v + 1 && SmoothReturn.StepSpeed(v + 1, false) == v;
@@ -114,9 +120,9 @@ internal static partial class Program
         Check(pure && SmoothReturn.StepSpeed(1000, true) == 1000 && SmoothReturn.StepSpeed(1, false) == 1 && SmoothReturn.StepSpeed(0, true) == 1 && SmoothReturn.StepSpeed(2000, false) == 1000 &&
             SmoothReturn.StepSpeed(2000, true) == 1000 && SmoothReturn.StepSpeed(-5, false) == 1 &&
             SmoothReturn.StepAcceleration(50, true) == 50 && SmoothReturn.StepAcceleration(1, false) == 1 && SmoothReturn.StepAcceleration(0, true) == 1 && SmoothReturn.StepAcceleration(99, false) == 50 &&
-            SmoothReturn.StepMaxSeconds(300, true) == 0 && SmoothReturn.StepMaxSeconds(0, true) == 0 && SmoothReturn.StepMaxSeconds(0, false) == 300 && SmoothReturn.StepMaxSeconds(3, false) == 3 &&
-            SmoothReturn.StepMaxSeconds(400, true) == 0 && SmoothReturn.StepMaxSeconds(400, false) == 300 && SmoothReturn.StepMaxSeconds(2, true) == 3 && SmoothReturn.StepMaxSeconds(2, false) == 3 &&
-            SmoothReturn.StepMaxSeconds(-1, false) == 300 && SmoothReturn.StepMaxSeconds(-1, true) == 0,
+            SmoothReturn.StepMaxSeconds(300, true) == 300 && SmoothReturn.StepMaxSeconds(0, true) == 3 && SmoothReturn.StepMaxSeconds(0, false) == 0 && SmoothReturn.StepMaxSeconds(3, false) == 0 &&
+            SmoothReturn.StepMaxSeconds(400, true) == 300 && SmoothReturn.StepMaxSeconds(400, false) == 300 && SmoothReturn.StepMaxSeconds(1, true) == 3 && SmoothReturn.StepMaxSeconds(1, false) == 0 &&
+            SmoothReturn.StepMaxSeconds(2, true) == 3 && SmoothReturn.StepMaxSeconds(2, false) == 0 && SmoothReturn.StepMaxSeconds(-1, false) == 0 && SmoothReturn.StepMaxSeconds(-1, true) == 3,
             "Smooth Reset: the pure steppers move by 1 over the whole range and follow the limit and Off rules");
 
         // Triple press on a value goes back to the default; hold repeat only on this page.
@@ -137,7 +143,7 @@ internal static partial class Program
 
         // Wrist button: last in the catalog, saved by name, never on, grey while a gimmick is on, not in the default layout.
         int last = WristMenu.Toggles.Length - 6; // the Offset button and the four Roll buttons follow it
-        Check(WristMenu.Toggles[last].Toggle == WristToggle.SmoothReset && WristMenu.Toggles[last].Label == "Smooth reset" && Enum.GetValues<WristToggle>()[^7] == WristToggle.SmoothReset &&
+        Check(WristMenu.Toggles[last].Toggle == WristToggle.SmoothReset && WristMenu.Toggles[last].Label == "Smooth reset" && Enum.GetValues<WristToggle>()[^9] == WristToggle.SmoothReset &&
             WristEntry.ForToggle(last).Key == "toggle:SmoothReset" && !WristLayout.DefaultSlots().Contains("toggle:SmoothReset") &&
             WristLayout.Palette(WristLayout.DefaultSlots(), null).Any(entry => entry.Toggle == WristToggle.SmoothReset) &&
             Gimmicks.IsUsable(WristToggle.SmoothReset, false, false) && !Gimmicks.IsUsable(WristToggle.SmoothReset, true, false) && !Gimmicks.IsUsable(WristToggle.SmoothReset, true, true),

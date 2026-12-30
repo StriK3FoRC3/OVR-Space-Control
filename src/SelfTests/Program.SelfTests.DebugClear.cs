@@ -69,5 +69,19 @@ internal static partial class Program
         source = start;
         space.Reset(ResetPose.None);
         Check(lines.Count == 0, "Trace: no callback, no lines");
+
+        // A recenter that kept the dragged height: the line says what the start's height was made from and where the read is.
+        long clock = 1000;
+        source = RecenterCalibration(-1.013f, 0.436f, 0, 1.5f);
+        space = new PlaySpace(() => source, shown.Add, () => { });
+        space.CacheClock = () => clock;
+        space.Trace = message => lines.Add(message());
+        RecenterDragUp(space, 0.092f);
+        clock += 600;
+        source = RecenterAt(-1.249f, 0.092f, 0.538f, 20);
+        space.NoteChaperoneChanged();
+        space.SyncStart();
+        Check(lines.Count == 1 && lines[0].Contains("start height corrected from 0.092 to 0.000") && lines[0].Contains("live (-1.249, 0.092, 0.538)"),
+            $"Trace: a corrected start height is logged with the read's place ({string.Join(" | ", lines)})");
     }
 }

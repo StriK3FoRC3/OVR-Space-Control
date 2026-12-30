@@ -118,6 +118,9 @@ internal sealed partial class MainWindow
                 ResetResetOffsetCoordinate(stepper);
                 break;
             case DashboardAction when IsRubberBandStep(stepper): ResetRubberBandStepper(stepper); break;
+            case DashboardAction.SwingPivotDown: swingPivotCm = AppSettings.DefaultSwingPivotCm; break;
+            case DashboardAction.SwingBoostDown: swingBoostPercent = AppSettings.DefaultSwingBoostPercent; break;
+            case DashboardAction.SwingBrakeDown: swingBrakePercent = AppSettings.DefaultSwingBrakePercent; break;
         }
         if (settingsFile is not null && before != CurrentSettings)
             saveSettingsAt = AppClock.Ms + 250;
@@ -158,7 +161,7 @@ internal sealed partial class MainWindow
         DashboardAction.ResetOffset3Down or DashboardAction.ResetOffset3Up or DashboardAction.ResetOffset4Down or DashboardAction.ResetOffset4Up or
         DashboardAction.ResetOffsetXDown or DashboardAction.ResetOffsetXUp or DashboardAction.ResetOffsetZDown or DashboardAction.ResetOffsetZUp or DashboardAction.ResetOffsetYawDown or DashboardAction.ResetOffsetYawUp or
         DashboardAction.ResetOffsetPitchDown or DashboardAction.ResetOffsetPitchUp or DashboardAction.ResetOffsetRollDown or DashboardAction.ResetOffsetRollUp ||
-        IsRubberBandStep(action);
+        IsRubberBandStep(action) || IsSwingStep(action);
 
     /// <summary>Whether holding this stepper may keep repeating in the current page and mode (the press itself always acts once).</summary>
     private bool RepeatAllowed(DashboardAction action) => action switch
@@ -189,6 +192,7 @@ internal sealed partial class MainWindow
             GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.ResetOffsetPage,
         _ when IsResetOffsetCoordinate(action) => GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.ResetOffsetPage,
         _ when IsRubberBandStep(action) => GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.RubberBandPage,
+        _ when IsSwingStep(action) => GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.SwingPage,
         DashboardAction.HoverIntensityDown or DashboardAction.HoverIntensityUp or DashboardAction.BobbingTimeDown or DashboardAction.BobbingTimeUp =>
             GimmicksViewOpen && !settingsOpen && gimmickIndex == Gimmicks.BobbingPage,
         _ when settingsOpen || infoOpen || GimmicksViewOpen => false,

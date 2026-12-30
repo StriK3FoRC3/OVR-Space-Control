@@ -214,6 +214,8 @@ internal sealed partial class MainWindow : Form
     private string[] patternKeys = [];
     // Pixel scrolling of the wrist item list and the point table (UI state only, never saved).
     private readonly SmoothScroll wristScroll = new(), pointScroll = new(), infoScroll = new();
+    // The wrist layout editor's menu picture on its way to its place for a new grid size (UI state only).
+    private readonly WristPictureGlide wristGlide = new();
     private int infoScrollTopic = -1;
     private float pointOffsetSeen;
     private WristLayout wristLayout = WristLayout.Default;
@@ -353,6 +355,8 @@ internal sealed partial class MainWindow : Form
         snapRollDelayMs = Math.Clamp(saved.SnapRollDelayMs, 0, AppSettings.MaxSnapRollDelayMs);
         LoadResetOffset(saved);
         LoadRubberBand(saved);
+        LoadFreeze(saved);
+        LoadSwing(saved);
         if (australianMode)
         {
             gimmickPreviousMode = saved.Mode;

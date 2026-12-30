@@ -49,6 +49,9 @@ internal static partial class Program
 
         Check(panel is { SmoothResetOnController: false, SmoothResetSpeed: 10, SmoothResetAcceleration: 2, SmoothResetSmoothness: 100, SmoothResetMaxSeconds: 0, ResetOffsetFromHeadset: true },
             "The panel state's Smooth Reset defaults (Override off, 10 m/s, 2 m/s2, 100 %, time Off) and Reset Offset's Offset from Headset are the same defaults");
+        using (var swingWindow = new MainWindow(connectOnShow: false))
+            Check(!new AppSettings().SwingFromCenter && !AppSettings.FreshDefaults.SwingFromCenter && !panel.SwingFromCenter && !swingWindow.SettingsNow.SwingFromCenter,
+                "Swing's Direction from is Headset in new settings, a fresh install, the panel state and a new window");
 
         // A window before any file is applied: its fields hold the defaults, and the stepper triple-press goes back to them.
         using var window = new MainWindow(connectOnShow: false);
@@ -73,7 +76,7 @@ internal static partial class Program
             "The triple-press reset of every changed stepper gives the new default (resistance, rotation resistance, Boost speed, direction line, Australian delay, hide angle, pointed transparency)");
 
         // Smooth Reset: a new window holds the defaults, and the triple-press reset of every stepper brings them back.
-        window.Act(DashboardAction.SmoothResetSpeedUp); window.Act(DashboardAction.SmoothResetAccelerationUp); window.Act(DashboardAction.SmoothResetSmoothnessDown); window.Act(DashboardAction.SmoothResetMaxTimeDown); // Off is the default: Up stays Off, so Down (to 300) moves it; Smoothness is at its top, so it steps down
+        window.Act(DashboardAction.SmoothResetSpeedUp); window.Act(DashboardAction.SmoothResetAccelerationUp); window.Act(DashboardAction.SmoothResetSmoothnessDown); window.Act(DashboardAction.SmoothResetMaxTimeUp); // Off is the default: Down stays Off, so Up (to 3) moves it; Smoothness is at its top, so it steps down
         window.Act(DashboardAction.SmoothResetOnController); window.Act(DashboardAction.ResetOffsetFromHeadset);
         bool smoothMoved = window.SettingsNow is { SmoothResetOnController: true, ResetOffsetFromHeadset: false, SmoothResetSpeed: > 10, SmoothResetAcceleration: > 2, SmoothResetSmoothness: < 100, SmoothResetMaxSeconds: > 0 };
         window.Act(DashboardAction.SmoothResetOnController); window.Act(DashboardAction.ResetOffsetFromHeadset); // the switches go back by their own click (a switch has no stepper reset)

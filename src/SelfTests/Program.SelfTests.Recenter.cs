@@ -1,4 +1,4 @@
-// Program self-tests: SteamVR recenter under a held play space preview (PlaySpace.SyncStart, Reset reading fresh, the window's chaperone event glue and the live Reset).
+// Program self-tests: SteamVR recenter under a held play space preview (PlaySpace.SyncStart, Reset reading fresh, the window's chaperone event glue and the live Reset, the real floor under a dragged height).
 
 using System.Numerics;
 
@@ -180,5 +180,201 @@ internal static partial class Program
             window.UseSpaceForTest(null!);
         }
         TestRecenterRules(start, recentered, flipTurn);
+        RecenterHeightChecks();
+        RecenterSeatedChecks();
+    }
+
+    /// <summary>A calibration at a standing height, its walls at <paramref name="wallsY"/> (corners are relative to the origin).</summary>
+    private static CalibrationSnapshot RecenterAt(float x, float y, float z, float yawDegrees, float wallsY = 0)
+    {
+        var level = RecenterCalibration(x, z, yawDegrees, 1.5f);
+        return level with { Origin = level.Origin with { TY = y }, Corners = [.. level.Corners.Select(corner => corner + new Vector3(0, wallsY, 0))] };
+    }
+
+    private static bool RecenterNear(float a, float b) => MathF.Abs(a - b) < .0005f;
+
+    private static float RecenterWallsY(CalibrationSnapshot calibration) => calibration.Corners.Min(corner => corner.Y);
+
+    private static bool RecenterAtPlace(CalibrationSnapshot calibration, float x, float y, float z) =>
+        Vector3.Distance(calibration.Origin.Position, new Vector3(x, y, z)) < .0005f;
+
+    /// <summary>A Space Drag in height only as far as these checks care: the shown origin goes up by <paramref name="up"/>, the walls down in standing space.</summary>
+    private static void RecenterDragUp(PlaySpace space, float up) => space.Drag(space.CurrentCalibration(), new Vector3(0.2f, -up, 0.1f));
+
+    /// <summary>SteamVR's recenter keeps the height on screen, which is the app's dragged one: the start must keep the real floor (the numbers are from the log).</summary>
+    private static void RecenterHeightChecks()
+    {
+        var start = RecenterCalibration(-1.013f, 0.436f, 0, 1.5f);
+
+        // T1..T4: all four read behaviours, SteamVR's walls either kept from the preview or brought from its own file.
+        foreach (bool returnsVisible in new[] { false, true })
+        foreach (bool dropsPreview in new[] { false, true })
+        foreach (bool wallsKept in new[] { true, false })
+        {
+            string label = $"(read returns visible {returnsVisible}, read drops preview {dropsPreview}, walls kept {wallsKept})";
+            var sv = new RecenterStandIn(start, returnsVisible, dropsPreview);
+            var space = sv.Space;
+            RecenterDragUp(space, 0.092f);
+            sv.Ticks(1000);
+            int reads = sv.Reads;
+            var first = RecenterAt(-1.249f, 0.092f, 0.538f, 20, wallsKept ? -0.092f : 0);
+            sv.Recenter(first);
+            sv.Ticks(1000);
+            var taken = space.StartingCalibration!;
+            Check(RecenterAtPlace(taken, -1.249f, 0, 0.538f) && taken.Origin.Rotate(Vector3.UnitX) == first.Origin.Rotate(Vector3.UnitX) && RecenterNear(sv.Visible.Origin.TY, 0.092f) &&
+                RecenterNear(space.Offset.Y, -0.092f) && sv.Reads == reads + 1,
+                $"Recenter height T1: a recenter that kept the dragged height gives the new place and heading with the real floor, nothing moves on screen, one read {label}");
+            Check(RecenterNear(RecenterWallsY(taken), 0) && (wallsKept || taken.Corners.SequenceEqual(first.Corners)),
+                $"Recenter height T1: the start's walls stand on the real floor: kept preview walls are moved with the floor, SteamVR's own are taken as read {label}");
+
+            RecenterDragUp(space, 0.205f - 0.092f);
+            sv.Ticks(1000);
+            sv.Recenter(RecenterAt(-1.270f, 0.205f, 0.529f, 20, wallsKept ? -0.205f : 0));
+            sv.Ticks(1000);
+            Check(RecenterAtPlace(space.StartingCalibration!, -1.270f, 0, 0.529f) && RecenterNear(sv.Visible.Origin.TY, 0.205f) && RecenterNear(RecenterWallsY(space.StartingCalibration!), 0),
+                $"Recenter height T2: a second drag and recenter still keep the real floor {label}");
+
+            sv.Recenter(RecenterAt(0.023f, 0.205f, -0.106f, 20, wallsKept ? -0.205f : 0));
+            sv.Ticks(1000);
+            Check(RecenterAtPlace(space.StartingCalibration!, 0.023f, 0, -0.106f) && RecenterNear(RecenterWallsY(space.StartingCalibration!), 0),
+                $"Recenter height T3: a third recenter with no drag between keeps the real floor {label}");
+
+            space.Reset();
+            bool firstReset = RecenterAtPlace(sv.Visible, 0.023f, 0, -0.106f);
+            sv.Ticks(1000);
+            space.Reset();
+            Check(firstReset && RecenterAtPlace(sv.Visible, 0.023f, 0, -0.106f) && RecenterAtPlace(space.StartingCalibration!, 0.023f, 0, -0.106f) && RecenterNear(RecenterWallsY(sv.Visible), 0),
+                $"Recenter height T4: Reset and a second Reset go to the real floor, the read taken before is not taken again {label}");
+        }
+
+        // Walls after SteamVR's own were taken once: a sideways drag keeps them its own, a height drag that SteamVR then keeps is taken back.
+        foreach (bool heightToo in new[] { false, true })
+        {
+            var later = new RecenterRig(start);
+            RecenterDragUp(later.Space, 0.092f);
+            later.Clock += 600;
+            later.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20);
+            later.Space.SyncStart(force: true);
+            float up = heightToo ? 0.113f : 0;
+            later.Space.Drag(later.Space.CurrentCalibration(), new Vector3(1, -up, 0.5f));
+            later.Clock += 600;
+            later.Source = RecenterAt(0.023f, 0.092f + up, -0.106f, 20, -up);
+            later.Space.SyncStart(force: true);
+            Check(RecenterAtPlace(later.Space.StartingCalibration!, 0.023f, 0, -0.106f) && RecenterNear(RecenterWallsY(later.Space.StartingCalibration!), 0),
+                $"Recenter height: after SteamVR's own walls were taken once, the next recenter's walls stay on the floor (height drag {heightToo})");
+        }
+
+        // T5: the app's own move is what is on screen: only the start is corrected, the drag stays.
+        var rig = new RecenterRig(start);
+        RecenterDragUp(rig.Space, 0.092f);
+        var dragged = rig.Space.ShownPreview!;
+        rig.Clock += 100;
+        rig.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20);
+        int changing = 0;
+        rig.Space.SyncStart(force: true, changing: () => changing++);
+        Check(RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && ReferenceEquals(rig.Space.ShownPreview, dragged) && changing == 0,
+            "Recenter height T5: a read right after the app's own move corrects the start's height, the drag stays shown, 'changing' does not run");
+        RecenterDragUp(rig.Space, 0.205f - 0.092f);
+        rig.Clock += 600;
+        rig.Space.Reset(); // the same read again: no longer at the shown height, only "taken before" keeps it from becoming the start
+        Check(RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && RecenterAtPlace(rig.Shown[^1], -1.249f, 0, 0.538f),
+            "Recenter height T5: after a further drag the same read is not taken again, Reset lands on the real floor");
+
+        // T6: a read with its own height is not a kept height.
+        foreach (float height in new[] { -0.030f, 0.095f })
+        {
+            rig = new RecenterRig(start);
+            RecenterDragUp(rig.Space, 0.092f);
+            rig.Clock += 600;
+            rig.Source = RecenterAt(-1.249f, height, 0.538f, 20);
+            rig.Space.SyncStart(force: true);
+            Check(ReferenceEquals(rig.Space.StartingCalibration, rig.Source) && ReferenceEquals(rig.Space.ShownPreview, rig.Source),
+                $"Recenter height T6 (guard): a floor fix to Y {height} is not the shown height: start and shown take the read as it is");
+        }
+
+        // A4: 1.5 mm off the shown height still counts as kept.
+        rig = new RecenterRig(start);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Clock += 600;
+        rig.Source = RecenterAt(-1.249f, 0.0935f, 0.538f, 20);
+        rig.Space.SyncStart(force: true);
+        Check(RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && rig.Space.StartingCalibration!.Origin.TY == start.Origin.TY,
+            "Recenter height: a read 1.5 mm off the shown height counts as kept, the start gets the read's place and the old start's height");
+
+        // T7: a Reset Offset slot raises the shown height with no drag (log 26 Dec).
+        rig = new RecenterRig(start);
+        rig.Space.Reset(0.05f);
+        bool shownLow = RecenterNear(rig.Shown[^1].Origin.TY, -0.050f);
+        rig.Clock += 600;
+        rig.Source = RecenterAt(-1.249f, -0.050f, 0.538f, 20);
+        rig.Space.NoteChaperoneChanged();
+        rig.Space.SyncStart();
+        bool floorKept = RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && RecenterNear(rig.Space.Offset.Y, 0.05f);
+        rig.Space.Reset(0.05f);
+        Check(shownLow && floorKept && RecenterNear(rig.Shown[^1].Origin.TY, -0.050f),
+            "Recenter height T7: a recenter under a Reset Offset slot keeps the floor, the next Reset raises once, not twice");
+
+        // T8: with a flip the height is corrected, the walls are taken as read.
+        var flipTurn = new SpaceFlip(new Vector3(0, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI));
+        rig = new RecenterRig(start);
+        rig.Space.SetFlip(flipTurn);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Clock += 600;
+        rig.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20, -0.092f);
+        rig.Space.NoteChaperoneChanged();
+        rig.Space.SyncStart();
+        Check(RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && rig.Space.StartingCalibration!.Corners.SequenceEqual(rig.Source.Corners) &&
+            RecenterSame(rig.Shown[^1], rig.Source.Flipped(flipTurn)),
+            "Recenter height T8: with a flip the start gets the real floor and the read's walls, the read is shown with the flip");
+
+        // T9: a tilted read mixes height, X and Z: taken as it is (and says so in the trace). The seated origin is always the read's.
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 10 * MathF.PI / 180f);
+        var tilted = start with
+        {
+            Origin = Matrix34.FromBasis(Vector3.Transform(Vector3.UnitX, tilt), Vector3.Transform(Vector3.UnitY, tilt), Vector3.Transform(Vector3.UnitZ, tilt), new Vector3(-1.249f, 0, 0.538f))
+        };
+        rig = new RecenterRig(start);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Clock += 600;
+        rig.Source = tilted with { Origin = tilted.Origin with { TY = rig.Space.ShownPreview!.Origin.TY } };
+        var lines = new List<string>();
+        rig.Space.Trace = message => lines.Add(message());
+        rig.Space.SyncStart(force: true);
+        Check(ReferenceEquals(rig.Space.StartingCalibration, rig.Source), "Recenter height T9 (guard): a tilted read at the shown height is taken as the start as it is");
+        Check(lines.Count == 1 && lines[0].EndsWith(", start height not corrected: the read is tilted"), $"Recenter height T9: the trace says why a tilted read was not corrected ({string.Join(" | ", lines)})");
+
+        var seated = start with { SeatedOrigin = RecenterAt(0.1f, 1.2f, 0.2f, 0).Origin };
+        rig = new RecenterRig(seated);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Clock += 600;
+        rig.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20) with { SeatedOrigin = RecenterAt(0.3f, 1.3f, 0.4f, 20).Origin };
+        rig.Space.SyncStart(force: true);
+        Check(rig.Space.StartingCalibration!.SeatedOrigin == rig.Source.SeatedOrigin, "Recenter height T9 (guard): the start's seated origin is the read's, untouched");
+
+        // A4: the recenter's event comes right after the app's own show and is dropped as an echo; the Reset's own read still corrects the height.
+        rig = new RecenterRig(start);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Clock += 100;
+        rig.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20);
+        rig.Space.NoteChaperoneChanged();
+        rig.Clock += 600;
+        int readsBefore = rig.Reads;
+        bool dropped = !rig.Space.SyncStart() && rig.Reads == readsBefore;
+        rig.Space.Reset();
+        Check(dropped && RecenterAtPlace(rig.Space.StartingCalibration!, -1.249f, 0, 0.538f) && RecenterAtPlace(rig.Shown[^1], -1.249f, 0, 0.538f),
+            "Recenter height: after a recenter whose event was dropped as an echo, Reset takes the real floor as the start and lands on it");
+
+        // T10: the window's event glue and live Reset.
+        rig = new RecenterRig(start);
+        using var window = new MainWindow(connectOnShow: false);
+        window.UseSpaceForTest(rig.Space);
+        RecenterDragUp(rig.Space, 0.092f);
+        rig.Source = RecenterAt(-1.249f, 0.092f, 0.538f, 20);
+        rig.Clock += 600;
+        window.ChaperoneEventForTest(true);
+        window.ResetPlaySpaceForTest();
+        Check(RecenterNear(rig.Shown[^1].Origin.TY, 0) && window.DisplayedPoseForTest().Offset == Vector3.Zero,
+            "Recenter height T10: through the window a recenter under a drag, then Reset, lands on the real floor with offset zero");
+        window.UseSpaceForTest(null!);
     }
 }

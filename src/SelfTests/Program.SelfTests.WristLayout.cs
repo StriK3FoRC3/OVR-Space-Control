@@ -148,7 +148,8 @@ internal static partial class Program
             var layoutPage = wristPage with { WristLayoutOpen = true, WristColumns = 4, WristRows = 2,
                 WristSlots = [.. WristMenu.Items.Select(item => item.Mode.ToString()), null, null] };
             static Point Middle(Rectangle r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
-            static Point ListCard(int index, int scroll = 0) => Middle(DashboardPanel.WristCard(index, scroll));
+            var places = DashboardPanel.WristEditorGeometryFor(4, 2); // the grid of layoutPage and the pages made from it
+            Point ListCard(int index, int scroll = 0) => Middle(places.Card(index, scroll));
             var columnsRows = new[] { DashboardAction.WristColumnsDown, DashboardAction.WristColumnsUp, DashboardAction.WristRowsDown, DashboardAction.WristRowsUp };
             Check(ClickCentreGives(layoutPage, DashboardAction.WristLayoutEdit) && ClickCentreGives(layoutPage, DashboardAction.WristLayoutCancel) &&
                 columnsRows.All(action => ClickCentreGives(layoutPage, action)) &&
@@ -163,11 +164,12 @@ internal static partial class Program
             var columnsMinus = TargetOf(layoutPage, DashboardAction.WristColumnsDown);
             var rowsMinus = TargetOf(layoutPage, DashboardAction.WristRowsDown);
             Check(cancelTile.Y == saveTile.Y && cancelTile.Right < saveTile.Left && saveTile.Right > DashboardPanel.Width - 24 &&
-                columnsMinus.Y == rowsMinus.Y && columnsMinus.X < rowsMinus.X && Math.Max(columnsMinus.Bottom, rowsMinus.Bottom) < DashboardPanel.WristPictureArea.Top &&
-                Math.Max(columnsMinus.Bottom, rowsMinus.Bottom) < DashboardPanel.WristListBounds.Top && saveTile.Bottom < columnsMinus.Top,
+                columnsMinus.Y == rowsMinus.Y && columnsMinus.X < rowsMinus.X && Math.Max(columnsMinus.Bottom, rowsMinus.Bottom) < places.PictureArea.Top &&
+                Math.Max(columnsMinus.Bottom, rowsMinus.Bottom) < places.ListArea.Top && saveTile.Bottom < columnsMinus.Top,
                 "On the wrist layout editor Cancel sits left of Save, Columns left of Rows, and both lines lie above the picture and the list");
             // The grid picture is to scale (cell sizes keep their ratio at every grid size), fits beside the list, and only placed buttons answer.
-            var biggestPicture = DashboardPanel.WristPicture(WristLayout.MaxColumns, WristLayout.MaxRows);
+            var biggestPlaces = DashboardPanel.WristEditorGeometryFor(WristLayout.MaxColumns, WristLayout.MaxRows);
+            var biggestPicture = biggestPlaces.Picture;
             var cellHits = Enumerable.Range(0, 8).Select(cell => DashboardPanel.HitTest(Middle(DashboardPanel.WristPictureCell(cell, 4, 2)), layoutPage)).ToArray();
             var modeKeys = WristMenu.Items.Select(item => item.Mode.ToString()).ToArray();
             var wideEditor = layoutPage with { WristColumns = 6, WristRows = 3,
@@ -175,7 +177,7 @@ internal static partial class Program
             Check(Enumerable.Range(0, 6).All(cell => cellHits[cell] == DashboardAction.WristGridCell + cell) && cellHits[6] == DashboardAction.None && cellHits[7] == DashboardAction.None &&
                 DashboardPanel.HitTest(Middle(DashboardPanel.WristPictureCell(7, 6, 3)), wideEditor) == DashboardAction.WristGridCell + 7 &&
                 DashboardPanel.HitTest(Middle(DashboardPanel.WristPictureCell(5, 6, 3)), wideEditor) == DashboardAction.None &&
-                biggestPicture.Right < DashboardPanel.WristListBounds.Left && biggestPicture.Bottom + 52 <= 684 && // the note under it still fits in the card
+                biggestPicture.Right < biggestPlaces.ListArea.Left && biggestPicture.Bottom <= biggestPlaces.MenuCard.Bottom - 14 && // it stays inside the card
                 Math.Abs(DashboardPanel.WristPictureCell(0, 4, 2).Width / (double)DashboardPanel.WristPicture(4, 2).Width - 225 / 958.0) < .01 &&
                 Math.Abs(DashboardPanel.WristPictureCell(0, 6, 2).Width / (double)DashboardPanel.WristPicture(6, 2).Width - 225 / 1428.0) < .01 &&
                 DashboardPanel.WristDropCell(Middle(DashboardPanel.WristPictureCell(7, 4, 2)), layoutPage) == 7 &&
@@ -190,8 +192,10 @@ internal static partial class Program
             var picture5x2 = DashboardPanel.WristPicture(5, 2);
             Check(picture4x2.Width > 600 && picture5x2.Width >= picture4x2.Width && picture3x2.Width < picture4x2.Width && picture2x1.Width < picture3x2.Width &&
                 DashboardPanel.WristPictureCell(0, 5, 2).Width < DashboardPanel.WristPictureCell(0, 4, 2).Width &&
-                DashboardPanel.WristPictureCell(0, 3, 2).Width == DashboardPanel.WristPictureCell(0, 4, 2).Width && DashboardPanel.WristPictureCell(0, 4, 2).Width >= 140 &&
-                picture6x4.Right <= DashboardPanel.WristPictureArea.Right && picture6x4.Bottom <= DashboardPanel.WristPictureArea.Bottom && picture2x1.Right <= DashboardPanel.WristPictureArea.Right &&
+                // Grids at the scale cap draw their buttons at one size, never smaller than a width-limited grid's.
+                DashboardPanel.WristPictureCell(0, 3, 2).Width == DashboardPanel.WristPictureCell(0, 2, 2).Width && DashboardPanel.WristPictureCell(0, 3, 2).Width >= DashboardPanel.WristPictureCell(0, 4, 2).Width &&
+                DashboardPanel.WristPictureCell(0, 4, 2).Width >= 140 &&
+                DashboardPanel.WristEditorGeometryFor(6, 4).PictureArea.Contains(picture6x4) && picture2x1.Right <= DashboardPanel.WristEditorGeometryFor(2, 1).PictureArea.Right &&
                 Math.Abs(DashboardPanel.WristPictureCell(0, 6, 4).Width / (double)DashboardPanel.WristPictureCell(0, 6, 4).Height - 225.0 / 131) < .05 &&
                 Math.Abs(DashboardPanel.WristPictureCell(0, 2, 1).Width / (double)DashboardPanel.WristPictureCell(0, 2, 1).Height - 225.0 / 131) < .05,
                 "The grid picture gets wider with more columns and narrower with fewer, keeps the cell shape and stays inside its area");
@@ -200,19 +204,19 @@ internal static partial class Program
             var withPatterns = layoutPage with { WristPatterns = morePatterns };
             var scrolled = withPatterns with { WristScroll = 100 };
             var withoutFly = layoutPage with { WristSlots = ["SpaceDrag", "SpaceDrag3D", null, "Teleport", "Circle", "Sweep", null, null] };
-            int listTop = DashboardPanel.WristListBounds.Top, listBottom = DashboardPanel.WristListBounds.Bottom;
-            var thumbTop = DashboardPanel.WristScrollThumb(0, 15);
-            var thumbEnd = DashboardPanel.WristScrollThumb(DashboardPanel.WristScrollMax(15), 15);
-            Check(DashboardPanel.WristItemCount(layoutPage) == 17 && DashboardPanel.WristItemCount(withPatterns) == 27 && DashboardPanel.WristItemCount(withoutFly) == 18 &&
+            int listTop = places.ListArea.Top, listBottom = places.ListArea.Bottom;
+            var thumbTop = places.ScrollThumb(0, 15);
+            var thumbEnd = places.ScrollThumb(places.ScrollMax(15), 15);
+            Check(DashboardPanel.WristItemCount(layoutPage) == 19 && DashboardPanel.WristItemCount(withPatterns) == 29 && DashboardPanel.WristItemCount(withoutFly) == 20 &&
                 DashboardPanel.WristPalette(withoutFly)[0].Mode == TeleportMode.Flight && DashboardPanel.WristPalette(layoutPage)[0].Toggle == WristToggle.IdleBobbing &&
-                DashboardPanel.WristScrollMax(6) == 0 && DashboardPanel.WristScrollMax(7) > 0 && DashboardPanel.WristScrollMax(15) == 656 - DashboardPanel.WristListBounds.Height &&
+                places.ScrollMax(6) == 0 && places.ScrollMax(7) > 0 && places.ScrollMax(15) == 656 - places.ListArea.Height &&
                 DashboardPanel.HitTest(ListCard(0), layoutPage) == DashboardAction.WristPaletteItem &&
                 DashboardPanel.HitTest(ListCard(1), layoutPage) == DashboardAction.WristPaletteItem + 1 &&
                 DashboardPanel.HitTest(ListCard(4), layoutPage) == DashboardAction.WristPaletteItem + 4 &&
                 DashboardPanel.HitTest(ListCard(8), layoutPage) == DashboardAction.None &&
-                DashboardPanel.HitTest(Middle(DashboardPanel.WristScrollTrack), layoutPage) == DashboardAction.WristScroll &&
-                DashboardPanel.HitTest(Middle(DashboardPanel.WristScrollTrack), withPatterns) == DashboardAction.WristScroll &&
-                DashboardPanel.HitTest(Middle(DashboardPanel.WristScrollTrack), scrolled) == DashboardAction.WristScroll &&
+                DashboardPanel.HitTest(Middle(places.ScrollTrack), layoutPage) == DashboardAction.WristScroll &&
+                DashboardPanel.HitTest(Middle(places.ScrollTrack), withPatterns) == DashboardAction.WristScroll &&
+                DashboardPanel.HitTest(Middle(places.ScrollTrack), scrolled) == DashboardAction.WristScroll &&
                 DashboardPanel.HitTest(new Point(1008, listBottom - 8), withPatterns) == DashboardAction.WristPaletteItem + 7 &&
                 DashboardPanel.HitTest(new Point(1008, listBottom + 1), withPatterns) == DashboardAction.None &&
                 DashboardPanel.HitTest(new Point(1008, listBottom - 1), scrolled) == DashboardAction.WristPaletteItem + 9 &&
@@ -220,17 +224,17 @@ internal static partial class Program
                 DashboardPanel.HitTarget(new PointF(1008, listBottom - 1), scrolled).Bounds.Bottom == listBottom &&
                 DashboardPanel.HitTest(new Point(1008, listTop + 1), scrolled) == DashboardAction.WristPaletteItem + 3 &&
                 DashboardPanel.HitTest(new Point(1008, listTop - 1), scrolled) == DashboardAction.None &&
-                DashboardPanel.HitTest(new Point(868, listBottom - 34), withPatterns with { WristScroll = 5000 }) == DashboardAction.WristPaletteItem + 26,
+                DashboardPanel.HitTest(new Point(868, listBottom - 34), withPatterns with { WristScroll = 5000 }) == DashboardAction.WristPaletteItem + 28,
                 "The wrist item list holds what is not on the menu in two columns, scrolls by pixels, hits cards at their scrolled position and clips them at the list edges");
             // Expected indices computed from the card geometry (not literals): the card under a point of the scrolled list, clipped to the list.
             DashboardAction CardAt(PanelState state, Point p) => Enumerable.Range(0, DashboardPanel.WristItemCount(state))
-                .Where(i => DashboardPanel.WristCard(i, state.WristScroll).Contains(p)).Select(i => DashboardAction.WristPaletteItem + i).DefaultIfEmpty(DashboardAction.None).First();
+                .Where(i => places.Card(i, state.WristScroll).Contains(p)).Select(i => DashboardAction.WristPaletteItem + i).DefaultIfEmpty(DashboardAction.None).First();
             Check(new[] { listBottom - 1, listTop + 1, listBottom - 34 }.All(y => new[] { 1008, 868 }.All(x =>
                     DashboardPanel.HitTest(new Point(x, y), scrolled) == CardAt(scrolled, new Point(x, y)))),
                 "The scrolled wrist item list answers with the card its geometry puts under each point");
-            Check(thumbTop.Top == DashboardPanel.WristScrollTrack.Top &&thumbEnd.Bottom == DashboardPanel.WristScrollTrack.Bottom &&
-                thumbTop.Height < DashboardPanel.WristScrollTrack.Height && thumbTop.Height > 30 &&
-                DashboardPanel.WristScrollThumb(0, 40).Height < thumbTop.Height,
+            Check(thumbTop.Top == places.ScrollTrack.Top &&thumbEnd.Bottom == places.ScrollTrack.Bottom &&
+                thumbTop.Height < places.ScrollTrack.Height && thumbTop.Height > 30 &&
+                places.ScrollThumb(0, 40).Height < thumbTop.Height,
                 "The scroll thumb is proportional to the visible share of the list");
 
             // The grid: every button keeps its size, so the texture and the overlay grow with the columns and rows (default 3 x 3 = 723 x 441).
@@ -278,7 +282,7 @@ internal static partial class Program
             var bigger = WristLayout.Resize(grid42, 4, 2, 5, 3);
             Check(narrower.SequenceEqual(["SpaceDrag", "SpaceDrag3D", "Flight", "Circle", "Sweep", "Custom"]) && shorter.SequenceEqual(["SpaceDrag", "SpaceDrag3D", "Flight", "Teleport"]) &&
                 bigger.Length == 15 && bigger[0] == "SpaceDrag" && bigger[3] == "Teleport" && bigger[4] == null && bigger[5] == "Circle" && bigger[7] == "Custom" && bigger.Skip(10).All(key => key is null) &&
-                WristLayout.Palette(narrower, library).Any(e => e.Mode == TeleportMode.Teleport && !e.IsPattern) && WristLayout.Palette(narrower, library).Count == 21 &&
+                WristLayout.Palette(narrower, library).Any(e => e.Mode == TeleportMode.Teleport && !e.IsPattern) && WristLayout.Palette(narrower, library).Count == 23 &&
                 WristLayout.Resize(null, 4, 2, 2, 2).Length == 4 && WristLayout.Resize(grid42, 4, 2, 4, 2).SequenceEqual(grid42),
                 "Resizing the grid keeps each item in its row and column and drops the ones in removed cells (they return to the list)");
             // Dragging: from the list onto an empty or occupied cell, between cells (swap or move) and back to the list or off the grid.
@@ -363,7 +367,7 @@ internal static partial class Program
             var afterDelete = WristLayout.Create(["pattern:b.json", "Sweep", "pattern:c.json"], 4, 2, library.Where(item => item.Item1 != "b.json"));
             var renamed = WristLayout.Create(["pattern:b.json", "Sweep"], 4, 2, [("a.json", "Pattern 1"), ("b.json", "Renamed")]);
             var shownPatterns = WristLayout.Create(["pattern:b.json", "Sweep", "pattern:c.json", "toggle:Walls", "SpaceDrag"], 3, 2, library);
-            Check(notPlaced.SequenceEqual(["Circle", "Sweep", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Boundaries", "toggle:RubberBand", "toggle:NextWall", "toggle:Upright", "toggle:SmoothReset", "toggle:ResetOffset", "toggle:RollForward45", "toggle:RollBack45", "toggle:RollForward90", "toggle:RollBack90", "pattern:a.json", "pattern:b.json", "pattern:c.json"]) &&
+            Check(notPlaced.SequenceEqual(["Circle", "Sweep", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:Boundaries", "toggle:RubberBand", "toggle:Freeze", "toggle:Swing", "toggle:NextWall", "toggle:Upright", "toggle:SmoothReset", "toggle:ResetOffset", "toggle:RollForward45", "toggle:RollBack45", "toggle:RollForward90", "toggle:RollBack90", "pattern:a.json", "pattern:b.json", "pattern:c.json"]) &&
                 WristLayout.Catalog(library).Count == WristMenu.Count + WristMenu.Toggles.Length + 3 && WristLayout.Palette(null, null).Count == WristMenu.Count + WristMenu.Toggles.Length &&
                 afterDelete.Entries.Count == 2 && afterDelete.Entries[0].Mode == TeleportMode.Sweep && afterDelete.Entries[1].Pattern == "c.json" &&
                 renamed.Entries[0].Pattern == "b.json" && renamed.Entries[0].Label == "Renamed" && renamed.Key != WristLayout.Create(["pattern:b.json", "Sweep"], 4, 2, library).Key &&

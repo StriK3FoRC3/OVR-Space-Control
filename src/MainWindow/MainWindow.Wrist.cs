@@ -302,10 +302,10 @@ internal sealed partial class MainWindow : Form
         ActivateWristEntry(wristLayout.Entries[slot]);
     }
 
-    /// <summary>The hovered item, or -1 when it is a greyed-out toggle (no highlight, no click). Idle Bobbing is never greyed.</summary>
+    /// <summary>The hovered item, or -1 when it is a greyed-out button (no highlight, no click). Idle Bobbing is only greyed while Swing is on.</summary>
     internal int WristHoverable(int slot, WristToggleState toggles) =>
-        slot >= 0 && slot < wristLayout.Entries.Count && wristLayout.Entries[slot].Toggle is WristToggle toggle
-            && toggle != WristToggle.IdleBobbing && toggles.IsUnavailable(toggle) ? -1 : slot;
+        slot >= 0 && slot < wristLayout.Entries.Count && wristLayout.Entries[slot] is var entry
+            && (entry.Toggle != WristToggle.IdleBobbing || swingMode) && toggles.IsUnavailable(entry) ? -1 : slot;
 
     /// <summary>
     /// The mode the wrist menu outlines: none while a gimmick is on (it replaces the selected mode), Space Drag while a gimmick's page stands in for it
@@ -340,7 +340,8 @@ internal sealed partial class MainWindow : Form
     /// <summary>The toggle states for the wrist panel; nothing (so nothing to redraw) while the menu has no toggle item.</summary>
     internal WristToggleState WristToggles()
     {
-        if (!wristLayout.HasToggles) return default;
+        bool modesOff = !Gimmicks.IsModeUsable(FreezeSwitchedOn);
+        if (!wristLayout.HasToggles) return new(0, null, ModesUnavailable: modesOff);
         int on = 0, unavailable = 0;
         bool gimmick = IsGimmickOn, flipOn = ResetOffsetFlipOn, bandOn = SmoothResetBandOk;
         bool wallsMode = WristShownMode is TeleportMode.SpaceDrag or TeleportMode.SpaceDrag3D;
@@ -349,11 +350,11 @@ internal sealed partial class MainWindow : Form
             if (WristToggleOn(toggle)) on |= WristToggleState.Bit(toggle);
             // A gimmick that is on ignores every other toggle: they are shown unavailable and do nothing. "Next wall" works only while Spiderman mode is on
             // (with no gimmick on that only matters when it is on the menu, so the mask stays empty otherwise).
-            if (!Gimmicks.IsUsable(toggle, gimmick, spidermanMode, wallsMode, PlacingAnyWalls, DashboardPanel.IsTeleportCategory(mode), flipOn, bandOn) && (gimmick || wristLayout.Entries.Any(entry => entry.Toggle == toggle))) unavailable |= WristToggleState.Bit(toggle);
+            if (!Gimmicks.IsUsable(toggle, gimmick, spidermanMode, wallsMode, PlacingAnyWalls, DashboardPanel.IsTeleportCategory(mode), flipOn, bandOn, swingMode, FreezeSwitchedOn) && (gimmick || wristLayout.Entries.Any(entry => entry.Toggle == toggle))) unavailable |= WristToggleState.Bit(toggle);
         }
         // "Remove walls" (edit blocked) only shows where the button works; a greyed button shows what it would do in a mode without walls.
         bool editBlocked = GimmickSettling && Gimmicks.IsUsable(WristToggle.Walls, gimmick, spidermanMode, wallsMode, PlacingAnyWalls);
-        return new(on, DashboardPanel.WallButtonText(PlacingAnyWalls, walls.Count, EditingWalls, editBlocked), unavailable, ResetOffsetLabel);
+        return new(on, DashboardPanel.WallButtonText(PlacingAnyWalls, walls.Count, EditingWalls, editBlocked), unavailable, ResetOffsetLabel, modesOff);
     }
 
     // Cached so the panel state compares equal between ticks (a fresh array made it re-render 100x per second).
@@ -365,7 +366,8 @@ internal sealed partial class MainWindow : Form
     private bool WristEditorOpen => settingsOpen && wristSettingsOpen && wristLayoutOpen;
     private bool PointEditorOpen => editPoint >= 0 && mode == TeleportMode.Custom && !settingsOpen && !infoOpen && !GimmicksViewOpen && activePattern is not null;
     private int WristItemCount => Math.Min(wristPaletteCount, DashboardPanel.WristMaxItems);
-    private int WristScrollMax => DashboardPanel.WristScrollMax(WristItemCount);
+    private DashboardPanel.WristEditorGeometry WristEditorPlaces => DashboardPanel.WristEditorGeometryFor(wristColumns, wristRows);
+    private int WristScrollMax => WristEditorPlaces.ScrollMax(WristItemCount);
     private int PointScrollMax => DashboardPanel.PointScrollMax(activePattern?.Points.Length ?? 0);
     private bool InfoScrollOpen => infoOpen;
     private int InfoScrollMax => DashboardPanel.InfoScrollMax(infoTopic);
@@ -373,10 +375,12 @@ internal sealed partial class MainWindow : Form
     private PointF? PanelPointer(bool inVr) => inVr ? vrPointer is Point v ? v : null
         : desktopPointer is Point mouse ? DesktopPanelPoint(mouse) : null;
 
-    /// <summary>Per-frame scroll animation; a point cell being typed into is committed as soon as the table moves under it.</summary>
+    /// <summary>Per-frame scroll and picture glide animation; a point cell being typed into is committed as soon as the table moves under it.</summary>
     private void AdvanceScrolls()
     {
         if (WristEditorOpen) wristScroll.Advance(WristScrollMax);
+        if (WristEditorOpen) wristGlide.Advance();
+        else wristGlide.Stop(); // leaving the page drops a running glide
         // Another topic (picked, moved, deleted or newly saved text) starts at the top.
         if (infoTopic != infoScrollTopic || !infoOpen)
         {
@@ -413,7 +417,7 @@ internal sealed partial class MainWindow : Form
     private void MoveScrollers(bool inVr, float y)
     {
         if (WristEditorOpen)
-            wristScroll.Move(inVr, y, DashboardPanel.WristScrollTrack, DashboardPanel.WristScrollThumb(wristScroll.Pixels, WristItemCount).Height, WristScrollMax);
+            wristScroll.Move(inVr, y, WristEditorPlaces.ScrollTrack, WristEditorPlaces.ScrollThumb(wristScroll.Pixels, WristItemCount).Height, WristScrollMax);
         if (InfoScrollOpen)
             infoScroll.Move(inVr, y, DashboardPanel.InfoScrollTrack, DashboardPanel.InfoScrollThumb(infoScroll.Pixels, infoTopic).Height, InfoScrollMax);
         if (PointEditorOpen)
@@ -506,6 +510,8 @@ internal sealed partial class MainWindow : Form
     /// <summary>A wrist menu click: a mode switches to it, a toggle flips its option in every mode that has it; a saved pattern opens exactly as choosing it in the Custom tab.</summary>
     private void ActivateWristEntry(WristEntry entry)
     {
+        // While Freeze is on, the greyed-out mode buttons and other gimmicks' buttons do nothing (HandleAction would switch to them).
+        if (FreezeSwitchedOn && WristToggles().IsUnavailable(entry)) return;
         if (entry.Toggle is WristToggle toggle)
         {
             // The greyed-out walls button (a mode without walls) does nothing.

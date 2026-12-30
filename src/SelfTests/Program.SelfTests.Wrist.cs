@@ -87,7 +87,13 @@ internal static partial class Program
             var b = DashboardPanel.WristPictureCell(cell + 1, ui.PanelStateNow.WristColumns, ui.PanelStateNow.WristRows);
             return new((a.Right + b.Left) / 2, a.Y + a.Height / 2);
         }
-        Point ListRow(int index) => Middle(Rectangle.Intersect(DashboardPanel.WristCard(index, 0), DashboardPanel.WristListBounds)); // the visible part of the card
+        Point ListRow(int index)
+        {
+            var places = DashboardPanel.WristEditorGeometryFor(ui.PanelStateNow);
+            return Middle(Rectangle.Intersect(places.Card(index, 0), places.ListArea)); // the visible part of the card
+        }
+        // A point of the Menu card under the picture: on the page, but off the grid.
+        Point OffGrid() => new(300, DashboardPanel.WristPicture(ui.PanelStateNow.WristColumns, ui.PanelStateNow.WristRows).Bottom + 10);
         void Drag(Point from, Point to)
         {
             ui.PointerAt(from, true);
@@ -99,8 +105,8 @@ internal static partial class Program
         var editor0 = ui.PanelStateNow;
         int extra = editor0.WristPatterns!.Length; // the saved test pattern is in the list too
         Check(editor0 is { WristSettingsOpen: true, WristLayoutOpen: true, WristColumns: 4, WristRows: 2, WristDrag: null } && Slots().Length == 8 && Slots()[0] == "SpaceDrag" && Slots()[7] is null &&
-            DashboardPanel.WristItemCount(editor0) == 17 + extra && extra == 1 && ui.WristLayoutNow.Entries.Count == 6,
-            "The wrist menu editor opens on the default 4 x 2 grid with the six modes placed and the seventeen toggles in the list");
+            DashboardPanel.WristItemCount(editor0) == 19 + extra && extra == 1 && ui.WristLayoutNow.Entries.Count == 6,
+            "The wrist menu editor opens on the default 4 x 2 grid with the six modes placed and the nineteen toggles in the list");
         ui.PointerAt(ListRow(0), true);
         var pressedItem = ui.PanelStateNow.WristDrag;
         ui.PointerAt(ListRow(0) + new Size(2, 3), null);
@@ -109,22 +115,22 @@ internal static partial class Program
         var dragging = ui.PanelStateNow.WristDrag;
         ui.PointerAt(CellMiddle(7), false);
         Check(pressedItem is { Key: "toggle:IdleBobbing", From: -1, Active: false } && tinyMove is { Active: false } && dragging is { Active: true, Key: "toggle:IdleBobbing" } &&
-            ui.PanelStateNow.WristDrag is null && Slots()[7] == "toggle:IdleBobbing" && ui.WristLayoutNow.Entries.Count == 7 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 16 + extra,
+            ui.PanelStateNow.WristDrag is null && Slots()[7] == "toggle:IdleBobbing" && ui.WristLayoutNow.Entries.Count == 7 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 18 + extra,
             "Dragging a listed item onto an empty cell places it there; a few pixels of movement is still a tap, and the drag shows while it moves");
         Drag(CellMiddle(0), CellMiddle(1));
         Check(Slots()[0] == "SpaceDrag3D" && Slots()[1] == "SpaceDrag" && ui.WristLayoutNow.Entries[0].Mode == TeleportMode.SpaceDrag3D,
             "Dragging a placed button onto another one swaps them");
         Drag(CellMiddle(7), ListRow(1));
-        Check(Slots()[7] is null && ui.WristLayoutNow.Entries.Count == 6 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 17 + extra,
+        Check(Slots()[7] is null && ui.WristLayoutNow.Entries.Count == 6 && DashboardPanel.WristItemCount(ui.PanelStateNow) == 19 + extra,
             "Dragging a placed button back to the list takes it off the menu");
         Drag(CellMiddle(2), CellMiddle(7));
         Check(Slots()[2] is null && Slots()[7] == "Flight",
             "Dragging a placed button onto an empty cell moves it");
-        Drag(CellMiddle(3), new Point(300, 650));
+        Drag(CellMiddle(3), OffGrid());
         Check(Slots()[3] is null && ui.WristLayoutNow.Entries.Count == 5,
             "Dropping a placed button anywhere off the grid takes it off the menu");
         Drag(ListRow(4), CellMiddle(4)); // the list now starts with the mode taken off the menu, so Place walls is the fifth row
-        Check(Slots()[4] == "toggle:Walls" && DashboardPanel.WristItemCount(ui.PanelStateNow) == 18 + extra && ui.PanelStateNow.WristDrag is null &&
+        Check(Slots()[4] == "toggle:Walls" && DashboardPanel.WristItemCount(ui.PanelStateNow) == 20 + extra && ui.PanelStateNow.WristDrag is null &&
             DashboardPanel.WristPalette(ui.PanelStateNow).Any(e => e.Mode == TeleportMode.Circle && !e.IsToggle),
             "Dropping a listed item onto an occupied cell replaces it, and the replaced item goes back to the list");
         ui.PointerAt(ListRow(0), true);
@@ -136,8 +142,9 @@ internal static partial class Program
         ui.PointerAt(CellMiddle(1), false);
         Check(Slots().SequenceEqual(before), "Tapping a placed button leaves the menu as it is");
         ui.PointerAt(CellMiddle(1), true);
-        ui.PointerAt(new Point(300, 640), null);
-        Check(ui.PanelStateNow.WristDrag is { Active: true, From: 1 } && DashboardPanel.WristDropCell(new PointF(300, 640), ui.PanelStateNow) == -1, "A picked-up button follows the pointer");
+        var offGrid = OffGrid();
+        ui.PointerAt(offGrid, null);
+        Check(ui.PanelStateNow.WristDrag is { Active: true, From: 1 } && DashboardPanel.WristDropCell(offGrid, ui.PanelStateNow) == -1, "A picked-up button follows the pointer");
         ui.Act(DashboardAction.WristLayoutEdit);
         Check(ui.PanelStateNow.WristDrag is null && Slots().SequenceEqual(before), "Closing the editor drops a drag without changing the menu");
         ui.Act(DashboardAction.WristLayoutEdit);
@@ -246,20 +253,31 @@ internal static partial class Program
             "The removed Custom wrist item is dropped from a saved layout");
         ui.Act(DashboardAction.WristResetSettings);
         ui.Act(DashboardAction.WristResetConfirm);
+
+        // The window scrolls by the grid's own list: its thumb stops at the end of the two-column list on a 3 x 3 grid too.
+        ui.SetWristGrid(3, 3, new string?[9]);
+        ui.Act(DashboardAction.WristLayoutEdit);
+        var scrollPlaces = DashboardPanel.WristEditorGeometryFor(ui.PanelStateNow);
+        int listed = DashboardPanel.WristItemCount(ui.PanelStateNow), scrollMax = scrollPlaces.ScrollMax(listed);
+        var thumb = Middle(scrollPlaces.ScrollThumb(0, listed));
+        Drag(thumb, new Point(thumb.X, scrollPlaces.ScrollTrack.Bottom + 50));
+        Check(scrollPlaces.ListColumns == 2 && scrollMax > 0 && ui.PanelStateNow.WristScroll == scrollMax,
+            $"Dragging the list's scroll thumb to the bottom on a 3 x 3 grid stops at the end of its two-column list ({ui.PanelStateNow.WristScroll} of {scrollMax} px)");
+        ui.Act(DashboardAction.WristLayoutEdit);
         ui.SetWristGrid(4, 2, fourByTwo.ToArray());
 
         // A saved pattern placed on the wrist menu drops out of it when the pattern is deleted.
-        ui.SetWristGrid(9, 2, [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:SmoothReset", "toggle:Walls", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:DirectWalk", "toggle:RubberBand", null, null]); // ten toggles on the menu, so the pattern card is within the visible part of the list
+        ui.SetWristGrid(10, 2, [.. WristMenu.Items.Select(item => item.Mode.ToString()), "toggle:IdleBobbing", "toggle:FloorBounce", "toggle:CeilingBounce", "toggle:SmoothReset", "toggle:Walls", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:DirectWalk", "toggle:RubberBand", "toggle:Freeze", "toggle:Swing", null, null]); // twelve toggles on the menu, so the pattern card is within the visible part of the list
         ui.Act(DashboardAction.WristLayoutEdit);
         string patternKey = ui.PanelStateNow.WristPatterns![0].Key;
-        Drag(ListRow(DashboardPanel.WristPalette(ui.PanelStateNow).ToList().FindIndex(e => e.Pattern == patternKey)), CellMiddle(16)); // the pattern card comes after the toggles
-        Check(Slots()[16] == WristEntry.PatternKey(patternKey) && ui.WristLayoutNow.Entries[^1].Pattern == patternKey,
+        Drag(ListRow(DashboardPanel.WristPalette(ui.PanelStateNow).ToList().FindIndex(e => e.Pattern == patternKey)), CellMiddle(18)); // the pattern card comes after the toggles
+        Check(Slots()[18] == WristEntry.PatternKey(patternKey) && ui.WristLayoutNow.Entries[^1].Pattern == patternKey,
             "A saved pattern can be dragged from the list onto the wrist menu");
         ui.Act(DashboardAction.Custom);
         ui.Act(DashboardAction.PatternRow);
         ui.Act(DashboardAction.DeletePattern);
         ui.Act(DashboardAction.ConfirmDelete);
-        Check(Slots()[16] is null && ui.WristLayoutNow.Entries.All(entry => !entry.IsPattern),
+        Check(Slots()[18] is null && ui.WristLayoutNow.Entries.All(entry => !entry.IsPattern),
             "Deleting a saved pattern takes its button off the wrist menu");
         ui.SetWristGrid(4, 2, fourByTwo.ToArray());
 

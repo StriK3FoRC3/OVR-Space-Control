@@ -108,10 +108,10 @@ internal static partial class Program
             foreach (var state in new[] { shown, big, widest })
                 DashboardPanel.DrawResetOffsetPage(graphics, state);
         Check(DashboardPanel.TextOverflows.Count == 0, "Reset Offset's page texts fit: " + string.Join("; ", DashboardPanel.TextOverflows.Distinct()));
-        // The page itself fits (card bottom against the page limit). With eight pages the sidebar holds at most three hint lines, so no page keeps its wrist hint there: it stands in the top block on every page.
+        // The page itself fits (card bottom against the page limit). With ten pages the sidebar holds at most three hint lines, so no page keeps its wrist hint there: it stands in the top block on every page.
         var fits = Enumerable.Range(0, Gimmicks.Pages.Length).Select(i => (Page: Gimmicks.Pages[i].Name, Fit: DashboardPanel.GimmickPageFit(shown with { Gimmick = i }))).ToList();
-        Check(Gimmicks.Pages.Length == 8 && fits.All(f => f.Fit.Bottom <= DashboardPanel.GimmickPageBottom && !f.Fit.HintInSidebar),
-            $"Every Gimmicks page fits above y {DashboardPanel.GimmickPageBottom} with eight pages and has its wrist hint in the top block, the same place on every page (bottoms: " +
+        Check(Gimmicks.Pages.Length == 10 && fits.All(f => f.Fit.Bottom <= DashboardPanel.GimmickPageBottom && !f.Fit.HintInSidebar),
+            $"Every Gimmicks page fits above y {DashboardPanel.GimmickPageBottom} with ten pages and has its wrist hint in the top block, the same place on every page (bottoms: " +
             string.Join(", ", fits.Select(f => $"{f.Page} {f.Fit.Bottom}")) + ")");
 
         // Steppers by one over the whole range, the saved copy, limits.
@@ -173,11 +173,11 @@ internal static partial class Program
         Check(at == Array.FindIndex(WristMenu.Toggles, item => item.Toggle == WristToggle.SmoothReset) + 1 && WristMenu.Toggles[at] == (WristToggle.ResetOffset, "Offset", "Reset offset") &&
             WristMenu.Toggles[(at + 1)..].Select(item => item.Toggle).SequenceEqual([WristToggle.RollForward45, WristToggle.RollBack45, WristToggle.RollForward90, WristToggle.RollBack90]) &&
             WristEntry.ForToggle(at).Key == "toggle:ResetOffset" && WristEntry.ForToggle(at).Label == "Offset" &&
-            values[^2] == WristToggle.RubberBand && values[^1] == WristToggle.ResetOffset && (int)WristToggle.RollBack90 == 14 && (int)WristToggle.RubberBand == 15 && (int)WristToggle.ResetOffset == 16 &&
+            values[^4] == WristToggle.RubberBand && values[^3] == WristToggle.ResetOffset && values[^2] == WristToggle.Freeze && values[^1] == WristToggle.Swing && (int)WristToggle.RollBack90 == 14 && (int)WristToggle.RubberBand == 15 && (int)WristToggle.ResetOffset == 16 &&
             WristMenu.Toggles.Any(item => item.Toggle == WristToggle.RubberBand) &&
             !WristLayout.DefaultSlots().Contains("toggle:ResetOffset") && !WristLayout.All.Entries.Any(e => e.Toggle == WristToggle.ResetOffset) &&
             WristLayout.Palette(WristLayout.DefaultSlots(), null).Any(e => e.Toggle == WristToggle.ResetOffset),
-            "The Offset button is in the wrist catalog after Smooth reset and before the four Roll buttons, saved as toggle:ResetOffset, optional, and in the editor list; RubberBand (a gimmick toggle, in the catalog) and ResetOffset end the enum");
+            "The Offset button is in the wrist catalog after Smooth reset and before the four Roll buttons, saved as toggle:ResetOffset, optional, and in the editor list; RubberBand (a gimmick toggle, in the catalog) and ResetOffset come before Freeze and Swing, which end the enum");
 
         using var window = new MainWindow(connectOnShow: false);
         window.AssumeDriverReady(true);

@@ -72,6 +72,7 @@ internal sealed class SmoothReturn
     private double verticalDriver, verticalCalibration;
     private Quaternion swingDriver = Quaternion.Identity, swingCalibration = Quaternion.Identity;
     private CalibrationSnapshot? toCalibration;
+    private Matrix34? seatedFrom; // the shown seated origin seen through the start (S K^-1), when it is not the start's own; null: it just follows
     private CarryBrake calibrationCarry;
     private double calibrationAge, driverSecondsLeft;
     private Vector3[] rawCorners = [], cornerGaps = [];
@@ -233,6 +234,7 @@ internal sealed class SmoothReturn
             plan.cornerGaps = currentCorners.Length == plan.rawCorners.Length
                 ? [.. plan.rawCorners.Select((raw, i) => currentCorners[i] - k0.Unrotate(raw - k0.Position))]
                 : [.. plan.rawCorners.Select(_ => Vector3.Zero)];
+            plan.seatedFrom = SeatedUnder(start.Start, start.Current);
         }
 
         // The short way: the twists of the two layers add up; more than a half turn goes the other way round in one layer.
@@ -392,7 +394,32 @@ internal sealed class SmoothReturn
             back = Quaternion.Normalize(back * calibrationCarry.TurnLeft(calibrationAge + t));
             shift -= calibrationCarry.Left(calibrationAge + t);
         }
-        return Shown(toCalibration!, rawCorners, cornerGaps, (float)(1 - progress), back, pivot, shift);
+        var to = seatedFrom is { } from ? toCalibration! with { SeatedOrigin = SeatedAt(from, toCalibration!.SeatedOrigin!.Value, t) } : toCalibration!;
+        return Shown(to, rawCorners, cornerGaps, (float)(1 - progress), back, pivot, shift);
+    }
+
+    /// <summary>
+    /// The shown seated origin seen through the start (S K^-1), so that the layer's way back from the start shows it again at the flight's beginning; null when that is the start's own
+    /// (or one of the two has none). They differ when SteamVR's seated origin alone was reset under a held movement: the start has the new one, the screen is still moved.
+    /// </summary>
+    private static Matrix34? SeatedUnder(CalibrationSnapshot start, CalibrationSnapshot current)
+    {
+        if (start.SeatedOrigin is not { } to || current.SeatedOrigin is not { } seen) return null;
+        Matrix34 s = start.Origin, k = current.Origin;
+        Vector3 Axis(Vector3 a) => s.Rotate(k.Unrotate(seen.Rotate(a)));
+        var from = Matrix34.FromBasis(Axis(Vector3.UnitX), Axis(Vector3.UnitY), Axis(Vector3.UnitZ), s.Transform(k.Unrotate(seen.Position - k.Position)));
+        return from.Matches(to) ? null : from;
+    }
+
+    /// <summary>The seated origin on its way from <paramref name="from"/> to the start's: flat, up and turn each go with their share of the flight.</summary>
+    private Matrix34 SeatedAt(Matrix34 from, Matrix34 to, double t)
+    {
+        Vector3 gap = from.Position - to.Position, high = up * Vector3.Dot(up, gap);
+        // A turn in place has no horizontal way (HorizontalProgress is 1 at once): the flat part goes with the turn.
+        double flat = distancePlan > 0 ? 1 - HorizontalProgress(t) : 1 - TurnProgress(t);
+        Vector3 position = to.Position + (gap - high) * (float)flat + high * (float)(1 - VerticalProgress(t));
+        var turn = Quaternion.Slerp(FlightSteering.Orientation(from), FlightSteering.Orientation(to), (float)TurnProgress(t));
+        return Matrix34.FromBasis(Vector3.Transform(Vector3.UnitX, turn), Vector3.Transform(Vector3.UnitY, turn), Vector3.Transform(Vector3.UnitZ, turn), position);
     }
 
     /// <summary>The starting calibration moved back by a layer's remaining motion: <paramref name="back"/> turns (about <paramref name="pivot"/>) after the head's way <paramref name="shift"/> is taken out.</summary>
@@ -448,6 +475,7 @@ internal sealed class SmoothReturn
     public static CalibrationSnapshot CarriedCalibration(CalibrationSnapshot start, CalibrationSnapshot current, Vector3 seenHead, CarryBrake carry, double t)
     {
         t = Math.Max(0, t);
+        if (SeatedUnder(start, current) is { } from) start = start with { SeatedOrigin = from };
         var (delta, turn) = CalibrationLayerState(start, current, seenHead);
         delta += carry.Left(0) - carry.Left(t);
         var layer = Quaternion.Normalize(carry.TurnLeft(0) * Quaternion.Conjugate(carry.TurnLeft(t)) * turn);
@@ -504,11 +532,11 @@ internal sealed class SmoothReturn
     public static int StepAcceleration(int value, bool up) => StepByOne(value, up, AppSettings.MinSmoothResetAcceleration, AppSettings.MaxSmoothResetAcceleration);
     public static int StepSmoothness(int value, bool up) => Step(SmoothnessLadder, value, up);
 
-    /// <summary>Max flight time: 3 .. 300 seconds in steps of 1, then Off (0). Up from 300 is Off, up from Off stays Off, down from Off is 300; a value of 0 or less is Off.</summary>
+    /// <summary>Max flight time: Off (0), then 3 .. 300 seconds in steps of 1. Down from 3 is Off, down from Off stays Off, up from Off is 3; a value of 0 or less is Off.</summary>
     public static int StepMaxSeconds(int value, bool up)
     {
-        if (value <= 0) return up ? 0 : AppSettings.MaxSmoothResetMaxSeconds;
-        if (up && value >= AppSettings.MaxSmoothResetMaxSeconds) return 0;
+        if (value <= 0) return up ? AppSettings.MinSmoothResetMaxSeconds : 0;
+        if (!up && value <= AppSettings.MinSmoothResetMaxSeconds) return 0;
         return StepByOne(value, up, AppSettings.MinSmoothResetMaxSeconds, AppSettings.MaxSmoothResetMaxSeconds);
     }
 }

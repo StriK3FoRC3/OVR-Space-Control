@@ -49,7 +49,9 @@ internal sealed partial class MainWindow
             snapRollPivot, snapRollInstant, snapRollMs, snapRollDirection, snapRollDelayMs, snapRollAbsolute, snapRollOffsetCm,
             resetOffsetCm[0], resetOffsetCm[1], resetOffsetCm[2], resetOffsetCm[3], resetOffsetSlot,
             rubberBandSpringiness, rubberBandStrength, rubberBandResistance, rubberBandGravity, rubberBandFloor, rubberBandDragSteps, rubberBandAcceleration, rubberBand3D, rubberBandReturnRotation, rubberBandTurnResistance,
-            resetOffsetAdvanced, resetOffsetEdit, ResetOffsetEditValues, resetOffsetFromHeadset);
+            resetOffsetAdvanced, resetOffsetEdit, ResetOffsetEditValues, resetOffsetFromHeadset,
+            freezeHeight, swingPivotCm, swingBoostPercent, swingBrakePercent, WristEditorOpen ? wristGlide.Shown : null, swingFromCenter,
+            freezeTrackers, swingKick, SwingKickNoFeet);
 
     private string EditingName
     {
@@ -164,6 +166,13 @@ internal sealed partial class MainWindow
         RubberBandAcceleration = rubberBandAcceleration,
         RubberBand3D = rubberBand3D,
         RubberBandReturnRotation = rubberBandReturnRotation,
+        FreezeHeight = freezeHeight,
+        FreezeTrackers = freezeTrackers,
+        SwingPivotCm = swingPivotCm,
+        SwingBoostPercent = swingBoostPercent,
+        SwingBrakePercent = swingBrakePercent,
+        SwingFromCenter = swingFromCenter,
+        SwingKick = swingKick,
         SmoothResetOnController = smoothResetOnController,
         SmoothResetSpeed = smoothResetSpeed,
         SmoothResetAcceleration = smoothResetAcceleration,

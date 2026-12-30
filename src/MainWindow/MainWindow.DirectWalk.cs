@@ -9,8 +9,8 @@ internal sealed partial class MainWindow
 
     internal void StopDirectWalk() => directWalkMode = false;
 
-    /// <summary>Direct Walk is on: the Action button does nothing (no Space Drag, teleport or flight). Reset still resets.</summary>
-    internal bool ActionIgnoredNow => directWalkMode;
+    /// <summary>Direct Walk or Freeze is on: the Action button does nothing (no Space Drag, teleport or flight). Reset still resets.</summary>
+    internal bool ActionIgnoredNow => directWalkMode || freezeMode;
 
     /// <summary>
     /// Direct Walk acts (the sticks are read as the turn set, and with "Lock sticks" on taken from the game). Not while another gimmick is still turning or falling

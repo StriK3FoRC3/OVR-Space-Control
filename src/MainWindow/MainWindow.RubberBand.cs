@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
     private const int RubberBandResendMs = 500;
 
     /// <summary>
-    /// Smooth Reset flies while Rubber Band is on: the band is suspended (UpdateRubberBand writes no block, no re-send and no KeepOffsetForBand). The block stays in the channel until the driver has acked the hand-over (its capture takes the
+    /// Smooth Reset flies while Rubber Band is on: the band is suspended (UpdateRubberBand writes no block, no re-send and no KeepDriverOffset). The block stays in the channel until the driver has acked the hand-over (its capture takes the
     /// band's motion and the band yields to it); then the app takes it back once (<see cref="rubberBandBlockTaken"/>). A landing arms the band at the start (ResetPlaySpace); a flight that is stopped or dropped leaves it to arm where the user is.
     /// </summary>
     private bool rubberBandSuspended, rubberBandBlockTaken;
@@ -141,7 +141,7 @@ internal sealed partial class MainWindow
             if (rotationDriver.SetBand(block.Epoch, block.Rotate, block.Floor, block.Omega, block.Damping, block.Gravity, block.Axis, block.Limit, block.TurnDamping, block.KeepTurn, block.FreeTurn, block.Paused))
                 (rubberBandWritten, rubberBandWrittenAt) = (block, now);
         }
-        rotationDriver.KeepOffsetForBand();
+        rotationDriver.KeepDriverOffset();
     }
 
     /// <summary>

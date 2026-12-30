@@ -5,7 +5,7 @@ internal sealed partial class DashboardPanel
 {
     // The gimmick pages are settings only: no control turns a gimmick on or off (only the wrist menu does), except Idle Bobbing's main switch.
     // Add a gimmick: an entry in Gimmicks.All (name, hint, hit test, drawing) and a cell list below; the sidebar and the top block read the registry.
-    public const int MaxGimmicks = 8;
+    public const int MaxGimmicks = 10;
     private static Rectangle GimmickTab(int index) => new(SidebarItemX, 138 + index * 54, SidebarItemWidth, 48);
 
     // Hint and description lines step 21; two columns of 422 with a 10 px gap; the smaller card bottom pad is the first fallback of a full page.
@@ -128,6 +128,8 @@ internal sealed partial class DashboardPanel
                 new(RowKind.Switch, "Lock sticks", "", DashboardAction.DirectWalkLockSticks, On: state.DirectWalkLockSticks, Hint: "The game doesn't get the sticks while Direct Walk is on.")
             ];
         if (page == Gimmicks.RubberBandPage) return RubberBandCells(state);
+        if (page == Gimmicks.FreezePage) return FreezeCells(state);
+        if (page == Gimmicks.SwingPage) return SwingCells(state);
         if (page == Gimmicks.SnapRollPage)
             return
             [

@@ -530,6 +530,8 @@ internal sealed class PlaySpace(
 
     private CalibrationSnapshot? startingCalibration;
     private CalibrationSnapshot? lastPreview;
+    private CalibrationSnapshot? adoptedRead; // SteamVR's read as last taken for the start, before its height was corrected
+    private float? wallsFromY; // standing Y from which the shown walls are SteamVR's own (taken as read at an adoption); null: they are the start's
     private SpaceFlip? flip;
 
     /// <summary>The turn of the tracked space (Australian mode) the driver applies now, or null while it is upright.</summary>
@@ -668,6 +670,8 @@ internal sealed class PlaySpace(
     /// seated origin, never the corners) is neither the start's nor the shown one's, takes it. If SteamVR's calibration is on screen it is adopted: it becomes the start and what is shown
     /// (what the app had moved on the calibration layer is gone, as SteamVR showed it) and is shown again with the flip. If the app's own preview is on screen (it showed a moment ago, or after
     /// the event that asked for this check) only the start becomes the read: nothing jumps and a later Reset goes there.
+    /// A read at the shown height (a recenter keeps the height on screen, which is this app's) becomes the start with the old start's height, so the real floor is kept.
+    /// A read at the shown standing origin that is not the start's (or any under a flip) changed only the seated origin: the start takes just that and keeps its place and walls.
     /// Without <paramref name="force"/> it reads only after a quiet <see cref="NoteChaperoneChanged"/>, at most every <see cref="LiveReadCacheMs"/>, and not within <see cref="LiveReadCacheMs"/> of this app's own last show.
     /// <paramref name="changing"/> runs only when the read is adopted, before it. A failed read changes nothing and is tried again after <see cref="LiveReadCacheMs"/>.
     /// Every read under a held preview is followed by a show (the read may have disturbed what is on screen). Returns true when the start changed. Nothing is read while nothing was previewed.
@@ -698,16 +702,29 @@ internal sealed class PlaySpace(
         startCheckedAt = now;
         if (live is not null) startStale = false;
         // The same place as the start: nothing changed. The same place as what is shown: the read tells nothing new (it must never turn the app's own movement into the start).
-        bool changed = live is not null && !SamePlace(live, start) && !SamePlace(live, shown);
+        // The same place as the read last taken: nothing new either, although the start made from it may have another height.
+        bool changed = live is not null && !SamePlace(live, start) && !SamePlace(live, shown) &&
+            !(adoptedRead is { } adopted && SamePlace(live, adopted));
+        // The standing origin is what this app shows: only the seated origin is new, so the start keeps its place, height and walls.
+        // With no offset and no flip there is no place to protect (new walls are taken as before).
+        bool seatedOnly = changed && live!.Origin.Matches(shown.Origin) && (flip is not null || !live.Origin.Matches(start.Origin));
+        bool floorKept = changed && !seatedOnly && KeptShownHeight(live!, shown) && SameUp(live!, start);
+        // SteamVR kept this app's walls: their lowest point is the shown one's. They then move by what the app moved them.
+        bool ownWalls = floorKept && flip is null && SameWallBase(live!, shown);
+        CalibrationSnapshot? newStart = seatedOnly ? start with { SeatedOrigin = live!.SeatedOrigin }
+            : floorKept ? WithFloorOf(live!, start, ownWalls ? live!.Origin.TY - (wallsFromY ?? start.Origin.TY) : 0) : live;
         if (changed && !ownPreviewSeen)
         {
             changing?.Invoke(); // may re-enter through RestorePreview: the assignments below win
             liveRead = null;
-            startingCalibration = lastPreview = live;
+            (startingCalibration, lastPreview, adoptedRead) = (newStart, seatedOnly ? shown with { SeatedOrigin = live!.SeatedOrigin } : live, live);
+            if (!seatedOnly && !ownWalls) wallsFromY = live!.Origin.TY; // the shown walls are now SteamVR's own at this height
         }
-        else if (changed) startingCalibration = live;
-        Trace?.Invoke(() => $"Start check ({caller}): start Y {HeightText(start)}, shown Y {HeightText(shown)}, live Y {(live is null ? "read failed" : HeightText(live))}, forced {force}, chaperone event noted {eventNoted}, own move recent {ownPreviewSeen}, " +
-            (!changed ? "start kept" : !ownPreviewSeen ? "SteamVR's read taken as start and shown" : $"start taken from a read right after the app's own move (new start Y {HeightText(startingCalibration)}, no guard)"));
+        else if (changed) (startingCalibration, adoptedRead) = (newStart, live);
+        Trace?.Invoke(() => $"Start check ({caller}): start Y {HeightText(start)}, shown Y {HeightText(shown)}, live Y {(live is null ? "read failed" : HeightText(live))}, " +
+            $"places start {PlaceText(start)}, shown {PlaceText(shown)}, live {PlaceText(live)}, forced {force}, chaperone event noted {eventNoted}, own move recent {ownPreviewSeen}, " +
+            (!changed ? "start kept" : !ownPreviewSeen ? "SteamVR's read taken as start and shown" : $"start taken from a read right after the app's own move (new start Y {HeightText(newStart)}, no guard)") +
+            (changed ? seatedOnly ? ", only the seated origin changed: the start keeps its place" : HeightNote(live!, start, shown) : ""));
         if (reshow)
         {
             showPreview(Shown(lastPreview!));
@@ -718,6 +735,37 @@ internal sealed class PlaySpace(
 
     private static bool SamePlace(CalibrationSnapshot a, CalibrationSnapshot b) =>
         a.Origin.Matches(b.Origin) && (a.SeatedOrigin is not { } x || b.SeatedOrigin is not { } y || x.Matches(y));
+
+    private const float SameHeight = .002f; // the same 2 mm as Matrix34.Matches
+
+    /// <summary>SteamVR's recenter takes a new place and heading but keeps the height on screen, which is this app's.</summary>
+    private static bool KeptShownHeight(CalibrationSnapshot live, CalibrationSnapshot shown) => Math.Abs(live.Origin.TY - shown.Origin.TY) < SameHeight;
+
+    /// <summary>The same up axis: in a tilted read height, X and Z are mixed, so its height cannot be replaced.</summary>
+    private static bool SameUp(CalibrationSnapshot a, CalibrationSnapshot b) => Vector3.DistanceSquared(a.Origin.Rotate(Vector3.UnitY), b.Origin.Rotate(Vector3.UnitY)) < .000004f;
+
+    private static bool SameWallBase(CalibrationSnapshot a, CalibrationSnapshot b) =>
+        a.Corners.Length > 0 && b.Corners.Length > 0 && Math.Abs(a.Corners.Min(c => c.Y) - b.Corners.Min(c => c.Y)) < SameHeight;
+
+    /// <summary>The read with the start's height. Corners are relative to the origin: they move up by <paramref name="lift"/> so this app's walls stay where they are in the room.</summary>
+    private static CalibrationSnapshot WithFloorOf(CalibrationSnapshot live, CalibrationSnapshot start, float lift) =>
+        live with { Origin = live.Origin with { TY = start.Origin.TY }, Corners = lift == 0 ? live.Corners : [.. live.Corners.Select(corner => corner + new Vector3(0, lift, 0))] };
+
+    /// <summary>The end of the start check's trace line: what happened to the height of a read that was taken and had kept the shown one.</summary>
+    private static string HeightNote(CalibrationSnapshot live, CalibrationSnapshot start, CalibrationSnapshot shown) =>
+        !KeptShownHeight(live, shown) || Math.Abs(live.Origin.TY - start.Origin.TY) < SameHeight ? ""
+        : SameUp(live, start) ? $", start height corrected from {HeightText(live)} to {HeightText(start)} (SteamVR had kept the app's height)"
+        : ", start height not corrected: the read is tilted";
+
+    /// <summary>A calibration for the trace: place, heading in degrees and the height of its lowest wall corner.</summary>
+    private static string PlaceText(CalibrationSnapshot? calibration)
+    {
+        if (calibration is null) return "read failed";
+        var at = calibration.Origin.Position;
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        string walls = calibration.Corners.Length > 0 ? calibration.Corners.Min(c => c.Y).ToString("0.000", invariant) : "none";
+        return string.Create(invariant, $"({at.X:0.000}, {at.Y:0.000}, {at.Z:0.000}) yaw {Heading(calibration.Origin) * 180 / MathF.PI:0.0} walls Y {walls}");
+    }
 
     private static bool Recent(long now, long? then) => then is long at && now - at is var age && age >= 0 && age < LiveReadCacheMs;
 
@@ -884,6 +932,7 @@ internal sealed class PlaySpace(
             CalibrationSnapshot target = ResetTarget(pose)!;
             showPreview(Shown(target));
             lastPreview = target;
+            wallsFromY = null; // built from the start: its walls
             lastShownAt = lastMovedAt = CacheClock();
             Trace?.Invoke(() => $"Reset landing ({caller}): start Y {HeightText(startingCalibration)}, shown Y before {HeightText(shownBefore)}, target Y {HeightText(target)}, pose {pose}, start check changed the start {startChanged}");
             return "Play space restored.";
@@ -906,6 +955,8 @@ internal sealed class PlaySpace(
         hidePreview();
         startingCalibration = null;
         lastPreview = null;
+        adoptedRead = null;
+        wallsFromY = null;
         flip = null;
         startStale = false;
         startStaleAt = 0;

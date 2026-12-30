@@ -260,6 +260,8 @@ internal static partial class Program
             Visit();
             repeat.Act(DashboardAction.GimmickItem + Gimmicks.RubberBandPage); // Rubber Band's page
             Visit();
+            repeat.Act(DashboardAction.GimmickItem + Gimmicks.SwingPage); // Swing's page
+            Visit();
             repeat.Act(DashboardAction.GimmickItem + Gimmicks.SnapRollPage); // Snap Roll's page (Rotation is Smooth by default, so its Roll time stepper repeats)
             Visit();
             repeat.Act(DashboardAction.GimmickItem + Gimmicks.BobbingPage); // Idle Bobbing's page (bobbing is on from the Flight Mode step above)
@@ -375,10 +377,10 @@ internal static partial class Program
             var flyRows = DashboardPanel.ModeRows(flyShown).Where(row => row.Enabled && row.Kind != RowKind.Badge).ToList();
             Check(ClickCentreGives(flyShown, DashboardAction.FlySpeedDown) &&
                 flyRows.All(row => DashboardPanel.HitTest(Centre(row.Kind == RowKind.Stepper ? row.Minus : row.Tile), flyOpen) != row.Action) && DashboardPanel.HitTest(Centre(TargetOf(flyShown, DashboardAction.GravityDown)), flyOpen) == DashboardAction.None &&
-                ClickCentreGives(flyOpen, DashboardAction.GimmickItem) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 1) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 2) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 3) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 4) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 5) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 6) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 7) && !HasTarget(flyOpen, DashboardAction.GimmickItem + 8) &&
+                ClickCentreGives(flyOpen, DashboardAction.GimmickItem) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 1) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 2) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 3) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 4) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 5) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 6) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 7) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 8) && ClickCentreGives(flyOpen, DashboardAction.GimmickItem + 9) && !HasTarget(flyOpen, DashboardAction.GimmickItem + 10) &&
                 TargetOf(flyOpen, DashboardAction.GimmickItem) == TargetOf(flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Teleport }, DashboardAction.Normal) &&
                 DashboardPanel.HitTest(new PointF(100, 177), flyOpen with { GimmicksOpen = false, Mode = TeleportMode.Teleport }) == DashboardAction.Normal,
-                "The Gimmicks page lists Australian Mode, Spiderman Mode, Direct Walk, Rubber Band, Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll where the Teleport list sits, and the mode's own controls do not answer behind it");
+                "The Gimmicks page lists Australian Mode, Spiderman Mode, Direct Walk, Rubber Band, Freeze, Swing, Idle Bobbing, Smooth Reset, Reset Offset and Snap Roll where the Teleport list sits, and the mode's own controls do not answer behind it");
             gimmicks.Act(DashboardAction.GimmickItem);
             gimmicks.Act(DashboardAction.Gimmicks);
 
@@ -487,7 +489,7 @@ internal static partial class Program
             wrist.Act(DashboardAction.WristLayoutEdit);
             var listed = DashboardPanel.WristPalette(wrist.PanelStateNow);
             int australianRow = listed.FindIndex(entry => entry.Key == "toggle:Australian");
-            var australianCard = DashboardPanel.WristCard(australianRow, 0);
+            var australianCard = DashboardPanel.WristEditorGeometryFor(wrist.PanelStateNow).Card(australianRow, 0);
             var cardMiddle = new Point(australianCard.X + australianCard.Width / 2, australianCard.Y + australianCard.Height / 2);
             bool inList = australianRow >= 0 && listed[australianRow].Label == "Australian";
             wrist.PointerAt(cardMiddle, true);

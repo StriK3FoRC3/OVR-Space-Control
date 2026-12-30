@@ -1,7 +1,7 @@
 // Program: self-test "uniform sizes" (spec section 15): stepper width and buttons, row tile heights and steps, Gimmicks spacing, sidebar band, top-right buttons, card text inset, the one control text size.
 internal static partial class Program
 {
-    /// <summary>The page has a sidebar on its left (x 16..222): the Teleport pages and the Gimmicks tab. Info has one too, but its topic list keeps 40 / 46 px items (12 topics must fit) and is not measured.</summary>
+    /// <summary>The page has a sidebar on its left (x 16..222): the Teleport pages and the Gimmicks tab. Info has one too, but its topic list keeps 44 / 50 px items (11 topics must fit) and is not measured.</summary>
     private static bool UniformSidebarPage(PanelState state) => !state.InfoOpen && (state.GimmicksOpen || !state.SettingsOpen && DashboardPanel.IsTeleportCategory(state.Mode));
 
     /// <summary>The actions of sidebar items (mode items, saved pattern rows, pager, New pattern, gimmick items).</summary>

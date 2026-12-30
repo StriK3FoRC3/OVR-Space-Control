@@ -15,6 +15,8 @@ internal sealed partial class MainWindow
     /// <summary>A press or release of the desktop mouse or the VR pointer at a panel position (a press on a stepper's value counts toward its reset).</summary>
     private void PointerPress(PointF panelPoint, bool down, bool inVr)
     {
+        // A press in the wrist editor's Menu card ends a gliding picture at once: what is pressed is the picture at rest.
+        if (down && WristEditorOpen && WristEditorPlaces.MenuCard.Contains(Point.Truncate(panelPoint))) wristGlide.Stop();
         var state = State;
         var target = DashboardPanel.HitTarget(panelPoint, state);
         var action = target.Action;
@@ -62,8 +64,8 @@ internal sealed partial class MainWindow
     private void HandlePointer(DashboardAction action, bool down, bool inVr, DashboardAction valueOf = DashboardAction.None)
     {
         // The list only scrolls by its scrollbar or the wheel: pressing and dragging an item in it picks that item up instead.
-        if (HandleScrollPointer(wristScroll, WristEditorOpen, DashboardAction.WristScroll, Rectangle.Empty, DashboardPanel.WristScrollTrack, WristScrollMax,
-                () => DashboardPanel.WristScrollThumb(wristScroll.Pixels, WristItemCount), action, down, inVr) ||
+        if (HandleScrollPointer(wristScroll, WristEditorOpen, DashboardAction.WristScroll, Rectangle.Empty, WristEditorPlaces.ScrollTrack, WristScrollMax,
+                () => WristEditorPlaces.ScrollThumb(wristScroll.Pixels, WristItemCount), action, down, inVr) ||
             HandleScrollPointer(pointScroll, PointEditorOpen, DashboardAction.PointScroll, DashboardPanel.PointListBounds, DashboardPanel.PointScrollTrack, PointScrollMax,
                 () => DashboardPanel.PointScrollThumb(pointScroll.Pixels, activePattern!.Points.Length), action, down, inVr) ||
             HandleScrollPointer(infoScroll, InfoScrollOpen, DashboardAction.InfoScroll, DashboardPanel.InfoBody, DashboardPanel.InfoScrollTrack, InfoScrollMax,

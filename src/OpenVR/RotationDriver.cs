@@ -1,10 +1,10 @@
-// RotationDriver (driver install/registration, pose channel, flight, stick lock, turn and band blocks) and DriverDiagnostics.
+// RotationDriver (driver install/registration, pose channel, flight, stick lock, turn and band blocks) and DriverDiagnostics. The Freeze and Swing blocks are in RotationDriver.Motion2.cs.
 using System.Diagnostics;
 using System.Numerics;
 using System.IO.MemoryMappedFiles;
 using System.Text.Json;
 
-internal sealed class RotationDriver : IDisposable
+internal sealed partial class RotationDriver : IDisposable
 {
     private const string DefaultChannelName = @"Local\OVRSpaceControl.Poses.v17";
     private readonly string channelName;
@@ -30,7 +30,7 @@ internal sealed class RotationDriver : IDisposable
     /// <summary>SteamVR lists this driver, but from another folder (an older copy), so that copy loads.</summary>
     public bool RegisteredElsewhere { get; private set; }
     /// <summary>Connected, but the driver lacks blocks this app uses (an older driver DLL is loaded).</summary>
-    public bool Outdated => Ready && !(SupportsTurn && SupportsTurnPoint && SupportsTurnJoin && SupportsTurnSet && SupportsBand && SupportsHandover && SupportsFlightGlide && SupportsFlip && (SupportsStickBlock || StickHooksFailed));
+    public bool Outdated => Ready && !(SupportsTurn && SupportsTurnPoint && SupportsTurnJoin && SupportsTurnSet && SupportsBand && SupportsFreezeDevices && SupportsSwing && SupportsHandover && SupportsFlightGlide && SupportsFlip && (SupportsStickBlock || StickHooksFailed));
     /// <summary>A current driver whose optional stick hooks did not install: it stamps the liveness frame (offset 524) but leaves flipVersion at 1 and stickLockVersion at 0. That is not an old driver; the app uses its own stick fallback.</summary>
     private bool StickHooksFailed => view is not null && viewSize >= AliveSize && view.ReadInt32(AliveOffset) != 0 && view.ReadInt32(FlipVersionOffset) == 1;
     /// <summary>Settings page note for these two states (shown when there is no install message).</summary>
@@ -60,7 +60,7 @@ internal sealed class RotationDriver : IDisposable
             try
             {
                 mapping = MemoryMappedFile.OpenExisting(channelName, MemoryMappedFileRights.ReadWrite);
-                // The band block (offset 760, view 840), the turn point (offset 748, view 760), the turn block (offset 704, view 748), the hand-over block (offset 636, view 704), the stick lock block (offset 528, view 636), the liveness stamp (offset 524, view 528), the flight block (offset 420), the stick block (offset 412), the flip block (offset 376), the diagnostics block (offset 196) and the
+                // The swing block (offset 888) and the freeze block (offset 840, both view 984), the band block (offset 760, view 840), the turn point (offset 748, view 760), the turn block (offset 704, view 748), the hand-over block (offset 636, view 704), the stick lock block (offset 528, view 636), the liveness stamp (offset 524, view 528), the flight block (offset 420), the stick block (offset 412), the flip block (offset 376), the diagnostics block (offset 196) and the
                 // flight smoothing word (offset 192) only exist in newer drivers; an older one maps just 528, 524, 480, 420, 412, 376, 196 or 192 bytes.
                 foreach (int size in ViewSizes)
                 {
@@ -90,7 +90,10 @@ internal sealed class RotationDriver : IDisposable
                 StopTurn(force: true);
                 // The same for a band left in the block: it would pull the offset back to an old anchor.
                 StopBand();
-                // The same driver may still hold a Reset's command 0 it has not run a pose with yet: KeepOffsetForBand waits for two publishes again. A new driver was just cleared above.
+                // And for Freeze (it would go on taking the walk off) and Swing (the driver puts the offset back to the swing's low point).
+                StopFreeze();
+                StopSwing();
+                // The same driver may still hold a Reset's command 0 it has not run a pose with yet: KeepDriverOffset waits for two publishes again. A new driver was just cleared above.
                 resetSequence = PoseSequence;
                 resetPending = sameDriver && view.ReadInt32(4) == 0;
                 Generation++;
@@ -122,7 +125,7 @@ internal sealed class RotationDriver : IDisposable
 
     public const string DiagnosticsUnavailable = "diagnostics unavailable (old driver, restart SteamVR)";
     private const int DiagnosticsSize = 376, FlipVersionOffset = 376, FlipSize = 412, StickOffset = 412, StickSize = 420, FlightOffset = 420, FlightSize = 480, FlightGlideSize = 524, AliveOffset = 524, AliveSize = 528,
-        StickLockOffset = 528, StickLockSize = 636, HandoverOffset = 636, CarryOffset = 648, HandoverSize = 704, TurnOffset = 704, TurnSize = 748, TurnPointOffset = 748, TurnPointSize = 760, BandOffset = 760, BandSize = 840, StickRawEntries = 8, StickRawEntrySize = 12;
+        StickLockOffset = 528, StickLockSize = 636, HandoverOffset = 636, CarryOffset = 648, HandoverSize = 704, TurnOffset = 704, TurnSize = 748, TurnPointOffset = 748, TurnPointSize = 760, BandOffset = 760, BandSize = 840, FreezeOffset = 840, SwingOffset = 888, Motion2Size = 984, StickRawEntries = 8, StickRawEntrySize = 12;
     /// <summary>The turn pivot code for "the fixed raw point written at <see cref="TurnPointOffset"/>" (0 = headset, 1..64 = device + 1).</summary>
     internal const int TurnPointPivot = 65;
     /// <summary>The turn block's pivot value 66 (turn version 4): SET, see <see cref="SetOffsetTurn"/>.</summary>
@@ -131,7 +134,7 @@ internal sealed class RotationDriver : IDisposable
     internal const float MaxTurnPoint = 100000;
     /// <summary>The driver's ranges for the band block (it ignores a block with a value outside them): omega rad/s, total damping 1/s (also the turn damping), gravity m/s^2, the floor limit in metres.</summary>
     internal const float MinBandOmega = .01f, MaxBandOmega = 50, MaxBandDamping = 200, MaxBandGravity = 200, MaxBandLimit = 100000;
-    private static readonly int[] ViewSizes = [BandSize, TurnPointSize, TurnSize, HandoverSize, StickLockSize, AliveSize,FlightGlideSize, FlightSize, StickSize, FlipSize, DiagnosticsSize, 196, 192];
+    private static readonly int[] ViewSizes = [Motion2Size, BandSize, TurnPointSize, TurnSize, HandoverSize, StickLockSize, AliveSize,FlightGlideSize, FlightSize, StickSize, FlipSize, DiagnosticsSize, 196, 192];
     public bool Connected => view is not null;
     public int ViewSize => viewSize;
     /// <summary>Counts every time the channel was opened (also a reopen of the same driver). A running roll belongs to one generation: when it changes, the app drops it.</summary>
@@ -283,7 +286,7 @@ internal sealed class RotationDriver : IDisposable
     /// <paramref name="turnDamping"/> (the total C of the rotation, 1/s) is the rotational spring's damping in return mode and the spin's slowing in free mode.
     /// The turn: <paramref name="keepTurn"/> (flag bit 2) makes the band pull only the position back, the turn the user made stays at once; <paramref name="freeTurn"/> (flag bit 3, keepTurn wins) has no rotational spring, the spin carries on and only the turn damping slows it;
     /// neither: the band turns you back. <paramref name="paused"/> (flag bit 4) makes the band stand still while it is set (the SteamVR dashboard is open). It never writes the command
-    /// (<see cref="KeepOffsetForBand"/> does) and never the driver's own fields at 804 / 808 and the reserved bytes 816..839. False: nothing was written (no band block, epoch 0, a value that is not finite, or no usable axis where one is needed).
+    /// (<see cref="KeepDriverOffset"/> does) and never the driver's own fields at 804 / 808 and the reserved bytes 816..839. False: nothing was written (no band block, epoch 0, a value that is not finite, or no usable axis where one is needed).
     /// </summary>
     internal bool SetBand(int epoch, bool rotate, bool floor, float omega, float damping, float gravity, Vector3 floorAxis, float floorLimit, float turnDamping, bool keepTurn = false, bool freeTurn = false, bool paused = false)
     {
@@ -344,14 +347,14 @@ internal sealed class RotationDriver : IDisposable
     internal bool ResetSeen => !resetPending || unchecked(PoseSequence - resetSequence) >= 4;
 
     /// <summary>
-    /// Keeps the offset for the band: a glide left running (command below 0) becomes command 2, and command 0 (a Reset) becomes 2 only once <see cref="ResetSeen"/> (the driver must have run a pose with command 0 before it is
-    /// replaced, or the Reset would be lost). Nothing while holding, with no channel, or for any other command.
+    /// Keeps the offset for the band, Freeze or Swing: a glide left running (command below 0; with <paramref name="overCancel"/> also a cancel, 3) becomes command 2, and command 0 (a Reset) becomes 2 only once <see cref="ResetSeen"/> (the driver must have run a pose with command 0
+    /// before it is replaced, or the Reset would be lost). Nothing while holding, with no channel, or for any other command.
     /// </summary>
-    internal void KeepOffsetForBand()
+    internal void KeepDriverOffset(bool overCancel = false)
     {
         if (view is null || holding) return;
         int command = view.ReadInt32(4);
-        if (command < 0) view.Write(4, 2);
+        if (command < 0 || overCancel && command == 3) view.Write(4, 2);
         else if (command == 0 && ResetSeen)
         {
             view.Write(4, 2);
@@ -793,7 +796,7 @@ internal sealed class RotationDriver : IDisposable
         SetBrake(0);
         view?.Write(4, 0);
         holding = false;
-        resetSequence = PoseSequence; // the driver has to run poses with command 0 before it may be replaced (KeepOffsetForBand)
+        resetSequence = PoseSequence; // the driver has to run poses with command 0 before it may be replaced (KeepDriverOffset)
         resetPending = view is not null;
     }
 
@@ -811,6 +814,8 @@ internal sealed class RotationDriver : IDisposable
         {
             StopTurn(force: true);
             StopBand();
+            StopFreeze();
+            StopSwing();
             SetFlip(SpaceFlip.None);
             SetStickInvert(false);
             SetStickBlock(false);
@@ -822,6 +827,8 @@ internal sealed class RotationDriver : IDisposable
         view = null;
         haveLastOffset = false;
         lastBand = default;
+        lastFreeze = default;
+        lastSwing = default;
         resetPending = false;
         lastFlightOffset = default;
         mapping?.Dispose();

@@ -34,6 +34,7 @@ internal static partial class Program
         PreviewTeleportPages(settingsPreview, folder);
         PreviewPatternAnimation(folder);
         PreviewPressBob(folder);
+        PreviewWristGlide(folder);
         // The Gimmicks tab (Australian Mode): off and on, then Invert left/right with no stick axes found and with four.
         var gimmicksPage = new PanelState(true, TeleportMode.SpaceDrag, CircleControls.Default, "Australian mode on. You are standing on the ceiling.", true, GimmicksOpen: true);
         settingsPreview.Render(gimmicksPage);
@@ -64,6 +65,13 @@ internal static partial class Program
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-rubber-band.png"));
         settingsPreview.Render(rubberBandPage with { RubberBandSpringiness = 100, RubberBandStrength = 100, RubberBandResistance = 99, RubberBandTurnResistance = 100, RubberBandGravity = 100, RubberBandFloor = false, RubberBandDragSteps = 400, RubberBandAcceleration = 12.75m, RubberBand3D = true, RubberBandReturnRotation = false, Status = "Rubber Band on. You are anchored here." });
         settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-rubber-band-custom.png"));
+        // Freeze and Swing (the fifth and sixth gimmick): their pages with the defaults.
+        settingsPreview.Render(gimmicksPage with { Gimmick = Gimmicks.FreezePage, Status = "Freeze off." });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-freeze.png"));
+        settingsPreview.Render(gimmicksPage with { Gimmick = Gimmicks.SwingPage, Status = "Swing off." });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-swing.png"));
+        settingsPreview.Render(gimmicksPage with { Gimmick = Gimmicks.SwingPage, SwingFromCenter = true, Status = "Swing off." });
+        settingsPreview.SavePreview(Path.Combine(folder, "gimmicks-swing-center.png"));
         // Snap Roll (the last Gimmicks page, not a gimmick): the defaults, a tracker as the rotation point (named), and Instant rotation (Roll time dimmed).
         var snapRollPage = gimmicksPage with { Gimmick = Gimmicks.SnapRollPage, Status = "Ready." };
         settingsPreview.Render(snapRollPage);
@@ -207,6 +215,10 @@ internal static partial class Program
         var spidermanWrist = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "toggle:Boundaries", "toggle:Australian", "toggle:Spiderman", "toggle:NextWall", null], 4, 2, null);
         SaveWrist(WristMenu.Render(null, spidermanWrist, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Spiderman), "Place walls", WristToggleState.Bit(WristToggle.Boundaries))), spidermanWrist, "wrist-menu-spiderman-on.png");
         SaveWrist(WristMenu.Render(TeleportMode.Flight, spidermanWrist, null, true, new WristToggleState(0, "Place walls", WristToggleState.Bit(WristToggle.NextWall))), spidermanWrist, "wrist-menu-spiderman-off.png");
+        // Freeze on: the modes and the other gimmicks are greyed; Freeze is lit, Idle bobbing, Show boundaries and Offset work as usual.
+        var frozenWrist = WristLayout.Create(["SpaceDrag", "Flight", "Teleport", "toggle:Australian", "toggle:DirectWalk", "toggle:Swing", "toggle:Freeze", "toggle:IdleBobbing", "toggle:Boundaries", "toggle:ResetOffset"], 4, 3, null);
+        int frozenBits = WristToggleState.Bit(WristToggle.Australian) | WristToggleState.Bit(WristToggle.DirectWalk) | WristToggleState.Bit(WristToggle.Swing);
+        SaveWrist(WristMenu.Render(null, frozenWrist, null, true, new WristToggleState(WristToggleState.Bit(WristToggle.Freeze) | WristToggleState.Bit(WristToggle.Boundaries), "Place walls", frozenBits, "Offset", ModesUnavailable: true)), frozenWrist, "wrist-menu-freeze-on.png");
         var editorWide = editorBase with { WristColumns = 5, WristRows = 3, WristSlots =
             ["Flight", "toggle:IdleBobbing", null, "pattern:Pattern 2.json", "toggle:Walls",
              null, "SpaceDrag", "toggle:Boundaries", null, null,
@@ -232,6 +244,19 @@ internal static partial class Program
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-1x1-empty.png"));
         settingsPreview.Render(editorBase with { WristColumns = 2, WristRows = 1, WristSlots = ["SpaceDrag", "Flight"] });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-2x1.png"));
+        // How the picture and the list share the width: a tall grid, the two extreme shapes, a square one and an empty menu.
+        string?[] slots4x6 = [.. WristLayout.Catalog(editorPatterns).Take(20).Select(entry => entry.Key), .. new string?[4]];
+        foreach (var (name, columns, rows, slots) in new (string, int, int, string?[])[]
+        {
+            ("4x6", 4, 6, slots4x6), ("4x6-empty", 4, 6, new string?[24]),
+            ("1x10", 1, 10, ["SpaceDrag", null, "Flight", "toggle:Walls", null, "Teleport", null, null, "Circle", null]),
+            ("10x1", 10, 1, ["SpaceDrag", null, "Flight", "toggle:Walls", null, "Teleport", null, null, "Circle", null]),
+            ("3x3", 3, 3, WristLayout.DefaultSlots())
+        })
+        {
+            settingsPreview.Render(editorBase with { WristColumns = columns, WristRows = rows, WristSlots = slots });
+            settingsPreview.SavePreview(Path.Combine(folder, $"wrist-layout-{name}.png"));
+        }
         // Wide buttons: a full 6 x 4 grid with two of them, and a drag held over the line between two cells (both cells light up).
         string? span = WristLayout.SpanMarker;
         string?[] wideSlots6x4 =
@@ -253,7 +278,7 @@ internal static partial class Program
         slots10x10[99] = "pattern:Pattern 2.json";
         settingsPreview.Render(editorBase with { WristColumns = 10, WristRows = 10, WristSlots = slots10x10 });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-10x10.png"));
-        settingsPreview.Render(editorBase with { WristDrag = new WristDragState("toggle:FloorBounce", -1, EdgePoint(6, 4, 2) - new Size(8, 0), true) });
+        settingsPreview.Render(editorBase with { WristColumns = 4, WristRows = 2, WristDrag = new WristDragState("toggle:FloorBounce", -1, EdgePoint(6, 4, 2) - new Size(8, 0), true) });
         settingsPreview.SavePreview(Path.Combine(folder, "wrist-layout-drag-wide.png"));
         settingsPreview.Render(editorBase with { WristColumns = 4, WristRows = 2, WristSlots = ["SpaceDrag", span, "Flight", "Teleport", "Circle", "Sweep", null, null],
             WristDrag = new WristDragState("SpaceDrag", 0, CellCenter(7, 4, 2), true) });

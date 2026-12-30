@@ -25,9 +25,11 @@ internal sealed partial class MainWindow : Form
     private int? levelWaitSeq;
     private long levelWaitUntil;
     private const int UprightPublishWaitMs = 500;
+    /// <summary>A gimmick's level asked for while the driver still homes a swing just taken back: it starts (with this duration) once that offset is published.</summary>
+    private int? levelAfterSwingMs;
 
     /// <summary>True from a gimmick's start until the driver's tilt is turned upright, folded into the play space and cleared; the gimmick's own start waits for it.</summary>
-    internal bool DriverLevelling => levelActive || levelClearing;
+    internal bool DriverLevelling => levelActive || levelClearing || levelAfterSwingMs is not null;
 
     /// <summary>The rotation's turn about <paramref name="up"/> (its twist, tilt dropped); identity when there is none to keep.</summary>
     internal static Quaternion UprightPart(Vector3 up, Quaternion rotation)
@@ -235,7 +237,13 @@ internal sealed partial class MainWindow : Form
         levelWaitSeq = null;
         levelFold = true;
         uprightHovering = false;
+        levelAfterSwingMs = null;
         if (space is null || !HeadSourceAvailable || !rotationDriver.Ready) return;
+        if (SwingHoming) // the offset still has the swing's tilt in it
+        {
+            levelAfterSwingMs = durationMs;
+            return;
+        }
         var (translation, rotation) = rotationDriver.ReadOffset(out bool consistent);
         if (!consistent) return;
         Vector3 up = PlaySpaceUp();
@@ -275,6 +283,7 @@ internal sealed partial class MainWindow : Form
     {
         levelActive = levelClearing = uprightResume = uprightHovering = false;
         levelFold = true;
+        levelAfterSwingMs = null;
     }
 
     /// <summary>
@@ -293,6 +302,11 @@ internal sealed partial class MainWindow : Form
             // An action the user started since then is in charge: no resume.
             bool actionStarted = drag.HasValue || flyStarted != 0 || rotationDriver.Holding;
             if (!actionStarted && space is not null && rotationDriver.Ready) TryResumeFall(now, hovering, ResumeFallHeight(space));
+        }
+        if (levelAfterSwingMs is int afterSwing)
+        {
+            if (SwingHoming) return;
+            BeginDriverLevel(afterSwing);
         }
         if (!levelActive && !levelClearing) return;
         if (space is null || !HeadSourceAvailable || !rotationDriver.Ready)

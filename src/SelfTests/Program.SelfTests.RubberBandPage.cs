@@ -116,29 +116,29 @@ internal static partial class Program
     {
         int page = Gimmicks.RubberBandPage;
         var gimmick = Gimmicks.All[page];
-        Check(page == 2 && page == Gimmicks.All.Length - 2 && Gimmicks.All.Length == 4 && gimmick.Name == "Rubber Band" && gimmick.Toggle == WristToggle.RubberBand && gimmick.WristLabel == "Rubber band" &&
+        Check(page == 2 && page == Gimmicks.All.Length - 4 && Gimmicks.All.Length == 6 && gimmick.Name == "Rubber Band" && gimmick.Toggle == WristToggle.RubberBand && gimmick.WristLabel == "Rubber band" &&
             gimmick.StandInMode == TeleportMode.SpaceDrag && gimmick.OnText == "Rubber Band on. You are anchored here." && gimmick.OffText == "Rubber Band off." &&
             gimmick.Description == "Anchors you where you are. Drag away with Action, let go and the band pulls you back." &&
             gimmick.WristHint == "Turn it on or off with the Rubber band button on the wrist menu. Add it in Edit layout." &&
             Gimmicks.For(WristToggle.RubberBand) == gimmick && Gimmicks.IndexOf(gimmick) == 2 && Gimmicks.Pages[page] == gimmick && Gimmicks.IsGimmickToggle(WristToggle.RubberBand),
             "Rubber Band is the third gimmick (after Spiderman Mode, before Direct Walk), with its name, wrist label, stand-in mode, texts and wrist hint");
-        Check(Gimmicks.Pages.Length == 8 && Gimmicks.Pages.Length == DashboardPanel.MaxGimmicks &&
-            Gimmicks.Pages.Select(entry => entry.Name).SequenceEqual(["Australian Mode", "Spiderman Mode", "Rubber Band", "Direct Walk", "Idle Bobbing", "Smooth Reset", "Reset Offset", "Snap Roll"]) &&
-            Gimmicks.AustralianPage == 0 && Gimmicks.SpidermanPage == 1 && Gimmicks.DirectWalkPage == 3 && Gimmicks.RubberBandPage == 2 && Gimmicks.BobbingPage == 4 && Gimmicks.SmoothResetPage == 5 && Gimmicks.ResetOffsetPage == 6 && Gimmicks.SnapRollPage == 7,
-            "The Gimmicks list holds eight pages, exactly MaxGimmicks, and the page indices follow the registry (Idle Bobbing 4, Smooth Reset 5, Reset Offset 6, Snap Roll 7)");
+        Check(Gimmicks.Pages.Length == 10 && Gimmicks.Pages.Length == DashboardPanel.MaxGimmicks &&
+            Gimmicks.Pages.Select(entry => entry.Name).SequenceEqual(["Australian Mode", "Spiderman Mode", "Rubber Band", "Direct Walk", "Freeze", "Swing", "Idle Bobbing", "Smooth Reset", "Reset Offset", "Snap Roll"]) &&
+            Gimmicks.AustralianPage == 0 && Gimmicks.SpidermanPage == 1 && Gimmicks.DirectWalkPage == 3 && Gimmicks.RubberBandPage == 2 && Gimmicks.BobbingPage == 6 && Gimmicks.SmoothResetPage == 7 && Gimmicks.ResetOffsetPage == 8 && Gimmicks.SnapRollPage == 9,
+            "The Gimmicks list holds ten pages, exactly MaxGimmicks, and the page indices follow the registry (Idle Bobbing 6, Smooth Reset 7, Reset Offset 8, Snap Roll 9)");
         // At the limit: the last tab still selects its page, and the page shown there is the last one.
         using var limit = new MainWindow(connectOnShow: false);
         limit.Act(DashboardAction.Gimmicks);
-        limit.Act(DashboardAction.GimmickItem + 7);
+        limit.Act(DashboardAction.GimmickItem + 9);
         bool lastTab = limit.PanelStateNow.Gimmick == Gimmicks.SnapRollPage;
         limit.Act(DashboardAction.GimmickItem + page);
-        Check(lastTab && limit.PanelStateNow.Gimmick == page, "With eight entries the last tab (Snap Roll) and the Rubber Band tab both select their page");
+        Check(lastTab && limit.PanelStateNow.Gimmick == page, "With ten entries the last tab (Snap Roll) and the Rubber Band tab both select their page");
         // The new action numbers are explicit, distinct from every other action and outside the Gimmicks list ranges.
         var rubberBandActions = RubberBandStepActions.Concat([DashboardAction.RubberBandFloor, DashboardAction.RubberBand3D, DashboardAction.RubberBandReturnRotation]).ToArray();
         var others = Enum.GetValues<DashboardAction>().Where(action => !rubberBandActions.Contains(action)).Select(action => (int)action).ToHashSet();
         Check(rubberBandActions.Select(action => (int)action).Order().SequenceEqual(Enumerable.Range(2410, 17)) && rubberBandActions.All(action => !others.Contains((int)action)) &&
-            rubberBandActions.All(action => (int)action is not (>= (int)DashboardAction.GimmickItem and <= (int)DashboardAction.GimmickItem + DashboardPanel.MaxGimmicks)
-                and not (>= (int)DashboardAction.GimmickToggle and <= (int)DashboardAction.GimmickToggle + DashboardPanel.MaxGimmicks)),
+            rubberBandActions.All(action => (int)action is not (>= (int)DashboardAction.GimmickItem and < (int)DashboardAction.GimmickItem + DashboardPanel.MaxGimmicks)
+                and not (>= (int)DashboardAction.GimmickToggle and < (int)DashboardAction.GimmickToggle + DashboardPanel.MaxGimmicks)),
             "The Rubber Band actions are 2410..2426, shared with no other action and outside the Gimmicks item and toggle ranges");
     }
 
@@ -345,10 +345,10 @@ internal static partial class Program
         int page = Gimmicks.RubberBandPage;
         int at = Array.FindIndex(WristMenu.Toggles, item => item.Toggle == WristToggle.RubberBand);
         Check(at == Array.FindIndex(WristMenu.Toggles, item => item.Toggle == WristToggle.Spiderman) + 1 && WristMenu.Toggles[at] == (WristToggle.RubberBand, "Rubber band", "Rubber band") &&
-            WristMenu.Toggles[at + 1].Toggle == WristToggle.DirectWalk && WristMenu.Toggles[at + 2].Toggle == WristToggle.NextWall && WristEntry.ForToggle(at).Key == "toggle:RubberBand" && WristEntry.ForToggle(at).Label == "Rubber band" &&
+            WristMenu.Toggles[at + 1].Toggle == WristToggle.DirectWalk && WristMenu.Toggles[at + 2].Toggle == WristToggle.Freeze && WristMenu.Toggles[at + 3].Toggle == WristToggle.Swing && WristMenu.Toggles[at + 4].Toggle == WristToggle.NextWall && WristEntry.ForToggle(at).Key == "toggle:RubberBand" && WristEntry.ForToggle(at).Label == "Rubber band" &&
             !WristLayout.DefaultSlots().Contains("toggle:RubberBand") && !WristLayout.All.Entries.Any(entry => entry.Toggle == WristToggle.RubberBand) &&
             WristLayout.Palette(WristLayout.DefaultSlots(), null).Any(entry => entry.Toggle == WristToggle.RubberBand) && WristLayout.Catalog(null).Any(entry => entry.Key == "toggle:RubberBand") &&
-            WristMenu.Toggles.Length == 17 && Enum.GetValues<WristToggle>().Length == 17,
+            WristMenu.Toggles.Length == 19 && Enum.GetValues<WristToggle>().Length == 19,
             "The Rubber band button is in the wrist catalog right after Spiderman, before Direct walk, saved as toggle:RubberBand, optional (not in the default menu), and in the editor list");
 
         using var window = new MainWindow(connectOnShow: false);

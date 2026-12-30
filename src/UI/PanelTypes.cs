@@ -39,6 +39,10 @@ internal enum DashboardAction
     ResetOffsetXDown = 2610, ResetOffsetXUp = 2611, ResetOffsetZDown = 2612, ResetOffsetZUp = 2613, ResetOffsetYawDown = 2614, ResetOffsetYawUp = 2615, ResetOffsetPitchDown = 2616, ResetOffsetPitchUp = 2617, ResetOffsetRollDown = 2618, ResetOffsetRollUp = 2619, // the Advanced page's coordinate rows
     RubberBandSpringinessDown = 2410, RubberBandSpringinessUp = 2411, RubberBandStrengthDown = 2412, RubberBandStrengthUp = 2413, RubberBandResistanceDown = 2414, RubberBandResistanceUp = 2415, // the Rubber Band page (free values between the GimmickToggle range, up to 2408, and InfoScroll)
     RubberBandGravityDown = 2416, RubberBandGravityUp = 2417, RubberBandFloor = 2418, RubberBandDragDown = 2419, RubberBandDragUp = 2420, RubberBandAccelerationDown = 2421, RubberBandAccelerationUp = 2422, RubberBand3D = 2423, RubberBandReturnRotation = 2424, RubberBandTurnResistanceDown = 2425, RubberBandTurnResistanceUp = 2426,
+    FreezeHeight = 2427, SwingPivotDown = 2428, SwingPivotUp = 2429, SwingBoostDown = 2430, SwingBoostUp = 2431, SwingBrakeDown = 2432, SwingBrakeUp = 2433, // the Freeze and Swing pages
+    SwingFromCenter = 2434, // the Swing page's Direction from choice (Center = the play space's directions, Headset)
+    FreezeTrackers = 2435, // the Freeze page's Freeze trackers switch
+    SwingKick = 2436, // the Swing page's Kick to push switch
     InfoItem = 2500, // + topic index (up to DashboardPanel.MaxInfoTopics): an entry of the Info page's topic list
     GimmickToggle = 2400, // + list index: turns that gimmick on or off. Only the wrist menu sends it; no panel button may (the Gimmicks page is settings only)
     WristLayoutEdit = 250, WristScroll = 251, WristOutlineAlways = 252, WristBackground = 253, WristLayoutCancel = 254,
@@ -97,7 +101,10 @@ internal readonly record struct PanelState(bool Enabled, TeleportMode Mode, Circ
     int RubberBandGravity = AppSettings.DefaultRubberBandGravity, bool RubberBandFloor = AppSettings.DefaultRubberBandFloor, int RubberBandDragSteps = AppSettings.DefaultRubberBandDragSteps,
     decimal RubberBandAcceleration = AppSettings.DefaultRubberBandAcceleration, bool RubberBand3D = AppSettings.DefaultRubberBand3D,
     bool RubberBandReturnRotation = AppSettings.DefaultRubberBandReturnRotation, int RubberBandTurnResistance = AppSettings.DefaultRubberBandTurnResistance,
-    bool ResetOffsetAdvanced = false, int ResetOffsetEdit = 1, ResetOffsetValues ResetOffsetEditValues = default, bool ResetOffsetFromHeadset = AppSettings.DefaultResetOffsetFromHeadset);
+    bool ResetOffsetAdvanced = false, int ResetOffsetEdit = 1, ResetOffsetValues ResetOffsetEditValues = default, bool ResetOffsetFromHeadset = AppSettings.DefaultResetOffsetFromHeadset,
+    bool FreezeHeight = AppSettings.DefaultFreezeHeight, int SwingPivotCm = AppSettings.DefaultSwingPivotCm, int SwingBoostPercent = AppSettings.DefaultSwingBoostPercent, int SwingBrakePercent = AppSettings.DefaultSwingBrakePercent,
+    RectangleF? WristPictureShown = null, // the wrist layout editor's menu picture in mid-glide (null = at rest)
+    bool SwingFromCenter = false, bool FreezeTrackers = AppSettings.DefaultFreezeTrackers, bool SwingKick = false, bool SwingKickNoFeet = false);
 
 /// <summary>The six numbers of the Reset Offset slot the Advanced page edits: X, height and Z in cm, yaw, pitch and roll in whole degrees.</summary>
 internal readonly record struct ResetOffsetValues(int X, int Height, int Z, int Yaw, int Pitch, int Roll);

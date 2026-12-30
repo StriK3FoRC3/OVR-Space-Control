@@ -50,7 +50,7 @@ internal static partial class Program
         WristWallsGimmickChecks(room);
 
         // Change B: catalog, layout, never on, greyed with a gimmick.
-        Check(WristMenu.Toggles[^7].Toggle == WristToggle.Upright && Enum.GetValues<WristToggle>()[^8] == WristToggle.Upright && WristEntry.ForToggle(WristMenu.Toggles.Length - 7).Key == "toggle:Upright" &&
+        Check(WristMenu.Toggles[^7].Toggle == WristToggle.Upright && Enum.GetValues<WristToggle>()[^10] == WristToggle.Upright && WristEntry.ForToggle(WristMenu.Toggles.Length - 7).Key == "toggle:Upright" &&
             !WristLayout.DefaultSlots().Contains("toggle:Upright") && WristLayout.Palette(WristLayout.DefaultSlots(), null).Any(entry => entry.Toggle == WristToggle.Upright),
             "Upright is the toggle before Smooth reset in the catalog (Smooth reset, Offset and the four Roll buttons follow), optional (not in the default layout) and in the editor list");
         var oldLayout = WristLayout.Create(["SpaceDrag", "Flight", "toggle:Walls", null], 2, 2);

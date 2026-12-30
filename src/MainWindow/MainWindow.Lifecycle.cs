@@ -19,9 +19,11 @@ internal sealed partial class MainWindow : Form
     {
         ResetPose target = space is null ? ResetPose.None : (pose ?? (ResetFromHeadsetNow ? AnchoredNow(ResetOffsetPoseNow) : ResetOffsetPoseNow)).Sanitized(); // read once: the Reset Offset pose this Reset ends at (a Smooth Reset passes the one it flew to)
         int slotShown = slot >= 0 ? slot : resetOffsetSlot;
+        if (swingMode) target = target.Level; // Swing keeps the view level: a slot's tilt is left out
         if (target.HasTilt && !ResetTiltDriverOk) (target, tiltDropped) = (target.Level, true);
         LogHeights(flightLanded ? "Smooth Reset landing" : "Reset pressed", target, slotShown);
         CancelSnapRoll(); // first: a roll must not land on the reset, or on any write below
+        if (swingMode) TakeBackSwing(); // before the Reset: it arms again once the driver has seen it
         EndSpaceTurn();
         CancelAction();
         CancelDriverLevel();
@@ -60,6 +62,7 @@ internal sealed partial class MainWindow : Form
         displayedOffset = restored is null && !tilted ? Vector3.Zero : target.Anchor is null ? new Vector3(target.X, raised, target.Z) : target.SeenCentre((space!.StartingCalibration ?? space.CurrentCalibration()).Origin); // from the head: the true pose, not the numbers entered
         resetRaiseApplied = raised;
         if (rubberBandMode) ArmRubberBand(); // Rubber Band anchors at the reset pose: a new epoch, and the floor limit of the raise (the driver's command 0 rests at the identity until it is seen; a SET already holds the tilted pose)
+        RearmFreeze(); // Freeze pins you where you stand now: a new epoch once the driver has seen the Reset
     }
 
     private async Task ConnectAsync()
@@ -367,6 +370,8 @@ internal sealed partial class MainWindow : Form
         (bobWanted, bobPending) = (false, Vector3.Zero);
         rotationDriver.Reset();
         DisconnectRubberBand();
+        DisconnectFreeze();
+        DisconnectSwing();
         rotationDriver.SetFlip(SpaceFlip.None);
         rotationDriver.SetStickInvert(false);
         ReleaseDriverLock();

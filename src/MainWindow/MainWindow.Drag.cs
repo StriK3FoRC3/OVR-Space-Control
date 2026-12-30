@@ -123,7 +123,7 @@ internal sealed partial class MainWindow : Form
         bool pressed = action.JustPressed && !wasDragging && !spiderman.Turning;
         bool valid = UpdateWallPlacement(action.Origin, pressed, forSpiderman ? spidermanWalls : null, boost);
         var (origin, release) = gesture.Update(action);
-        placeDragging = NextPlacingDrag(wasDragging, pressed, valid, origin != 0, release);
+        placeDragging = !freezeMode && NextPlacingDrag(wasDragging, pressed, valid, origin != 0, release); // Freeze: walls can be placed, nothing is dragged
         bool tab3D = PlacingUses3DDrag(forSpiderman, mode);
         if (!wasDragging && !placeDragging)
         {
@@ -198,8 +198,8 @@ internal sealed partial class MainWindow : Form
     {
         if (!floorOffsetAuto) return floorOffsetCm / 100f;
         if (origin is not Matrix34 calibration || vr?.RawHeadPose() is not { Tracked: true } head) return null;
-        // The head the app reads already has the driver's offset in it; the driver's no-bounce floor uses its own unmoved head.
-        var (translation, rotation) = rotationDriver.ReadOffset();
+        // The head the app reads already has the driver's offset in it; the driver's no-bounce floor uses its own unmoved head, less the walk Freeze took off.
+        var (translation, rotation) = rotationDriver.ReadUnfrozenOffset();
         return lastAutoBounceFloor = RotationDriver.AutoBounceFloor(calibration, UnmovedHead(head.Matrix.Position, translation, rotation));
     }
 
@@ -433,7 +433,7 @@ internal sealed partial class MainWindow : Form
         }
         if (hoverTick == 0 && requireStill)
         {
-            var (translation, rotation) = rotationDriver.ReadOffset();
+            var (translation, rotation) = rotationDriver.ReadUnfrozenOffset(); // walking while Freeze is on changes the offset: that is no movement of the play space
             var pose = space.AppliedPose(translation, rotation);
             float seconds = (now - bobSample) / 1000f;
             bool still = bobSample != 0 && seconds is > 0 and < .25f &&
@@ -497,7 +497,7 @@ internal sealed partial class MainWindow : Form
     {
         get
         {
-            var (translation, rotation) = rotationDriver.ReadOffset();
+            var (translation, rotation) = rotationDriver.ReadUnfrozenOffset(); // the driver's floor test leaves Freeze's share out
             var origin = space!.CurrentCalibration().Origin;
             if (vr?.RawHeadPose() is not { Tracked: true } head) return origin.Unrotate(translation).Y;
             return DriverHeight(origin, head.Matrix.Position, translation, rotation, floorBounce && !floorOffsetAuto ? floorOffsetCm / 100f : null);

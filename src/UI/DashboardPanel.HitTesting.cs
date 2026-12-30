@@ -72,16 +72,17 @@ internal sealed partial class DashboardPanel
         if (row.Action != DashboardAction.None) return row;
         int columns = WristColumnsOf(state), rows = WristRowsOf(state);
         var slots = WristSlots(state);
-        int total = Math.Min(WristLayout.Palette(slots, state.WristPatterns).Count, WristMaxItems), scroll = WristScrollFor(state, total);
-        if (WristScrollMax(total) > 0 && WristScrollTrack.Contains(p)) return (DashboardAction.WristScroll, WristScrollTrack);
+        var places = WristEditorGeometryFor(columns, rows);
+        int total = Math.Min(WristLayout.Palette(slots, state.WristPatterns).Count, WristMaxItems), scroll = places.ScrollFor(state, total);
+        if (places.ScrollMax(total) > 0 && places.ScrollTrack.Contains(p)) return (DashboardAction.WristScroll, places.ScrollTrack);
         // Only the part of a row inside the list can be hit; its bounds are clipped the same way.
-        if (WristListArea.Contains(p))
+        if (places.ListArea.Contains(p))
             for (int at = 0; at < total; at++)
             {
-                var card = WristCard(at, scroll);
-                if (card.Bottom < WristListArea.Top) continue;
-                if (card.Top > WristListArea.Bottom) break;
-                if (card.Contains(p)) return (DashboardAction.WristPaletteItem + at, Rectangle.Intersect(card, WristListArea));
+                var card = places.Card(at, scroll);
+                if (card.Bottom < places.ListArea.Top) continue;
+                if (card.Top > places.ListArea.Bottom) break;
+                if (card.Contains(p)) return (DashboardAction.WristPaletteItem + at, Rectangle.Intersect(card, places.ListArea));
             }
         for (int cell = 0; cell < slots.Length; cell++)
         {

@@ -101,6 +101,41 @@ internal sealed unsafe partial class OpenVr
         return trackers.ToArray();
     }
 
+    /// <summary>Which device indexes are trackers (bit n = device n, never the headset). By class only: a known tracker that is off keeps its bit.</summary>
+    public ulong TrackerMask() => TrackerMask(index => ((delegate* unmanaged<uint, int>)Slot(system, 20))(index));
+
+    /// <summary>The rule of <see cref="TrackerMask()"/> over any device class source (3 = GenericTracker).</summary>
+    internal static ulong TrackerMask(Func<uint, int> deviceClass)
+    {
+        ulong trackers = 0;
+        for (uint index = 1; index < 64; index++)
+            if (deviceClass(index) == 3) trackers |= 1UL << (int)index;
+        return trackers;
+    }
+
+    /// <summary>The raw poses of the devices 0..<c>poses.Length - 1</c>, all of one instant (Swing's Kick to push).</summary>
+    public void RawPoses(Span<TrackedPose> poses)
+    {
+        fixed (TrackedPose* first = poses)
+            ((delegate* unmanaged<int, float, TrackedPose*, uint, void>)Slot(system, 12))(2, 0, first, (uint)poses.Length);
+    }
+
+    /// <summary>The connected trackers with their place in <paramref name="poses"/> (all 64 of <see cref="RawPoses"/>), the type texts not filled in.</summary>
+    public KickDevice[] ConnectedKickTrackers(ReadOnlySpan<TrackedPose> poses)
+    {
+        var indexes = ConnectedTrackers();
+        var found = new KickDevice[indexes.Length];
+        for (int i = 0; i < found.Length; i++)
+        {
+            ref readonly var pose = ref poses[(int)indexes[i]];
+            found[i] = new(indexes[i], 3, "", pose.Tracked, pose.Matrix.Position);
+        }
+        return found;
+    }
+
+    /// <summary>Prop_ControllerType: SteamVR's tracker role is in it (vive_tracker_left_foot).</summary>
+    public string ControllerType(uint index) => DeviceString(index, 7000);
+
     /// <summary>Display names ("model (serial)") of the connected trackers, in the same order as <see cref="ConnectedTrackers"/>.</summary>
     public string[] ConnectedTrackerNames() => ConnectedTrackers().Select(index =>
     {

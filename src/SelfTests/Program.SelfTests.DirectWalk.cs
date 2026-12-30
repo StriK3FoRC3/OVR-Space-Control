@@ -8,12 +8,12 @@ internal static partial class Program
         int page = Gimmicks.DirectWalkPage;
         Check(page == 3 && Gimmicks.All[page].Toggle == WristToggle.DirectWalk && Gimmicks.All[page].Name == "Direct Walk" && Gimmicks.All[page].WristLabel == "Direct walk" &&
             Gimmicks.All[page].StandInMode == TeleportMode.SpaceDrag && Gimmicks.All[page].CannotStart is not null &&
-            Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.BobbingPage == 4 && Gimmicks.SnapRollPage == Gimmicks.Pages.Length - 1 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" &&
+            Gimmicks.Pages.Length == Gimmicks.All.Length + 4 && Gimmicks.BobbingPage == 6 && Gimmicks.SnapRollPage == Gimmicks.Pages.Length - 1 && Gimmicks.Pages[Gimmicks.BobbingPage].Name == "Idle Bobbing" &&
             Gimmicks.For(WristToggle.DirectWalk) == Gimmicks.All[page] && Gimmicks.IsUsable(WristToggle.DirectWalk, true, false),
             "Direct Walk is the fourth gimmick (after Rubber Band), Idle Bobbing is the page after the gimmicks (Snap Roll is the last page), and its wrist toggle is a gimmick toggle");
         Check(WristMenu.Toggles.Any(item => item.Toggle == WristToggle.DirectWalk && item.Label == "Direct walk") &&
             WristEntry.ForToggle(Array.FindIndex(WristMenu.Toggles, item => item.Toggle == WristToggle.DirectWalk)).Key == "toggle:DirectWalk" &&
-            Enum.GetValues<WristToggle>().Last() == WristToggle.ResetOffset && (int)WristToggle.DirectWalk == 8 && (int)WristToggle.NextWall == 7,
+            Enum.GetValues<WristToggle>().Last() == WristToggle.Swing && (int)WristToggle.DirectWalk == 8 && (int)WristToggle.NextWall == 7,
             "Direct Walk is in the wrist menu editor's catalog, saved by name, and was appended to the toggle list");
 
         // Defaults, steppers and lock sticks from the page.

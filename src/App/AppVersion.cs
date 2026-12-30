@@ -2,7 +2,7 @@
 internal static class AppVersion
 {
     /// <summary>Main (release) version. Changed only when the user says so.</summary>
-    public const string Main = "V1.5.1";
+    public const string Main = "V1.6.0";
     /// <summary>Dev version on top of Main: V1, V2, V3 ... (+1 after every change). Empty for a release build: only Main shows.</summary>
     public const string Dev = "";
     /// <summary>The text shown in the panel header.</summary>

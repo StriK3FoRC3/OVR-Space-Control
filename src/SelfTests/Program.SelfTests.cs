@@ -59,6 +59,8 @@ internal static partial class Program
         new("TestPanelHits", TestPanelHits),
         new("TestWristGeometry", TestWristGeometry),
         new("TestWristLayoutEditor", TestWristLayoutEditor, 7),
+        new("TestWristEditorSpace", TestWristEditorSpace, 6),
+        new("TestWristPictureGlide", TestWristPictureGlide, 3),
         new("TestWristPressBob", _ => TestWristPressBob()),
         new("TestPressBobPure", _ => TestPressBobPure()),
         new("TestPressBobDrawing", TestPressBobDrawing, 10),
@@ -73,6 +75,7 @@ internal static partial class Program
         new("TestLitReroll", _ => TestLitReroll()),
         new("TestWristAccentGate", _ => TestWristAccentGate()),
         new("TestDashboardSetup", _ => TestDashboardSetup()),
+        new("TestSteamVrSession", _ => TestSteamVrSession()),
         new("TestWristInfoBar", TestWristInfoBar),
         new("TestDashboardText", TestDashboardText),
         new("TestPanelFixes", TestPanelFixes, Sweeps: true),
@@ -130,6 +133,11 @@ internal static partial class Program
         new("TestResetOffset", TestResetOffset),
         new("TestResetOffsetAdvanced", TestResetOffsetAdvanced),
         new("TestResetOffsetHeadset", TestResetOffsetHeadset),
+        new("TestFreeze", _ => TestFreeze(), 3),
+        new("TestSwingPage", _ => TestSwingPage()),
+        new("TestSwingLaw", _ => TestSwingLaw()),
+        new("TestSwing", _ => TestSwing(), 4),
+        new("TestSwingKick", _ => TestSwingKick()),
         new("TestOwnerDefaults", _ => TestOwnerDefaults()), // it starts windows from settings and changes the shared accent: with one process per topic that stays in its own process
     ];
 

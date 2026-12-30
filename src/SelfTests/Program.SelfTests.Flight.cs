@@ -25,19 +25,21 @@ internal static partial class Program
         Check(flightDriver.Ready && flightDriver.Outdated && flightDriver.StateNote is { } oldNote && oldNote.Contains("older") && !absentDriver.Outdated && absentDriver.StateNote is null,
             "A connected driver without the stick lock block is reported as older than the app; no driver is not");
         string hooksChannel = Channel();
-        using var hooksShared = MemoryMappedFile.CreateNew(hooksChannel, 840);
-        using var hooksView = hooksShared.CreateViewAccessor(0, 840);
+        using var hooksShared = MemoryMappedFile.CreateNew(hooksChannel, 984);
+        using var hooksView = hooksShared.CreateViewAccessor(0, 984);
         hooksView.Write(0, 1234);
         hooksView.Write(12, Environment.TickCount);
         hooksView.Write(376, 1);
         hooksView.Write(420, 3);
         hooksView.Write(704, 4);
         hooksView.Write(760, 3);
+        hooksView.Write(840, 3);
+        hooksView.Write(888, 1);
         hooksView.Write(524, Environment.TickCount);
         using var hooksDriver = new RotationDriver(hooksChannel);
         hooksDriver.Poll();
         Check(hooksDriver.Ready && hooksDriver.SupportsHandover && !hooksDriver.SupportsStickBlock && !hooksDriver.Outdated && hooksDriver.StateNote is null,
-            "A current driver whose optional stick hooks failed (840 bytes, flight version 3, turn version 2, band version 3, flip version 1, no stick lock, liveness stamp written) is not reported as older than the app");
+            "A current driver whose optional stick hooks failed (984 bytes, flight version 3, turn version 2, band version 3, freeze version 3, swing version 1, flip version 1, no stick lock, liveness stamp written) is not reported as older than the app");
         // The earlier turn version 1 driver (748 bytes, no turn point): older than the app, but every roll that does not use a point works.
         string turnV1Channel = Channel();
         using var turnV1Shared = MemoryMappedFile.CreateNew(turnV1Channel, 748);
@@ -76,7 +78,7 @@ internal static partial class Program
             "A driver with the hand-over but no turn block (704 bytes, flight version 3) is reported as older than the app, and SetTurn writes nothing to it");
         noTurnDriver.StopTurn();
         // The turn block: SetTurn writes the roll inside its sequence pair (command 0 -> 2 first), StopTurn takes it back, the ack comes with the offset, the channel opening and closing writes epoch 0.
-        Check(hooksDriver.SupportsTurn && hooksDriver.SupportsTurnPoint && hooksDriver.ViewSize == 840 && hooksDriver.Generation == 1 && hooksView.ReadInt32(712) == 0, "A driver with the turn block (840 bytes, turn version 2) supports it and the turn point; the first open counts as generation 1 and leaves epoch 0");
+        Check(hooksDriver.SupportsTurn && hooksDriver.SupportsTurnPoint && hooksDriver.ViewSize == 984 && hooksDriver.Generation == 1 && hooksView.ReadInt32(712) == 0, "A driver with the turn block (984 bytes, turn version 2) supports it and the turn point; the first open counts as generation 1 and leaves epoch 0");
         hooksView.Write(4, 0);
         hooksView.Write(712, 99); hooksView.Write(708, 4); // a roll an earlier app left behind
         Check(hooksDriver.SetTurn(7, 4, new Vector3(0, 3, 0), -1.25f, 0.5f) && hooksView.ReadInt32(4) == 2 && hooksView.ReadInt32(708) == 6 &&
@@ -327,25 +329,27 @@ internal static partial class Program
         BandChannelChecks();
     }
 
-    // The band block (offset 760, Rubber Band): the 840-byte channel of the current driver, the 760-byte one before it (older than the app, no band), the writes of SetBand / StopBand,
-    // the command helpers (ReleaseToBand, KeepOffsetForBand with the Reset bookkeeping) and the ack read with the offset.
+    // The band block (offset 760, Rubber Band): the 984-byte channel of the current driver, the 760-byte one before it (older than the app, no band), the writes of SetBand / StopBand,
+    // the command helpers (ReleaseToBand, KeepDriverOffset with the Reset bookkeeping) and the ack read with the offset.
     private static void BandChannelChecks()
     {
         string Channel() => @"Local\OVRSpaceControl.Poses.test" + Guid.NewGuid().ToString("N");
         string current = Channel();
-        using var shared = MemoryMappedFile.CreateNew(current, 840);
-        using var view = shared.CreateViewAccessor(0, 840);
+        using var shared = MemoryMappedFile.CreateNew(current, 984);
+        using var view = shared.CreateViewAccessor(0, 984);
         view.Write(0, 1234);
         view.Write(12, Environment.TickCount);
         view.Write(376, 1);
         view.Write(420, 3);
         view.Write(704, 4);
         view.Write(760, 3);
+        view.Write(840, 3);
+        view.Write(888, 1);
         view.Write(524, Environment.TickCount);
         using var driver = new RotationDriver(current);
         driver.Poll();
-        Check(driver.Ready && driver.SupportsBand && driver.ViewSize == 840 && !driver.Outdated && driver.StateNote is null && view.ReadInt32(768) == 0 && view.ReadInt32(764) == 2,
-            "The current driver's channel (840 bytes, band version 3) supports the band and is not older than the app; the first open writes epoch 0 inside a sequence pair");
+        Check(driver.Ready && driver.SupportsBand && driver.ViewSize == 984 && !driver.Outdated && driver.StateNote is null && view.ReadInt32(768) == 0 && view.ReadInt32(764) == 2,
+            "The current driver's channel (984 bytes, band version 3) supports the band and is not older than the app; the first open writes epoch 0 inside a sequence pair");
 
         // The earlier driver (760 bytes, before the band block): older than the app, no band; nothing is written to the band area (its mapping is rounded up to a page, so the 840-byte view opens: the version at 760 decides).
         string earlier = Channel();
@@ -513,35 +517,35 @@ internal static partial class Program
         reading.StopMotion();
         Check(wrap3 && view.ReadInt32(4) == 3, "The release guard of StopMotion is safe across the wrap of the pose counter");
 
-        // KeepOffsetForBand: a glide becomes 2; command 0 (a Reset) only once the driver has seen it (two headset publishes); never while holding; nothing for the other commands.
+        // KeepDriverOffset: a glide becomes 2; command 0 (a Reset) only once the driver has seen it (two headset publishes); never while holding; nothing for the other commands.
         view.Write(4, -101);
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         bool glide = view.ReadInt32(4) == 2;
         foreach (int command in new[] { 2, 3, 4 })
         {
             view.Write(4, command);
-            reading.KeepOffsetForBand();
+            reading.KeepDriverOffset();
             glide &= view.ReadInt32(4) == command;
         }
         reading.Hold(3, 4, 0, 0, 100);
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         bool held = view.ReadInt32(4) == 16 + 3 + 64 * 3;
         reading.ReleaseToBand();
-        Check(glide && held, "KeepOffsetForBand turns a glide (below 0) into command 2 and leaves 2, 3, 4 and a hold alone");
+        Check(glide && held, "KeepDriverOffset turns a glide (below 0) into command 2 and leaves 2, 3, 4 and a hold alone");
         view.Write(60, 100);
         reading.Reset();
         bool resetWritten = view.ReadInt32(4) == 0 && !reading.ResetSeen;
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         bool waits = view.ReadInt32(4) == 0;
         view.Write(60, 102); // one publish
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         bool oneIsNotEnough = view.ReadInt32(4) == 0 && !reading.ResetSeen;
         view.Write(60, 104); // two publishes
         bool seen = reading.ResetSeen;
-        reading.KeepOffsetForBand();
-        Check(resetWritten && waits && oneIsNotEnough && seen && view.ReadInt32(4) == 2, "KeepOffsetForBand keeps command 0 (a Reset) until the driver has published twice after it, then writes 2");
+        reading.KeepDriverOffset();
+        Check(resetWritten && waits && oneIsNotEnough && seen && view.ReadInt32(4) == 2, "KeepDriverOffset keeps command 0 (a Reset) until the driver has published twice after it, then writes 2");
         view.Write(4, 0); // a command 0 with no Reset waiting (the driver was just started) is replaced at once
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         Check(reading.ResetSeen && view.ReadInt32(4) == 2, "With no Reset waiting, command 0 becomes 2 at once");
         // a Reset waiting across the wrap of the pose counter is still seen after four more
         view.Write(60, int.MaxValue - 1);
@@ -559,11 +563,11 @@ internal static partial class Program
         reading.PollNow();
         // the same driver still holds the Reset's command 0 after a reopen: the wait for two publishes starts again (the Reset is not lost); other commands and a new driver wait for nothing
         bool reopenWaits = reading.Connected && !reading.ResetSeen && view.ReadInt32(4) == 0;
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         bool reopenKeeps = view.ReadInt32(4) == 0;
         view.Write(60, 204);
         bool reopenSeen = reading.ResetSeen;
-        reading.KeepOffsetForBand();
+        reading.KeepDriverOffset();
         Check(reopenWaits && reopenKeeps && reopenSeen && view.ReadInt32(4) == 2, "Reopening the same driver with command 0 still in it waits for two publishes again, then writes 2");
         view.Write(4, 2);
         view.Write(524, Environment.TickCount - 10000);

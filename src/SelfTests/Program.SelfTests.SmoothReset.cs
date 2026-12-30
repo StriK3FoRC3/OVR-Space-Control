@@ -105,11 +105,11 @@ internal static partial class Program
         var speeds = Enumerable.Range(1, 1000).ToList();
         var accelerations = Enumerable.Range(1, 50).ToList();
         var smoothness = Enumerable.Range(0, 11).Select(i => i * 10).ToList();
-        var maxSeconds = Enumerable.Range(3, 298).Append(0).ToList();
+        var maxSeconds = Enumerable.Range(3, 298).Prepend(0).ToList();
         foreach (var (name, step, ladder, bottom, top) in new (string, Func<int, bool, int>, List<int>, int, int)[]
         {
             ("speed", SmoothReturn.StepSpeed, speeds, 1, 1000), ("acceleration", SmoothReturn.StepAcceleration, accelerations, 1, 50),
-            ("smoothness", SmoothReturn.StepSmoothness, smoothness, 0, 100), ("max flight time", SmoothReturn.StepMaxSeconds, maxSeconds, 3, 0),
+            ("smoothness", SmoothReturn.StepSmoothness, smoothness, 0, 100), ("max flight time", SmoothReturn.StepMaxSeconds, maxSeconds, 0, 300),
         })
         {
             var upWalk = SrWalk(step, bottom, true);
@@ -121,9 +121,9 @@ internal static partial class Program
         Check(SmoothReturn.StepSpeed(47, true) == 48 && SmoothReturn.StepSpeed(47, false) == 46 && SmoothReturn.StepSpeed(0, true) == 1 && SmoothReturn.StepSpeed(2000, false) == 1000, "Smooth Reset: speed steps by 1, an out-of-range value goes to the limit");
         Check(SmoothReturn.StepAcceleration(11, true) == 12 && SmoothReturn.StepAcceleration(11, false) == 10 && SmoothReturn.StepAcceleration(21, true) == 22 && SmoothReturn.StepAcceleration(21, false) == 20, "Smooth Reset: acceleration steps by 1");
         Check(SmoothReturn.StepSmoothness(47, true) == 50 && SmoothReturn.StepSmoothness(47, false) == 40 && SmoothReturn.StepSmoothness(-5, true) == 0, "Smooth Reset: an off-ladder smoothness snaps in the pressed direction");
-        Check(SmoothReturn.StepMaxSeconds(47, true) == 48 && SmoothReturn.StepMaxSeconds(47, false) == 46 && SmoothReturn.StepMaxSeconds(300, true) == 0 && SmoothReturn.StepMaxSeconds(0, false) == 300 &&
-            SmoothReturn.StepMaxSeconds(0, true) == 0 && SmoothReturn.StepMaxSeconds(3, false) == 3 && SmoothReturn.StepMaxSeconds(2, false) == 3 && SmoothReturn.StepMaxSeconds(400, true) == 0 && SmoothReturn.StepMaxSeconds(400, false) == 300 &&
-            SmoothReturn.StepMaxSeconds(-1, false) == 300, "Smooth Reset: the Max flight time ladder goes 300 -> Off -> stays, Off -> 300, 3 stays, off-ladder values snap");
+        Check(SmoothReturn.StepMaxSeconds(47, true) == 48 && SmoothReturn.StepMaxSeconds(47, false) == 46 && SmoothReturn.StepMaxSeconds(300, true) == 300 && SmoothReturn.StepMaxSeconds(0, false) == 0 &&
+            SmoothReturn.StepMaxSeconds(0, true) == 3 && SmoothReturn.StepMaxSeconds(3, false) == 0 && SmoothReturn.StepMaxSeconds(2, false) == 0 && SmoothReturn.StepMaxSeconds(400, true) == 300 && SmoothReturn.StepMaxSeconds(400, false) == 300 &&
+            SmoothReturn.StepMaxSeconds(-1, false) == 0, "Smooth Reset: the Max flight time ladder goes 3 -> Off -> stays, Off -> 3, 300 stays, off-ladder values snap");
 
         // 3. Timing.
         void Time(string what, SmoothReturn? plan, double expected, double tolerance = .001)

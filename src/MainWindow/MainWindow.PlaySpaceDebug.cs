@@ -41,6 +41,8 @@ internal sealed partial class MainWindow
         rotationDriver.Reset();
         if (DriverOffsetForTest is not null) DriverOffsetForTest = (Vector3.Zero, Quaternion.Identity);
         DisconnectRubberBand(); // the band is taken back; the flag stays on and arms again with a new epoch
+        DisconnectFreeze(); // Freeze likewise
+        DisconnectSwing();
         rotationDriver.SetFlip(SpaceFlip.None);
         rotationDriver.SetStickInvert(false);
         australian.Stop();

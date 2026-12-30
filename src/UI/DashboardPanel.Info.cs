@@ -1,13 +1,13 @@
 // Dashboard panel Info page (soft glass): the topic sidebar, the content card with heading, divider, scrolling text and scroll bar.
 internal sealed partial class DashboardPanel
 {
-    // The Info page (opened by the logo, a view like Settings): a sidebar of topics (twelve fit) and the picked topic's text in one card. A topic longer than the card scrolls.
-    public const int MaxInfoTopics = 12;
+    // The Info page (opened by the logo, a view like Settings): a sidebar of topics (eleven fit) and the picked topic's text in one card. A topic longer than the card scrolls.
+    public const int MaxInfoTopics = 11;
     private static readonly Rectangle InfoCard = new(ContentCardLeft, 126, ContentCardWidth, 578);
     private const int InfoBodyTop = 200, InfoBodyBottom = 688, InfoParagraphGap = 10, InfoTextLeft = 256;
     internal static readonly Rectangle InfoHeading = new(InfoTextLeft, 140, InfoTextWidth, 40), InfoBody = new(InfoTextLeft, InfoBodyTop, InfoTextWidth, InfoBodyBottom - InfoBodyTop);
-    // The one exception to the size standard (spec section 15): the topic list keeps 40 px items with a 46 px step instead of the 48 / 54 of the other sidebars, because twelve topics must fit.
-    internal static Rectangle InfoTab(int index) => new(SidebarItemX, 138 + index * 46, SidebarItemWidth, 40);
+    // The one exception to the size standard (spec section 15): the topic list keeps 44 px items with a 50 px step (the same 6 px gap) instead of the 48 / 54 of the other sidebars, because eleven topics must fit (last item ends at 682, the card at 704).
+    internal static Rectangle InfoTab(int index) => new(SidebarItemX, 138 + index * 50, SidebarItemWidth, 44);
 
     /// <summary>The Info page: the picked topic's heading, a divider and its paragraphs (control text size, a long topic scrolls).</summary>
     private static void DrawInfoPage(Graphics g, PanelState state)

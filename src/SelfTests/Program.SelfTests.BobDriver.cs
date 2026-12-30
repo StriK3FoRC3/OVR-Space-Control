@@ -32,7 +32,7 @@ internal static partial class Program
         private readonly List<(double At, bool Head)> upcoming = [];
         private double nextInterval = -1;
 
-        public FlightStandIn(int size = 528, int flightVersion = 2, int turnVersion = 0, int bandVersion = 0)
+        public FlightStandIn(int size = 528, int flightVersion = 2, int turnVersion = 0, int bandVersion = 0, int freezeVersion = 0, int swingVersion = 0)
         {
             this.size = size;
             string channel = @"Local\OVRSpaceControl.Poses.test" + Guid.NewGuid().ToString("N");
@@ -45,6 +45,7 @@ internal static partial class Program
             if (size >= 424) View.Write(420, flightVersion);
             if (size >= 748) View.Write(704, turnVersion);
             if (size >= 840) View.Write(760, bandVersion);
+            if (size >= 984) { View.Write(840, freezeVersion); View.Write(888, swingVersion); }
             Driver = new RotationDriver(channel);
             Driver.Poll();
             flight = Driver.SupportsFlight;

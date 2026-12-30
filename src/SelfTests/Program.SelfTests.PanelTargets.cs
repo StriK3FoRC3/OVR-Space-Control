@@ -157,7 +157,7 @@ internal static partial class Program
                     SpidermanFlipMs = on ? 3000 : 0, SpidermanGravityDelayMs = on ? 5000 : 500, SpidermanCeilingCm = on ? 99999999 : 0, SpidermanWallCount = on ? 4 : 0, PlacingSpidermanWalls = !on,
                     DirectWalkSpeed = on ? 99999.9f : .1f, SpidermanWalkSpeed = on ? 12345.6f : .1f, DirectWalkTurnMultiplier = on ? 10m : .25m,
                     SnapRollAbsolute = on, SnapRollInstant = on, SnapRollMs = on ? 600000 : 50, SnapRollDelayMs = on ? 600000 : 0, SnapRollDirection = on ? SnapRollDirection.Sideways : SnapRollDirection.ForwardBack,
-                    SnapRollOffsetCm = on ? 300 : AppSettings.SnapRollOffsetFloor
+                    SnapRollOffsetCm = on ? 300 : AppSettings.SnapRollOffsetFloor, SwingFromCenter = on
                 });
         // Snap Roll with Absolute on, a smooth roll and an offset (the number near its largest, Floor) next to an enabled Roll time stepper; a controller as Rotation point: the dimmed Offset down row.
         foreach (int cm in new[] { 299, AppSettings.SnapRollOffsetFloor })

@@ -55,7 +55,7 @@ internal static partial class Program
             if (cell % columns < columns - 1)
                 linesOk &= DashboardPanel.WristDropAt(new PointF((cells[cell].Right + cells[cell + 1].Left) / 2f, cells[cell].Y + cells[cell].Height / 2f), editor) == new WristDropTarget(cell, true);
         }
-        var area = DashboardPanel.WristPictureArea;
+        var area = DashboardPanel.WristEditorGeometryFor(columns, rows).PictureArea;
         Check(area.Contains(picture) && cellsOk && hitsOk && dropOk && linesOk &&
             ClickCentreGives(editor, DashboardAction.WristColumnsDown) && ClickCentreGives(editor, DashboardAction.WristRowsDown) &&
             !HasTarget(editor, DashboardAction.WristColumnsUp) && !HasTarget(editor, DashboardAction.WristRowsUp),
