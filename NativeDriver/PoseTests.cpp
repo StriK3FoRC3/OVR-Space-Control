@@ -68,7 +68,41 @@ void snapshotPair(){
 }
 void raiseCommand(){channel->command=2;turnReadHook=nullptr;}
 void tearTurnBlock(){channel->turnAngle=2.0f;channel->turnSequence=channel->turnSequence+2;turnReadHook=nullptr;} // the app finishes a new block while the driver reads the old one
+__declspec(noinline) int captureFrames(void** frames){return CaptureStackBackTrace(0,32,frames,nullptr);}
+// Display correction behind a wrapper driver: which headsets are corrected and hooked, and that callers are visible on the stack.
+int wrappedDisplayTests(){
+ const auto plan=[](bool display,bool device,bool serial,bool wrapped,bool callback,bool corrected,bool hooked){
+   const DisplayPlan p=planDisplay(display,device,serial,wrapped,callback);return p.requiresCorrection==corrected && p.hook==hooked;};
+ if(!plan(true,true,false,false,true,true,true))return 400;    // plain Oculus
+ if(!plan(false,false,false,false,true,false,false))return 401; // Lighthouse, or any unknown driver without a streaming caller
+ if(!plan(false,false,false,true,true,true,true))return 402;   // wrapped Oculus
+ if(!plan(false,false,false,true,false,true,false))return 403; // wrapped, no SubmitLayer
+ if(!plan(false,false,true,false,true,true,false))return 404;  // VRLINKHMD serial alone
+ if(!plan(false,true,false,false,true,true,false))return 405;  // known device, unknown display
+ if(!plan(false,false,true,true,true,true,true))return 410;    // wrapped with the VRLINKHMD serial
+ for(int bits=0;bits<32;++bits){
+   const bool display=bits&1,device=bits&2,serial=bits&4,wrapped=bits&8,callback=bits&16;
+   const DisplayPlan p=planDisplay(display,device,serial,wrapped,callback);
+   // Without a wrapper: exactly the rule from before. With any input: a hook needs a known display or a wrapped callback.
+   if(!wrapped && (p.requiresCorrection!=(display || device || serial) || p.hook!=display))return 411;
+   if(p.hook && !(display || (wrapped && callback)))return 412;
+ }
+ int a=0,b=0,c=0;
+ void* list[]={&a,&b,&c};
+ if(!sharesEntry(&a,list,3) || !sharesEntry(&c,list,3))return 413;
+ if(sharesEntry(&list,list,3) || sharesEntry(&a,list,0))return 414;
+ if(firstStreamingCaller(list,0,[](void*){return true;})!=-1)return 406;
+ if(firstStreamingCaller(list,3,[&](void* p){return p==&b || p==&c;})!=1)return 407;
+ if(firstStreamingCaller(list,3,[](void*){return false;})!=-1)return 408;
+ void* frames[32];
+ const int count=captureFrames(frames);
+ const HMODULE self=GetModuleHandleW(nullptr);
+ if(firstStreamingCaller(frames,count,[&](void* p){return moduleForAddress(p)==self;})<0)return 409;
+ puts("Wrapped headset display correction decisions and caller lookup passed.");
+ return 0;
+}
 int main(){
+ if(const int failed=wrappedDisplayTests())return failed;
  Channel local{};
  channel=&local;
  local.heartbeat=GetTickCount();

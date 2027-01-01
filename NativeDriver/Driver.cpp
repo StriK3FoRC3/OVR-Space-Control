@@ -1642,6 +1642,7 @@ using AddFn=bool(*)(void*,const char*,vr::ETrackedDeviceClass,vr::ITrackedDevice
 LayerFn originalLayer{};
 AddFn originalAdd[2]{};
 void* layerTarget{};
+HMODULE layerModule{}; // the DLL that held layerTarget when it was hooked (may be a third-party wrapper)
 void* addTargets[2]{};
 void* displayComponent{};
 
@@ -1707,6 +1708,23 @@ const char* streamingDisplay(HMODULE module){
  if(module==GetModuleHandleW(L"driver_oculus.dll") || module==GetModuleHandleW(L"driver_oculus_legacy.dll"))
    return "OVR Space Control: Oculus display pose correction connected";
  return nullptr;
+}
+
+// Wrapper drivers (AmplifiedFrames) patch the host's vtable, so they run before our inline hook and hand us their own shim of the headset.
+// The driver that really owns it is then only visible as a caller of TrackedDeviceAdded: the first stack frame `known` accepts, or -1.
+template<class Known> int firstStreamingCaller(void* const* frames,int count,Known known){
+ for(int i=0;i<count;++i)if(known(frames[i]))return i;
+ return -1;
+}
+struct DisplayPlan{bool requiresCorrection,hook;};
+// wrappedFound: a streaming driver is behind a display and device we do not know; the SubmitLayer to hook is then the wrapper's.
+DisplayPlan planDisplay(bool displayKnown,bool deviceKnown,bool vrlinkSerial,bool wrappedFound,bool hasCallback){
+ return {displayKnown || deviceKnown || vrlinkSerial || wrappedFound, displayKnown || (wrappedFound && hasCallback)};
+}
+// The linker can fold identical functions (/OPT:ICF): a thin wrapper's SubmitLayer may then be the very code of another method, which our hook would take over.
+bool sharesEntry(void* callback,void* const* entries,int count){
+ for(int i=0;i<count;++i)if(entries[i]==callback)return true;
+ return false;
 }
 
 // File name (without folder) of the DLL that contains an address, for the diagnostics block.
@@ -2027,8 +2045,16 @@ template<int Slot> bool addDevice(void* host,const char* serial,vr::ETrackedDevi
  void* callback=component ? (*static_cast<void***>(component))[4] : nullptr;
  const char* driver=streamingDisplay(moduleForAddress(callback));
  HMODULE deviceModule=moduleForAddress((*reinterpret_cast<void***>(device))[0]);
- bool requiresCorrection=driver || streamingDisplay(deviceModule) ||
-                         (serial && std::strncmp(serial,"VRLINKHMD",9)==0);
+ const bool deviceKnown=streamingDisplay(deviceModule)!=nullptr;
+ HMODULE wrapped{};
+ if(!driver && !deviceKnown){
+   void* frames[32];
+   const int count=CaptureStackBackTrace(0,32,frames,nullptr);
+   const int found=firstStreamingCaller(frames,count,[](void* frame){return streamingDisplay(moduleForAddress(frame))!=nullptr;});
+   if(found>=0)wrapped=moduleForAddress(frames[found]);
+ }
+ const DisplayPlan plan=planDisplay(driver!=nullptr,deviceKnown,serial && std::strncmp(serial,"VRLINKHMD",9)==0,wrapped!=nullptr,callback!=nullptr);
+ const bool requiresCorrection=plan.requiresCorrection;
  if(channel)InterlockedExchange(&channel->requiresDisplayCorrection,requiresCorrection ? 1 : 0);
  if(channel){
    // Record who owns the HMD and its DirectMode display (also for headsets that are not corrected) so a log shows why.
@@ -2045,16 +2071,44 @@ template<int Slot> bool addDevice(void* host,const char* serial,vr::ETrackedDevi
    std::memcpy(channel->hmdDriverModule,hmdModule,64);
    std::memcpy(channel->displayModule,displayModule,64);
    std::memcpy(channel->hmdSerialPrefix,serialPrefix,16);
-   char line[256];
-   std::snprintf(line,sizeof line,"OVR Space Control: HMD %s module=%s directModeDisplay=%s displayCorrectionRequired=%s",
-                 serialPrefix,hmdModule[0] ? hmdModule : "unknown",displayModule[0] ? displayModule : "none",requiresCorrection ? "yes" : "no");
+   char wrappedModule[64]{},line[384];
+   moduleName(wrapped,wrappedModule);
+   std::snprintf(line,sizeof line,"OVR Space Control: HMD %s module=%s directModeDisplay=%s displayCorrectionRequired=%s wrappedDriver=%s",
+                 serialPrefix,hmdModule[0] ? hmdModule : "unknown",displayModule[0] ? displayModule : "none",requiresCorrection ? "yes" : "no",
+                 wrappedModule[0] ? wrappedModule : "none");
    vr::VRDriverLog()->Log(line);
  }
- if(!driver)return accepted;
- if(!layerTarget &&
-    MH_CreateHook(callback,reinterpret_cast<void*>(submitDisplay),reinterpret_cast<void**>(&originalLayer))==MH_OK){
-   layerTarget=callback;
-   if(MH_EnableHook(callback)==MH_OK){vr::VRDriverLog()->Log(driver);if(channel)InterlockedExchange(&channel->displayHookInstalled,1);}
+ if(!plan.hook)return accepted;
+ // Only a wrapper's SubmitLayer is checked against the 6 ITrackedDeviceServerDriver methods of its shim; a known display is hooked as before.
+ if(wrapped && sharesEntry(callback,*reinterpret_cast<void***>(device),6)){
+   char module[64]{},line[192];
+   moduleName(moduleForAddress(callback),module);
+   std::snprintf(line,sizeof line,"OVR Space Control: display hook skipped, the wrapper's SubmitLayer is shared with another method module=%s",module);
+   vr::VRDriverLog()->Log(line);
+   return accepted;
+ }
+ if(!layerTarget){
+   MH_STATUS status=MH_CreateHook(callback,reinterpret_cast<void*>(submitDisplay),reinterpret_cast<void**>(&originalLayer));
+   if(status==MH_OK){
+     layerTarget=callback;
+     layerModule=moduleForAddress(callback);
+     status=MH_EnableHook(callback);
+     if(status==MH_OK){
+       if(wrapped){
+         char through[64]{},real[64]{},line[256];
+         moduleName(layerModule,through);moduleName(wrapped,real);
+         std::snprintf(line,sizeof line,"OVR Space Control: display pose correction connected through %s (real display %s)",through,real);
+         vr::VRDriverLog()->Log(line);
+       }else vr::VRDriverLog()->Log(driver);
+       if(channel)InterlockedExchange(&channel->displayHookInstalled,1);
+     }
+   }
+   if(status!=MH_OK){
+     char module[64]{},line[192];
+     moduleName(moduleForAddress(callback),module);
+     std::snprintf(line,sizeof line,"OVR Space Control: display hook failed (%s) module=%s",MH_StatusToString(status),module);
+     vr::VRDriverLog()->Log(line);
+   }
  }
  // A reconnected headset gets a new component instance behind the same hooked callback;
  // track the latest one so submitDisplay keeps correcting it.
@@ -2132,7 +2186,7 @@ public:
  }
  void Cleanup() override{
    if(channel)channel->server=0;
-   if(initialized){inputLogging=false;removeInputHooks(false);if(layerTarget){MH_DisableHook(layerTarget);layerTarget=nullptr;}for(auto& t:addTargets)if(t){MH_DisableHook(t);t=nullptr;}for(auto& t:targets)if(t){MH_DisableHook(t);t=nullptr;}
+   if(initialized){inputLogging=false;removeInputHooks(false);if(layerTarget){if(moduleForAddress(layerTarget)==layerModule)MH_DisableHook(layerTarget);layerTarget=nullptr;}for(auto& t:addTargets)if(t){MH_DisableHook(t);t=nullptr;}for(auto& t:targets)if(t){MH_DisableHook(t);t=nullptr;}
      // No MH_RemoveHook/MH_Uninitialize here: they free the trampolines, and a driver thread already inside a detour still calls through them. vrserver is exiting, so they are leaked.
      initialized=false;}
    {

@@ -165,10 +165,12 @@ internal sealed partial class MainWindow
                 if (current.DisplayHook && current.DisplaySubmits > before.DisplaySubmits && current.DisplayMatched == before.DisplayMatched)
                     Warn(1, now, $"The display hook sees eye poses ({current.DisplaySubmits - before.DisplaySubmits} new) but none match the moved headset, so none are corrected. The image and the headset pose can disagree.");
             }
-            if (!current.StreamingDisplay && current.DisplayModule.Length > 0 && current.DisplayCorrected == 0)
+            // A wrapper driver's display is not a streaming module by name; the driver still says the headset needs correction.
+            bool needsCorrection = current.StreamingDisplay || rotationDriver.RequiresDisplayCorrection;
+            if (!needsCorrection && current.DisplayModule.Length > 0 && current.DisplayCorrected == 0)
                 Warn(2, now, $"The headset's DirectMode display ({current.DisplayModule}, headset driver {(current.HmdModule.Length > 0 ? current.HmdModule : "unknown")}) is not a known streaming driver (vrlink/oculus) and no eye pose has been corrected during this drag or flight. " +
                     "The rendered image may move while the real headset pose does not (or the reverse).");
-            if (current.StreamingDisplay && !current.DisplayHook)
+            if (needsCorrection && !current.DisplayHook)
                 Warn(3, now, $"The display ({current.DisplayModule}) needs correction, but the display hook is not installed.");
         }
         debugPrevious = diag;
