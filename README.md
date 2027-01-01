@@ -256,6 +256,9 @@ I do not know if other headsets will have issues with 3D Space Drag.
 - **Vive Ultimate**
 - **Vive 3.0**<br>
 
+### Other tools:
+- **[AmplifiedFrames](https://github.com/hellcat-M18/AmplifiedFrames)** (since V1.6.1). Other tools that wrap the headset in the same way should also work.<br>
+
 <br>
 
 
